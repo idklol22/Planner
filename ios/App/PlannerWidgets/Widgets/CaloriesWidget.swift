@@ -86,5 +86,6 @@ struct PlannerWidgetsBundle: WidgetBundle {
     var body: some Widget {
         TasksWidget()
         CaloriesWidget()
+        SharedWidget()
     }
 }

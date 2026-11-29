@@ -118,6 +118,24 @@ let wire = """
 check((try? JSONDecoder().decode(WidgetData.self, from: Data(wire.utf8))) != nil, "hub answer decodes")
 check(Color(css: "rgba(109,240,160,0.24)") != nil && Color(css: "#6df0a0") != nil, "colours parse")
 
+// Shared-day snapshot written by the PlannerWidget bridge.
+let sharedJSON = """
+{"date":"2026-11-27","heading":"Their day",
+ "categories":[{"name":"Reading","done":2,"total":2},{"name":"Maths","done":9,"total":3},
+               {"name":"Home","done":-2,"total":-1}],
+ "notes":["Check question 4"]}
+"""
+let shared = PlannerWidgetBridge.decode(sharedJSON)
+check(shared?.heading == "Their day" && shared?.notes == ["Check question 4"], "shared snapshot decodes")
+check(shared?.categories.count == 3 && shared?.categories[1].done == 3, "done clamps to total")
+check(shared?.categories[2].total == 0 && shared?.categories[2].done == 0, "negative counts clamp")
+check(SharedWidgetLogic.fraction(shared!.categories[0]) == 1, "full progress")
+check(SharedWidgetLogic.isEmpty(nil) && !SharedWidgetLogic.isEmpty(shared), "empty state detection")
+// Local midday, so the day is 27 November whatever timezone the Mac runner uses.
+let fixedNow = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 12))!
+check(SharedWidgetLogic.dateLabel("2026-11-27", now: fixedNow) == "Today", "shared date label")
+check(SharedWidgetLogic.dateLabel("2026-11-28", now: fixedNow) == "Tomorrow", "shared tomorrow label")
+
 // Rendered previews at iPhone 15 widget sizes.
 struct Tile: View {
     var label: String
@@ -208,6 +226,8 @@ MainActor.assumeIsolated {
             tasksTile("Small · today, page 2", .small, todayModel, page: 1)
             tasksTile("Small · all clear", .small, cleared)
             caloriesTile("Calories · small", wide: false, sample.calories)
+            Tile(label: "Shared · medium", size: mediumSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: SharedSnapshot.sample, layout: .medium, palette: dark)))
             Tile(label: "Setup", size: smallSize, palette: dark, content: AnyView(WidgetMessageView(
                 title: "Connect to Planner",
                 detail: "Touch and hold, Edit Widget, then paste the code from Planner › Settings.", palette: dark)))
