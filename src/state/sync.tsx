@@ -69,9 +69,42 @@ export function currentProfile(): SharedProfile {
   }
 }
 
-/** A hub is identified by both its URL and its token: the same URL with a
- *  different token is a different device and therefore a different sync set. */
-export const hubIdentity = (config: HubConfig): string => `${config.url}\u0000${config.token}`;
+/** Persist which profile owns this device. Ownership follows the device token,
+ *  so this setting must match the token's profile or the client will discard
+ *  its own rows as if they came from the other person. */
+export function setCurrentProfile(profile: SharedProfile): void {
+  try {
+    localStorage.setItem(PROFILE_KEY, profile === "her" ? "her" : "me");
+  } catch {
+    // ignore
+  }
+}
+
+/** A hub is identified by its URL, its token and the profile that owns the
+ *  device: the same token re-declared as the other profile is a different sync
+ *  set, so its queue/cursor/mirror must not be replayed. */
+export const hubIdentity = (config: HubConfig): string =>
+  `${config.url}\u0000${config.token}\u0000${currentProfile()}`;
+
+/** Sync artefacts that belong to one identity (hub + owner profile). User data
+ *  and the device setting itself are deliberately not in this list. */
+const SYNC_IDENTITY_KEYS = [CURSOR_KEY, LAST_SYNC_KEY, OUTBOX_KEY, MIRROR_KEY, CONFLICTS_KEY];
+
+/** A URL/token change swaps the whole device, owner profile included. The
+ *  profile is therefore cleared along with the sync artefacts, then reset to
+ *  `me` so stale rows from the old token's owner are never applied or pushed.
+ *  The profile setting lets the user declare the new token's owner again. */
+export const IDENTITY_KEYS: readonly string[] = [...SYNC_IDENTITY_KEYS, PROFILE_KEY];
+
+export const IDENTITY_CHANGE_NOTICE =
+  "Hub identity changed. Local changes were not uploaded — select this device's profile to sync them.";
+
+/** Clearing the cursor makes an identity change look like a first run. This
+ *  flag keeps the old owner's AppData from being seeded into the new hub while
+ *  a genuine fresh install still seeds normally. */
+export function shouldSeedOutbox(cursor: number, skipSeed: boolean): boolean {
+  return cursor === 0 && !skipSeed;
+}
 
 export interface SyncContextValue {
   config: HubConfig;
@@ -80,6 +113,8 @@ export interface SyncContextValue {
   setConfig(config: HubConfig): void;
   /** Profile this device owns, used to skip the other person's rows. */
   currentProfile(): SharedProfile;
+  /** Change the device owner and drop the old owner's sync artefacts. */
+  setCurrentProfile(profile: SharedProfile): void;
   status: SyncStatus;
   mirror: Mirror;
   syncNow(): Promise<void>;
@@ -147,17 +182,29 @@ const SyncContext = createContext<SyncContextValue | null>(null);
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { data, ready, getData, flush: storeFlush, applyData, actions } = useStore();
   const [config, setConfigState] = useState<HubConfig>(() => loadHubConfig());
+  const [profile, setProfileState] = useState<SharedProfile>(currentProfile);
   const [status, setStatus] = useState<SyncStatus>(IDLE);
   const [mirror, setMirror] = useState<Mirror>(emptyMirror);
   const [conflictNotice, setConflictNotice] = useState<ConflictNotice | null>(null);
   const controllerRef = useRef<SyncController | null>(null);
+  /** Consumed by the controller effect after an identity change, so the first
+   *  controller for the new hub does not replay the old owner's local rows. */
+  const skipSeedRef = useRef(false);
+  /** A device that has never had a hub is a genuine first run and still seeds
+   *  when one is configured for the first time; every later identity change
+   *  must not replay local AppData. */
+  const everConfiguredRef = useRef(isHubConfigured(config));
   const prevDataRef = useRef<AppData | null>(null);
   const hubIdentityRef = useRef(hubIdentity(config));
+  const configRef = useRef(config);
+  configRef.current = config;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   useEffect(() => {
     hubIdentityRef.current = hubIdentity(config);
-  }, [config]);
+  }, [config, profile]);
 
   const onConflicts = useCallback((records: ConflictRecord[], copyKept: boolean) => {
     if (records.length === 0) return;
@@ -176,6 +223,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const setConfig = useCallback((next: HubConfig) => {
     const clean = { url: next.url.trim(), token: next.token.trim() };
     const identity = hubIdentity(clean);
+    const hadHub = everConfiguredRef.current;
     if (hubIdentityRef.current !== identity) {
       // Stop the old controller first: its in-flight pulls and status writes
       // could otherwise repopulate the keys we are about to clear. React's
@@ -185,15 +233,28 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       try {
         // The old device's queue, mirror, cursor and conflicts must not be
         // replayed into a different hub or token (they would overwrite
-        // matching rows with stale data). A token change is a new identity.
-        for (const key of [CURSOR_KEY, LAST_SYNC_KEY, OUTBOX_KEY, MIRROR_KEY, CONFLICTS_KEY]) {
-          localStorage.removeItem(key);
-        }
+        // matching rows with stale data). A token change is a new identity,
+        // including a new owner profile, so that setting is reset too.
+        for (const key of IDENTITY_KEYS) localStorage.removeItem(key);
       } catch {
         // ignore
       }
-      hubIdentityRef.current = identity;
+      // Reset to the default owner via the same setter the UI uses, so the
+      // provider's profile state and localStorage cannot disagree. Writing
+      // first also makes hubIdentity() below derive the right new identity.
+      setCurrentProfile("me");
+      profileRef.current = "me";
+      setProfileState("me");
+      hubIdentityRef.current = hubIdentity(clean);
+      // The cleared cursor looks like a first run: suppress the old profile's
+      // AppData seeding whenever a previous hub existed. Configuring the very
+      // first hub on a fresh install still seeds normally.
+      skipSeedRef.current = hadHub;
+      setConflictNotice({ id: Date.now() + Math.random(), message: IDENTITY_CHANGE_NOTICE });
     }
+    // A settings save that keeps the identity still counts as having had a
+    // hub, so a later token change is never mistaken for a first run.
+    everConfiguredRef.current = hadHub || isHubConfigured(clean);
     try {
       localStorage.setItem(HUB_CONFIG_KEY, JSON.stringify(clean));
     } catch {
@@ -201,6 +262,27 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
     // No side effects in the state updater: it may run twice in StrictMode.
     setConfigState(clean);
+  }, []);
+
+  const setProfile = useCallback((next: SharedProfile) => {
+    if (profileRef.current === next) return;
+    // Stop the old owner's controller before clearing its queue/cursor. The
+    // effect below restarts sync for the new profile on the next commit.
+    controllerRef.current?.stop();
+    controllerRef.current = null;
+    try {
+      for (const key of SYNC_IDENTITY_KEYS) localStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
+    // Here too the cleared cursor must not trigger a seed of the previous
+    // owner's AppData into the newly selected profile's sync set.
+    skipSeedRef.current = true;
+    // Write before reading the identity: hubIdentity() uses currentProfile().
+    setCurrentProfile(next);
+    profileRef.current = next;
+    hubIdentityRef.current = hubIdentity(configRef.current);
+    setProfileState(next);
   }, []);
 
   // One controller per hub; torn down when the hub changes or is cleared.
@@ -259,7 +341,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         }
       }
     });
-    if (cursorStore.get() === 0) controller.seedOutbox();
+    if (shouldSeedOutbox(cursorStore.get(), skipSeedRef.current)) controller.seedOutbox();
+    skipSeedRef.current = false; // consumed by the first controller of this identity
     controller.start(SYNC_INTERVAL_MS);
     const commandTimer = setInterval(() => {
       if (controller.hasOpenCommands()) void controller.trackCommands().catch(() => {});
@@ -270,7 +353,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       controller.stop();
       if (controllerRef.current === controller) controllerRef.current = null;
     };
-  }, [client, ready, getData, applyData, onConflicts]);
+  }, [client, ready, profile, getData, applyData, onConflicts]);
 
   // Local edits -> outbox -> debounced push.
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -386,8 +469,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<SyncContextValue>(
-    () => ({ config, configured, setConfig, currentProfile, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client }),
-    [config, configured, setConfig, currentProfile, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client],
+    () => ({ config, configured, setConfig, currentProfile, setCurrentProfile: setProfile, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client }),
+    [config, configured, setConfig, profile, setProfile, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client],
   );
 
   return (

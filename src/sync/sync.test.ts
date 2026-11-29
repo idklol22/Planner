@@ -105,6 +105,14 @@ function cursorStore(initial = 0): CursorStore & { value(): number } {
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 function engineFor(
   client: FakeClient,
   local = new Map<string, PullRow>(),
@@ -291,6 +299,76 @@ describe("push failures", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(attempts).toBe(2);
     expect(engine.outbox.size()).toBe(0);
+  });
+});
+
+describe("stop cancels in-flight work", () => {
+  it("ignores a pull response that arrives after stop, applying no rows and saving no cursor", async () => {
+    const client = fakeClient();
+    const gate = deferred<PullResult>();
+    const sent = deferred<void>();
+    client.pull.mockImplementation(() => {
+      sent.resolve();
+      return gate.promise;
+    });
+    const cursor = cursorStore();
+    const applied: Array<{ table: PullTable; row: PullRow }> = [];
+    const { engine } = engineFor(client, new Map(), cursor, applied);
+
+    const pending = engine.pull();
+    await sent.promise; // the request is genuinely in flight
+    engine.stop();
+    gate.resolve({ changes: [{ table: "task", row: task("late", T2) }], cursor: 99, more: false });
+    await pending;
+
+    expect(applied).toHaveLength(0);
+    expect(cursor.value()).toBe(0);
+  });
+
+  it("ignores a push response that arrives after stop and leaves the outbox intact", async () => {
+    const client = fakeClient();
+    const gate = deferred<PushResult>();
+    const sent = deferred<void>();
+    client.push.mockImplementation(() => {
+      sent.resolve();
+      return gate.promise;
+    });
+    const { engine } = engineFor(client);
+    engine.outbox.enqueue(op("task", task("a", T1)));
+
+    const pending = engine.push();
+    await sent.promise;
+    engine.stop();
+    gate.resolve({ applied: 1, cursor: 1 });
+    await pending;
+
+    // The old identity's ops are neither acked nor investigated on the new one.
+    expect(engine.outbox.size()).toBe(1);
+    expect(client.pull).not.toHaveBeenCalled();
+  });
+
+  it("does not save a cursor for a late response when a new engine has started", async () => {
+    const client = fakeClient();
+    const gate = deferred<PullResult>();
+    const sent = deferred<void>();
+    client.pull.mockImplementation(() => {
+      sent.resolve();
+      return gate.promise;
+    });
+    const cursor = cursorStore();
+    const applied: Array<{ table: PullTable; row: PullRow }> = [];
+    const { engine } = engineFor(client, new Map(), cursor, applied);
+
+    const stale = engine.pull();
+    await sent.promise;
+    engine.stop();
+    engine.start(60_000);
+    gate.resolve({ changes: [{ table: "task", row: task("late", T2) }], cursor: 123, more: false });
+    await stale;
+    engine.stop();
+
+    expect(applied).toHaveLength(0);
+    expect(cursor.value()).toBe(0);
   });
 });
 

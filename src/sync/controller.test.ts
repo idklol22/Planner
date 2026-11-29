@@ -247,6 +247,61 @@ describe("remote rows", () => {
   });
 });
 
+describe("a stopped controller", () => {
+  it("ignores an in-flight pull response: no data, cursor or status write", async () => {
+    const s = setup();
+    let answer!: (result: PullResult) => void;
+    const gate = new Promise<PullResult>((r) => {
+      answer = r;
+    });
+    let sent!: () => void;
+    const called = new Promise<void>((r) => {
+      sent = r;
+    });
+    s.client.pull.mockImplementation(() => {
+      sent();
+      return gate;
+    });
+
+    const pending = s.controller.syncNow();
+    await called; // wait until the pull request has left
+    s.controller.stop();
+    answer({
+      changes: [
+        {
+          table: "task",
+          row: taskToRow({ ...makeTask(TODAY, "Late", 0), updatedAt: "2026-11-20T09:00:00.000Z" }),
+        },
+      ],
+      cursor: 88,
+      more: false,
+    });
+    await pending;
+
+    expect(s.data.tasks).toEqual([]);
+    expect(s.cursor).toBe(0);
+    expect(s.controller.status.lastSyncedAt).toBeNull();
+    expect(s.controller.status.syncing).toBe(false);
+  });
+
+  it("refuses to apply remote rows once stopped", () => {
+    const s = setup();
+    s.controller.stop();
+    s.controller.applyRemote("task", taskToRow(makeTask(TODAY, "After stop", 0)));
+    expect(s.data.tasks).toEqual([]);
+  });
+
+  it("publishes no status changes once stopped", () => {
+    const s = setup();
+    const listener = vi.fn();
+    const unsubscribe = s.controller.subscribe(listener);
+    s.controller.stop();
+    s.controller.enqueue([{ table: "task", row: taskToRow(makeTask(TODAY, "Late", 0)) }]);
+    expect(listener).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+});
+
 describe("hub-mode note hand-off", () => {
   it("enqueues a harness.note command", async () => {
     const s = setup();

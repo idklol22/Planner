@@ -64,6 +64,14 @@ export class SyncEngine {
   private failures = 0;
   /** Serialises push/pull/syncNow so overlapping triggers cannot interleave. */
   private chain: Promise<unknown> = Promise.resolve();
+  /** Bumped by stop(). A response that arrives for an older generation (e.g.
+   *  after a hub token change tore the controller down) must write nothing: in
+   *  particular it must not advance CURSOR_KEY against the new identity. */
+  private generation = 0;
+
+  private isCurrent(generation: number): boolean {
+    return generation === this.generation;
+  }
 
   private readonly onOnline = () => {
     void this.syncNow().catch(() => {});
@@ -84,21 +92,32 @@ export class SyncEngine {
    *  exponential backoff; the promise resolves either way so background calls
    *  never produce unhandled rejections. */
   push(): Promise<void> {
-    return this.exclusive(() => this.runPush());
+    // Capture the generation at *call* time: stop() may happen before the
+    // exclusive chain gets round to running this task.
+    const generation = this.generation;
+    return this.exclusive(() => {
+      if (!this.isCurrent(generation)) return Promise.resolve();
+      return this.runPush(generation);
+    });
   }
 
   /** Walk /sync until `more` is false, applying last-write-wins rows and
    *  persisting the cursor after every page. */
   pull(): Promise<void> {
+    const generation = this.generation;
     return this.exclusive(async () => {
-      await this.doPull();
+      if (!this.isCurrent(generation)) return;
+      await this.doPull(undefined, undefined, generation);
     });
   }
 
   syncNow(): Promise<void> {
+    const generation = this.generation;
     return this.exclusive(async () => {
-      await this.runPush();
-      await this.doPull();
+      if (!this.isCurrent(generation)) return;
+      await this.runPush(generation);
+      if (!this.isCurrent(generation)) return;
+      await this.doPull(undefined, undefined, generation);
     });
   }
 
@@ -117,6 +136,9 @@ export class SyncEngine {
   }
 
   stop(): void {
+    // Invalidate everything already in flight. The responses may still arrive,
+    // but the checks below make them no-ops rather than late writes.
+    this.generation += 1;
     if (this.interval !== null) {
       clearInterval(this.interval);
       this.interval = null;
@@ -137,10 +159,11 @@ export class SyncEngine {
   }
 
   /** Report once per sync, however many batches were affected. */
-  private async runPush(): Promise<void> {
+  private async runPush(generation: number): Promise<void> {
     const lost: ConflictRecord[] = [];
     const copies = { kept: true };
-    await this.doPush(lost, copies);
+    await this.doPush(lost, copies, generation);
+    if (!this.isCurrent(generation)) return;
     if (lost.length > 0) {
       try {
         this.options.onConflicts?.(lost, copies.kept);
@@ -153,20 +176,30 @@ export class SyncEngine {
   /** Drain the outbox in batches of 200. Failures keep the ops and retry with
    *  exponential backoff; the promise resolves either way so background calls
    *  never produce unhandled rejections. */
-  private async doPush(lost: ConflictRecord[], copies: { kept: boolean }): Promise<void> {
+  private async doPush(
+    lost: ConflictRecord[],
+    copies: { kept: boolean },
+    generation: number,
+  ): Promise<void> {
     try {
       for (;;) {
+        if (!this.isCurrent(generation)) return;
         const batch = this.outbox.pending(PUSH_BATCH_SIZE);
         if (batch.length === 0) break;
         const result = await this.options.client.push(batch);
+        // The engine may have been stopped while the push was in flight. The
+        // ops belonged to the old identity; leave them untouched and do not
+        // ack, investigate or retry on its behalf.
+        if (!this.isCurrent(generation)) return;
         // A rejected row must not replay forever: ack it, then resolve it from
         // the hub's current rows and keep a local copy of the losing version.
         this.outbox.ack(batch);
-        if (result.applied < batch.length) await this.investigate(batch, lost, copies);
+        if (result.applied < batch.length) await this.investigate(batch, lost, copies, generation);
+        if (!this.isCurrent(generation)) return;
       }
-      this.clearBackoff();
+      if (this.isCurrent(generation)) this.clearBackoff();
     } catch {
-      this.scheduleRetry();
+      if (this.isCurrent(generation)) this.scheduleRetry();
     }
   }
 
@@ -176,6 +209,7 @@ export class SyncEngine {
     sent: HubOp[],
     lost: ConflictRecord[],
     copies: { kept: boolean },
+    generation: number,
   ): Promise<void> {
     const wanted = new Map<string, HubOp>();
     for (const op of sent) wanted.set(`${op.table}:${op.row.id}`, op);
@@ -183,23 +217,26 @@ export class SyncEngine {
     try {
       // Also converges local data to the hub copy and advances the cursor, so
       // the next pull does not silently replace anything behind our back.
-      await this.doPull(found, new Set(wanted.keys()));
+      await this.doPull(found, new Set(wanted.keys()), generation);
     } catch {
       // Fall back to the scan below.
     }
+    if (!this.isCurrent(generation)) return;
     if (found.size < wanted.size) {
       // The winning hub write may predate our cursor; read once from the start.
       try {
-        await this.scanFromStart(new Set(wanted.keys()), found);
+        await this.scanFromStart(new Set(wanted.keys()), found, generation);
       } catch {
         // Keep an unconfirmed copy rather than guessing which row won.
       }
     }
+    if (!this.isCurrent(generation)) return;
     // Rows found by the from-the-start scan predate the cursor, so apply them
     // here too. The `isNewerRow` guard makes this a no-op for rows doPull
     // already applied.
     try {
       for (const { table, row } of found.values()) {
+        if (!this.isCurrent(generation)) return;
         if (isNewerRow(row, this.options.getLocal(table, row.id))) {
           await this.options.applyRemote(table, row);
         }
@@ -207,6 +244,7 @@ export class SyncEngine {
     } catch {
       // The rejected row is already copied below; do not replay the batch.
     }
+    if (!this.isCurrent(generation)) return;
 
     const at = new Date().toISOString();
     const records: ConflictRecord[] = [];
@@ -230,10 +268,16 @@ export class SyncEngine {
 
   /** Read-only page walk for rows written before our cursor. The guard against
    *  a non-advancing cursor keeps this from looping forever. */
-  private async scanFromStart(keys: Set<string>, found: Map<string, SeenRow>): Promise<void> {
+  private async scanFromStart(
+    keys: Set<string>,
+    found: Map<string, SeenRow>,
+    generation: number,
+  ): Promise<void> {
     let since = 0;
     for (;;) {
+      if (!this.isCurrent(generation)) return;
       const page = await this.options.client.pull(since);
+      if (!this.isCurrent(generation)) return;
       for (const { table, row } of page.changes) {
         const key = `${table}:${row.id}`;
         if (keys.has(key) && !found.has(key)) found.set(key, { table, row });
@@ -269,17 +313,23 @@ export class SyncEngine {
   private async doPull(
     collect?: Map<string, SeenRow>,
     only?: Set<string>,
+    generation = this.generation,
   ): Promise<boolean> {
     try {
       let since = this.options.cursorStore.get();
       for (;;) {
+        if (!this.isCurrent(generation)) return false;
         const previous = since;
         const page = await this.options.client.pull(since);
+        // A pull answered after stop() belongs to the old hub identity. Its
+        // rows and cursor must never be applied to the new one.
+        if (!this.isCurrent(generation)) return false;
         for (const { table, row } of page.changes) {
           const key = `${table}:${row.id}`;
           if (collect && (!only || only.has(key))) collect.set(key, { table, row });
           if (isNewerRow(row, this.options.getLocal(table, row.id))) {
             await this.options.applyRemote(table, row);
+            if (!this.isCurrent(generation)) return false;
           }
         }
         if (page.cursor > previous) {
@@ -289,7 +339,7 @@ export class SyncEngine {
         // A non-advancing cursor with `more` set would loop forever.
         if (!page.more || page.cursor <= previous) break;
       }
-      return true;
+      return this.isCurrent(generation);
     } catch {
       // Keep the last good cursor; the next sync re-fetches this page.
       return false;

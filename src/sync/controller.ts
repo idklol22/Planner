@@ -124,6 +124,10 @@ export class SyncController {
   /** `table:id` → updatedAt of rows we just wrote from the hub (not local edits). */
   private readonly remote = new Map<string, string>();
   private lastError: string | null = null;
+  /** false between stop() and start(). The engine's generation drops late
+   *  responses, but the controller also owns writes outside the engine (AppData,
+   *  mirror, LetCode cursor), so it needs its own live check. */
+  private stopped = false;
 
   constructor(private readonly o: SyncControllerOptions) {
     this.mirror = { ...emptyMirror(), ...readJson<Partial<Mirror>>(o.storage, MIRROR_KEY, {}) };
@@ -160,6 +164,9 @@ export class SyncController {
   }
 
   private emit(patch: Partial<SyncStatus> = {}): void {
+    // No status writes after stop: subscribers persist lastSyncedAt, which
+    // must not be revived by an old identity's in-flight sync.
+    if (this.stopped) return;
     this.status = { ...this.status, ...patch, pending: this.o.outbox.size() };
     for (const fn of this.listeners) fn();
   }
@@ -171,6 +178,7 @@ export class SyncController {
   }
 
   applyRemote(table: PullTable, row: PullRow): void {
+    if (this.stopped) return;
     // The hub normally hides the other person's rows, but an older or loosely
     // configured hub could still send them. Ignore a row stamped with another
     // profile; the engine advances the cursor after the page regardless, so a
@@ -239,7 +247,7 @@ export class SyncController {
   }
 
   async syncNow(): Promise<void> {
-    if (this.status.syncing) return;
+    if (this.stopped || this.status.syncing) return;
     // A previous failure may have been drained by a fire-and-forget push while
     // this sync has no ops of its own; do not leave a stale error pinned forever
     // (the widget background-reload gate reads it).
@@ -251,11 +259,21 @@ export class SyncController {
       await this.trackCommands().catch(() => {});
     } finally {
       const failed = this.lastError;
-      this.emit({
+      const patch: Partial<SyncStatus> = {
         syncing: false,
         error: failed,
-        lastSyncedAt: failed ? this.status.lastSyncedAt : (this.o.now?.() ?? new Date()).toISOString(),
-      });
+        lastSyncedAt:
+          failed || this.stopped
+            ? this.status.lastSyncedAt
+            : (this.o.now?.() ?? new Date()).toISOString(),
+      };
+      if (this.stopped) {
+        // Clear `syncing` for a possible restart, but do not notify: a
+        // subscriber would persist a completion from the old identity.
+        this.status = { ...this.status, ...patch };
+      } else {
+        this.emit(patch);
+      }
     }
   }
 
@@ -263,6 +281,7 @@ export class SyncController {
    *  never acks ops (a response cannot be awaited here and hub upserts are
    *  idempotent on `updatedAt`) and never emits a status change. */
   flush(): void {
+    if (this.stopped) return;
     const ops = this.o.outbox.pending(KEEPALIVE_MAX_OPS);
     const batch = keepaliveBatch(ops, KEEPALIVE_MAX_OPS, KEEPALIVE_MAX_BYTES);
     if (batch.length === 0 || !this.o.keepalive) return;
@@ -271,12 +290,15 @@ export class SyncController {
 
   /** Poll `practice.solved` events and apply each exactly once. */
   async pollLetcode(): Promise<number> {
+    if (this.stopped) return 0;
     const storedCursor = readJson<number | string>(this.o.storage, LETCODE_CURSOR_KEY, 0);
     const { events, cursor } = await pollPracticeEvents(this.o.client, storedCursor);
+    if (this.stopped) return 0;
     const seen = new Set(readJson<string[]>(this.o.storage, LETCODE_SEEN_KEY, []));
     const today = this.o.today?.() ?? (new Date().toISOString().slice(0, 10) as ISODate);
     let applied = 0;
     for (const event of events) {
+      if (this.stopped) return applied;
       const ops: StoreOp[] = applySolved(this.o.getData(), event, today, seen);
       for (const op of ops) {
         if (op.kind === "toggle") this.o.letcode.toggleTask(op.taskId);
@@ -284,6 +306,7 @@ export class SyncController {
         applied += 1;
       }
     }
+    if (this.stopped) return applied;
     writeJson(this.o.storage, LETCODE_SEEN_KEY, [...seen].slice(-LETCODE_SEEN_MAX));
     writeJson(this.o.storage, LETCODE_CURSOR_KEY, cursor);
     return applied;
@@ -297,10 +320,12 @@ export class SyncController {
 
   /** Refresh the status of every note hand-off whose command is still open. */
   async trackCommands(): Promise<void> {
+    if (this.stopped) return;
     for (const task of this.o.getData().tasks) {
       const h = task.note?.handoff;
       if (!h?.commandId || (h.commandStatus && TERMINAL.has(h.commandStatus))) continue;
       const command = await this.o.client.getCommand(h.commandId);
+      if (this.stopped) return;
       if (!command || command.status === h.commandStatus) continue;
       if (command.status === "done") {
         this.o.recordHandoff(task.id, { status: "sent", commandStatus: "done", error: undefined });
@@ -333,6 +358,7 @@ export class SyncController {
   /** Periodic sync plus online / tab-visible triggers. */
   start(intervalMs: number): void {
     this.stop();
+    this.stopped = false;
     this.timer = setInterval(this.kick, intervalMs);
     if (typeof window !== "undefined") window.addEventListener("online", this.kick);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.kick);
@@ -340,6 +366,7 @@ export class SyncController {
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.engine.stop();
