@@ -506,6 +506,18 @@ describe("PgStore widget scoping", () => {
     ]));
   });
 
+  it("never falls back to the legacy global row before the migration lands", async () => {
+    const builder: Record<string, unknown> = {
+      select: () => builder,
+      eq: () => builder,
+      maybeSingle: async () => ({
+        data: { id: "default", data_json: { calorieGoal: 9999 } },
+        error: { message: "column widget_profile.profile does not exist" },
+      }),
+    };
+    expect(await storeFor({ from: vi.fn(() => builder) }).getWidgetProfile("me")).toBeNull();
+  });
+
   it("reads and writes only the owner's widget profile row", async () => {
     const { client, calls, upserts } = widgetClient({
       widget_profile: [{ id: "default", profile: "me", data_json: { calorieGoal: 1500 }, updated_at: UPDATED }],

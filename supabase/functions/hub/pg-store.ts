@@ -397,6 +397,12 @@ export class PgStore implements HubStore {
     const { data, error } = await this.db.from("widget_profile")
       .select("id, profile, data_json, updated_at")
       .eq("id", "default").eq("profile", owner).maybeSingle();
+    if (error && /column\s+widget_profile\.profile\s+does not exist/i.test(error.message)) {
+      // Transitional guard for a live database that has not yet applied
+      // 20261201000001. Never fall back to the old global row: that would
+      // expose one person's theme/goal to the other.
+      return null;
+    }
     fail(error, "widget profile");
     return data
       ? {
@@ -416,6 +422,9 @@ export class PgStore implements HubStore {
       data_json: data,
       updated_at: new Date().toISOString(),
     });
+    if (error && /column\s+widget_profile\.profile\s+does not exist/i.test(error.message)) {
+      throw new Error("apply migration 20261201000001_widget_profile_scope.sql before writing widget profiles");
+    }
     fail(error, "widget profile write");
   }
 
