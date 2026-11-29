@@ -16,7 +16,7 @@ class PlannerWidgetPlugin : Plugin() {
 
     @PluginMethod
     fun update(call: PluginCall) {
-        val snapshot = call.getString("snapshot")
+        val snapshot = call.getString("snapshot")?.trim()
         if (snapshot.isNullOrEmpty()) {
             call.reject("snapshot is required")
             return
@@ -33,9 +33,13 @@ class PlannerWidgetPlugin : Plugin() {
             return
         }
 
-        val app = context.applicationContext
-        WidgetData.save(app, snapshot)
-        PlannerWidget.refresh(app)
-        call.resolve(JSObject())
+        try {
+            val app = context.applicationContext
+            WidgetData.save(app, snapshot)
+            PlannerWidget.refresh(app)
+            call.resolve(JSObject())
+        } catch (e: Exception) {
+            call.reject("could not store snapshot: ${e.message}")
+        }
     }
 }
