@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Planner</string>
+    <string name="title_activity_main">Planner</string>
+    <string name="widget_name">Their progress</string>
+    <string name="widget_description">Shared categories and completed tasks from the other person.</string>
+    <string name="package_name">dev.planner.app</string>
+    <string name="custom_url_scheme">dev.planner.app</string>
+</resources>
