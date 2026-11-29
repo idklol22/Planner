@@ -376,7 +376,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [blockReason, ready]);
 
   const update = useCallback((mutator: Mutator) => {
-    setData((prev) => mutator(prev));
+    // Advance the ref in the same tick: a second action before the next render
+    // must build on the first one's result, not on the last rendered snapshot.
+    const next = mutator(dataRef.current);
+    dataRef.current = next;
+    setData(next);
   }, []);
 
   const archiveHabit = useCallback(
@@ -905,8 +909,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const getData = useCallback(() => dataRef.current, []);
   const applyData = useCallback((fn: (d: AppData) => AppData) => {
-    dataRef.current = fn(dataRef.current);
-    setData((prev) => fn(prev));
+    // Transform once. Passing `fn` to setData too would apply it twice (with a
+    // different stamp) whenever React re-runs the updater, leaving the ref and
+    // the rendered data out of sync.
+    const next = fn(dataRef.current);
+    dataRef.current = next;
+    setData(next);
   }, []);
   const flush = useCallback(async () => {
     if (saveTimer.current) {

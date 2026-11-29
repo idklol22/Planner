@@ -12,6 +12,7 @@ import { AlertCircle } from "lucide-react";
 import { todayISO } from "../domain/dates";
 import type { AppData } from "../domain/model";
 import type { HarnessNote } from "../lib/harness-types";
+import type { SharedProfile } from "../shared/model";
 import { isTauri } from "../storage";
 import { HubClient, type HubOp } from "../storage/hub";
 import { MIRROR_KEY, SyncController, type SyncStatus } from "../sync/controller";
@@ -28,6 +29,7 @@ import { LocalOutbox, OUTBOX_KEY } from "../sync/queue";
 import { useStore } from "./store";
 
 export const HUB_CONFIG_KEY = "planner.hub.v1";
+export const PROFILE_KEY = "planner.profile";
 const SYNC_INTERVAL_MS = 60_000;
 const COMMAND_POLL_MS = 5_000;
 const PUSH_DEBOUNCE_MS = 1_500;
@@ -56,11 +58,28 @@ export function loadHubConfig(storage: Pick<Storage, "getItem"> = localStorage):
 export const isHubConfigured = (config: HubConfig): boolean =>
   Boolean(config.url.trim() && config.token.trim());
 
+/** The device's owner profile. The hub decides it from the token, but the
+ *  client needs the same answer to ignore rows sent by a foreign device.
+ *  Only `her` opts in; anything else (including absent) means `me`. */
+export function currentProfile(): SharedProfile {
+  try {
+    return localStorage.getItem(PROFILE_KEY) === "her" ? "her" : "me";
+  } catch {
+    return "me";
+  }
+}
+
+/** A hub is identified by both its URL and its token: the same URL with a
+ *  different token is a different device and therefore a different sync set. */
+export const hubIdentity = (config: HubConfig): string => `${config.url}\u0000${config.token}`;
+
 export interface SyncContextValue {
   config: HubConfig;
   /** True when a hub URL and token are set. */
   configured: boolean;
   setConfig(config: HubConfig): void;
+  /** Profile this device owns, used to skip the other person's rows. */
+  currentProfile(): SharedProfile;
   status: SyncStatus;
   mirror: Mirror;
   syncNow(): Promise<void>;
@@ -133,8 +152,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [conflictNotice, setConflictNotice] = useState<ConflictNotice | null>(null);
   const controllerRef = useRef<SyncController | null>(null);
   const prevDataRef = useRef<AppData | null>(null);
+  const hubIdentityRef = useRef(hubIdentity(config));
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  useEffect(() => {
+    hubIdentityRef.current = hubIdentity(config);
+  }, [config]);
 
   const onConflicts = useCallback((records: ConflictRecord[], copyKept: boolean) => {
     if (records.length === 0) return;
@@ -152,25 +175,32 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const setConfig = useCallback((next: HubConfig) => {
     const clean = { url: next.url.trim(), token: next.token.trim() };
-    setConfigState((old) => {
-      if (old.url !== clean.url) {
-        try {
-          // The old hub's queue, mirror and cursor must not be replayed into a
-          // different hub (they would overwrite matching rows with stale data).
-          for (const key of [CURSOR_KEY, LAST_SYNC_KEY, OUTBOX_KEY, MIRROR_KEY, CONFLICTS_KEY]) {
-            localStorage.removeItem(key);
-          }
-        } catch {
-          // ignore
-        }
-      }
+    const identity = hubIdentity(clean);
+    if (hubIdentityRef.current !== identity) {
+      // Stop the old controller first: its in-flight pulls and status writes
+      // could otherwise repopulate the keys we are about to clear. React's
+      // effect cleanup stops it again after the re-render (stop is idempotent).
+      controllerRef.current?.stop();
+      controllerRef.current = null;
       try {
-        localStorage.setItem(HUB_CONFIG_KEY, JSON.stringify(clean));
+        // The old device's queue, mirror, cursor and conflicts must not be
+        // replayed into a different hub or token (they would overwrite
+        // matching rows with stale data). A token change is a new identity.
+        for (const key of [CURSOR_KEY, LAST_SYNC_KEY, OUTBOX_KEY, MIRROR_KEY, CONFLICTS_KEY]) {
+          localStorage.removeItem(key);
+        }
       } catch {
         // ignore
       }
-      return clean;
-    });
+      hubIdentityRef.current = identity;
+    }
+    try {
+      localStorage.setItem(HUB_CONFIG_KEY, JSON.stringify(clean));
+    } catch {
+      // ignore
+    }
+    // No side effects in the state updater: it may run twice in StrictMode.
+    setConfigState(clean);
   }, []);
 
   // One controller per hub; torn down when the hub changes or is cleared.
@@ -190,6 +220,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       conflicts: new LocalConflictStore(),
       onConflicts,
       cursorStore,
+      // Rows stamped with the other person's profile are ignored even if a
+      // hub returns them (defence in depth alongside the hub's own filter).
+      currentProfile,
       // Undated solved events belong to the device's day, not UTC's.
       today: () => todayISO(),
       keepalive: (ops) => client.pushKeepalive(ops),
@@ -353,8 +386,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<SyncContextValue>(
-    () => ({ config, configured, setConfig, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client }),
-    [config, configured, setConfig, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client],
+    () => ({ config, configured, setConfig, currentProfile, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client }),
+    [config, configured, setConfig, currentProfile, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client],
   );
 
   return (

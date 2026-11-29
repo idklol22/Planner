@@ -2,9 +2,9 @@
  *
  *  The hub answers /ops with `{ applied, cursor }` only. When a row loses a
  *  last-write-wins race, the app must keep the rejected row verbatim before the
- *  next pull replaces the local copy. NOTE: `src/storage/reset.ts` needs
- *  `CONFLICTS_KEY` added to `RESET_KEYS` so "Reset all data" clears these copies
- *  like it clears other backups. That file is not owned by this change.
+ *  next pull replaces the local copy. `CONFLICTS_KEY` is already in
+ *  `RESET_KEYS` (`src/storage/reset.ts`), so "Reset all data" clears these
+ *  copies along with the other sync backups.
  */
 
 import type { PullRow, SyncRow, SyncTable } from "../storage/hub";

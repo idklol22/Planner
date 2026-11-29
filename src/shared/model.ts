@@ -116,11 +116,15 @@ export function sharedGoalLabel(goal: SharedGoal): string {
     : metric;
 }
 
-/** Live tasks on one date, in the order they were authored.
- *  Never sorts the caller's array: `.filter` already made a copy. */
+/** Live top-level tasks on one date, in the order they were authored.
+ *  Subtasks are shown inside their parent in the day view, so counting them
+ *  here would double-count the day. Never sorts the caller's array: `.filter`
+ *  already made a copy. */
 export function tasksForSharedDate(tasks: SharedTask[], date: string): SharedTask[] {
   return tasks
-    .filter((task) => !task.deletedAt && !task.archivedAt && task.date === date)
+    .filter(
+      (task) => !task.deletedAt && !task.archivedAt && !task.parentId && task.date === date,
+    )
     .sort(
       (a, b) =>
         (a.order ?? 0) - (b.order ?? 0) || String(a.id).localeCompare(String(b.id)),

@@ -56,8 +56,13 @@ export const CategorySchema = z.object({
   /** Optional topic inside the linked LearnHarness subject. */
   linkedTopicId: z.string().nullable().optional(),
   archived: z.boolean(),
-  /** Shared with the other profile by default; absent on older saved data. */
-  shared: z.boolean().optional(),
+  /** Shared with the other profile by default; absent on older saved data.
+   *  The hub stores the flag as 0/1, so accept both encodings and normalise to
+   *  a boolean before it reaches the app or the outbox. */
+  shared: z
+    .union([z.boolean(), z.literal(0), z.literal(1)])
+    .transform((value) => value === true || value === 1)
+    .optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** Soft-delete tombstone for a deleted category (kept locally so sync emits an op). */

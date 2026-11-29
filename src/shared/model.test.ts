@@ -60,10 +60,11 @@ describe("shared goal labels", () => {
 });
 
 describe("shared task grouping", () => {
-  it("keeps only live tasks for a date, in author order", () => {
+  it("keeps only live top-level tasks for a date, in author order", () => {
     const tasks = [
       task("b", "2026-11-29", { order: 2 }),
       task("a", "2026-11-29", { order: 1 }),
+      task("sub", "2026-11-29", { order: 0, parentId: "a" }),
       task("gone", "2026-11-29", { deletedAt: "x" }),
       task("old", "2026-11-29", { archivedAt: "x" }),
       task("other", "2026-11-28"),

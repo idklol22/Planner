@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AppDataSchema,
   CalorieEntrySchema,
+  CategorySchema,
   SettingsSchema,
   makeCalorieEntry,
   makeCategory,
@@ -103,6 +104,26 @@ describe("optional protein fields", () => {
     const entry = makeCalorieEntry("2026-11-27", 100);
     expect(CalorieEntrySchema.safeParse({ ...entry, protein: -1 }).success).toBe(false);
     expect(SettingsSchema.safeParse({ ...OLD.settings, dailyProteinGoal: -1 }).success).toBe(false);
+  });
+});
+
+describe("category shared flag", () => {
+  const stored = makeCategory("Study", 0);
+
+  it("accepts booleans and the hub's 0/1, normalising to a boolean", () => {
+    for (const shared of [true, false, 1, 0]) {
+      const parsed = CategorySchema.parse({ ...stored, shared });
+      expect(parsed.shared).toBe(shared === true || shared === 1);
+    }
+    // Older saved categories have no flag; they stay shared by default.
+    const { shared: _omitted, ...older } = stored;
+    expect(CategorySchema.parse(older).shared).toBeUndefined();
+  });
+
+  it("rejects values that are not a boolean or 0/1", () => {
+    for (const shared of [2, -1, "yes", null]) {
+      expect(CategorySchema.safeParse({ ...stored, shared }).success).toBe(false);
+    }
   });
 });
 

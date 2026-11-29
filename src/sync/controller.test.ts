@@ -26,7 +26,7 @@ function memoryStorage(): OutboxStorage {
   };
 }
 
-function setup(initial: AppData = defaultData()) {
+function setup(initial: AppData = defaultData(), profile = "me") {
   let data = initial;
   let cursor = 0;
   const storage = memoryStorage();
@@ -69,6 +69,7 @@ function setup(initial: AppData = defaultData()) {
     letcode,
     recordHandoff,
     today: () => TODAY,
+    currentProfile: () => profile,
   });
   return {
     controller,
@@ -162,6 +163,43 @@ describe("remote rows", () => {
 
     s.controller.handleChange(defaultData(), s.data);
     expect(s.outbox.size()).toBe(0);
+  });
+
+  it("drops another profile's rows without stalling the cursor", async () => {
+    const s = setup();
+    const foreign = {
+      ...taskToRow({ ...makeTask(TODAY, "Her task", 0), updatedAt: "2026-11-20T09:00:00.000Z" }),
+      profile: "her",
+    };
+    s.client.pull.mockResolvedValueOnce({
+      changes: [{ table: "task", row: foreign }],
+      cursor: 9,
+      more: false,
+    });
+
+    await s.controller.syncNow();
+
+    expect(s.data.tasks).toEqual([]);
+    expect(s.cursor).toBe(9);
+    expect(s.outbox.size()).toBe(0);
+  });
+
+  it("applies a row stamped with this device's own profile", async () => {
+    const s = setup(defaultData(), "her");
+    const own = {
+      ...taskToRow({ ...makeTask(TODAY, "Mine", 0), updatedAt: "2026-11-20T09:00:00.000Z" }),
+      profile: "her",
+    };
+    s.client.pull.mockResolvedValueOnce({
+      changes: [{ table: "task", row: own }],
+      cursor: 4,
+      more: false,
+    });
+
+    await s.controller.syncNow();
+
+    expect(s.data.tasks.map((t) => t.title)).toEqual(["Mine"]);
+    expect(s.cursor).toBe(4);
   });
 
   it("keeps hub-less local fields when a remote row replaces a task", async () => {

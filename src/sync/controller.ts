@@ -84,6 +84,9 @@ export interface SyncControllerOptions {
   conflicts?: ConflictStore;
   /** At most one call per sync when an edit was not saved. */
   onConflicts?(records: ConflictRecord[], copyKept: boolean): void;
+  /** Which profile this device owns. Rows stamped with another profile are
+   *  ignored as defence in depth even if the hub sent them. Defaults to `me`. */
+  currentProfile?(): string;
 }
 
 export interface SyncStatus {
@@ -168,6 +171,12 @@ export class SyncController {
   }
 
   applyRemote(table: PullTable, row: PullRow): void {
+    // The hub normally hides the other person's rows, but an older or loosely
+    // configured hub could still send them. Ignore a row stamped with another
+    // profile; the engine advances the cursor after the page regardless, so a
+    // foreign row never stalls the sync or gets replayed on every poll.
+    const owner = (row as { profile?: unknown }).profile;
+    if (typeof owner === "string" && owner !== (this.o.currentProfile?.() ?? "me")) return;
     if (table === "health") {
       // Days live in the health store, not AppData. The provider owns the UI
       // state; a remote write announces itself so that state can be re-read.
