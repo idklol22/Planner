@@ -181,7 +181,9 @@ export interface Actions {
   addCategory(name: string, color?: string, icon?: string): string;
   updateCategory(
     id: string,
-    patch: Partial<Pick<Category, "name" | "color" | "icon" | "linkedSubjectId" | "linkedTopicId">>,
+    patch: Partial<
+      Pick<Category, "name" | "color" | "icon" | "linkedSubjectId" | "linkedTopicId" | "shared">
+    >,
   ): void;
   /** Persist a new order from a list of category ids. */
   reorderCategories(ids: string[]): void;

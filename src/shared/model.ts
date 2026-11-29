@@ -1,0 +1,161 @@
+/** Types and pure helpers for the read-only view of the other person's planner.
+ *
+ *  These shapes mirror the hub's `/shared` response. They live in the web app
+ *  instead of importing server code so the same UI builds for desktop, iOS and
+ *  Android. Nothing here mutates the other person's data: notes are the only
+ *  write the shared view allows. */
+
+export const SHARED_PROFILES = ["me", "her"] as const;
+export type SharedProfile = (typeof SHARED_PROFILES)[number];
+
+/** The profile not currently being viewed (me <-> her). */
+export const otherProfile = (profile: SharedProfile): SharedProfile =>
+  profile === "me" ? "her" : "me";
+
+export interface SharedTask {
+  id: string;
+  title: string;
+  date: string;
+  categoryId?: string | null;
+  parentId?: string | null;
+  order?: number;
+  done?: boolean;
+  time?: string | null;
+  deletedAt?: string | null;
+  archivedAt?: string | null;
+  [key: string]: unknown;
+}
+
+export interface SharedGoal {
+  id: string;
+  /** Local persistent goals carry `title`; the hub's goal rows carry `metric`. */
+  title?: string;
+  metric?: string;
+  target?: number;
+  categoryId?: string | null;
+  scopeCategoryId?: string | null;
+  achievedAt?: string | null;
+  order?: number;
+  [key: string]: unknown;
+}
+
+export interface SharedCategory {
+  id: string;
+  name: string;
+  color?: string;
+  order?: number;
+  /** Absent means shared (older hubs); 0/1 and booleans are both accepted. */
+  shared?: boolean | number | null;
+  [key: string]: unknown;
+}
+
+export interface SharedNote {
+  id: string;
+  author: string;
+  target: string;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface SharedViewData {
+  tasks: SharedTask[];
+  goals: SharedGoal[];
+  categories: SharedCategory[];
+  notes: SharedNote[];
+}
+
+export const emptySharedView = (): SharedViewData => ({
+  tasks: [],
+  goals: [],
+  categories: [],
+  notes: [],
+});
+
+/** A missing or malformed field is a local problem, never a reason to reject
+ *  the whole snapshot. Records without an id are dropped. */
+export function normalizeSharedView(value: unknown): SharedViewData {
+  const raw = value && typeof value === "object" ? (value as Partial<SharedViewData>) : {};
+  const records = <T extends { id: string }>(field: unknown): T[] =>
+    Array.isArray(field)
+      ? (field as unknown[]).filter(
+          (item): item is T => Boolean(item) && typeof item === "object" && typeof (item as T).id === "string",
+        )
+      : [];
+  return {
+    tasks: records<SharedTask>(raw.tasks),
+    goals: records<SharedGoal>(raw.goals),
+    categories: records<SharedCategory>(raw.categories),
+    notes: records<SharedNote>(raw.notes),
+  };
+}
+
+/** Only the fields we need, so both the local Category and a hub row qualify. */
+export interface ShareableCategory {
+  shared?: boolean | number | null;
+}
+
+/** Absent `shared` means shared; private categories hide their tasks from the
+ *  other person. Accepts the hub's 0/1 encoding as well as booleans. */
+export function isSharedCategory(category: ShareableCategory | null | undefined): boolean {
+  if (!category) return false;
+  return category.shared !== false && category.shared !== 0;
+}
+
+/** Hub goal rows use `metric`/`target`; local goals use `title`. Show whichever
+ *  the snapshot carries, never a blank line. */
+export function sharedGoalLabel(goal: SharedGoal): string {
+  const title = typeof goal.title === "string" ? goal.title.trim() : "";
+  if (title) return title;
+  const metric = typeof goal.metric === "string" ? goal.metric.trim() : "";
+  if (!metric) return "Goal";
+  return typeof goal.target === "number" && Number.isFinite(goal.target)
+    ? `${metric} · ${goal.target}`
+    : metric;
+}
+
+/** Live tasks on one date, in the order they were authored. */
+export function tasksForSharedDate(tasks: SharedTask[], date: string): SharedTask[] {
+  return tasks
+    .filter((task) => !task.deletedAt && !task.archivedAt && task.date === date)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+}
+
+export interface SharedTaskSection {
+  category: SharedCategory | null;
+  tasks: SharedTask[];
+}
+
+/** Group the day's tasks by category, keeping the category order and putting
+ *  uncategorised tasks last. Empty sections are omitted but remain addressable
+ *  through the category chips in the UI. */
+export function groupSharedTasks(
+  tasks: SharedTask[],
+  categories: SharedCategory[],
+): SharedTaskSection[] {
+  const byId = new Map<
+    string,
+    { category: SharedCategory; index: number; tasks: SharedTask[] }
+  >();
+  categories.forEach((category, index) => {
+    byId.set(category.id, { category, index, tasks: [] });
+  });
+  const loose = { category: null, index: categories.length, tasks: [] as SharedTask[] };
+  for (const task of tasks) {
+    const section = (task.categoryId ? byId.get(task.categoryId) : undefined) ?? loose;
+    section.tasks.push(task);
+  }
+  return [...byId.values(), loose]
+    .filter((section) => section.tasks.length > 0)
+    .sort((a, b) => a.index - b.index)
+    .map(({ category, tasks: grouped }) => ({ category, tasks: grouped }));
+}
+
+/** Notes addressed to the profile being viewed, oldest first so a newly added
+ *  note appears at the bottom next to the input. */
+export function sharedNotesFor(notes: SharedNote[], target: SharedProfile): SharedNote[] {
+  return notes
+    .filter((note) => !note.deletedAt && note.target === target)
+    .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+}

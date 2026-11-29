@@ -23,6 +23,7 @@ import { ghostsFor } from "../domain/habits";
 import { type Habit } from "../domain/model";
 import { CATEGORY_COLORS } from "../domain/palette";
 import { catColor } from "../theme/store";
+import type { SharedProfile } from "../shared/model";
 import {
   activeCategories,
   sectionsForDay,
@@ -50,6 +51,7 @@ import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { Calendar, type CalendarMode } from "./Calendar";
 import { CalorieBar } from "./CalorieBar";
+import { ProfileSwitcher } from "./ProfileSwitcher";
 import { DeadlinesCard } from "./DeadlinesCard";
 import { TaskMark } from "./TaskMark";
 import { HabitEditor } from "./HabitEditor";
@@ -531,6 +533,8 @@ export function DayView({
   onOpenPage,
   onManageCategories,
   active = true,
+  profile,
+  onProfile,
 }: {
   selected: ISODate;
   onSelect: (date: ISODate) => void;
@@ -539,6 +543,9 @@ export function DayView({
   onManageCategories: () => void;
   /** False while a menu page or the task document covers the day. */
   active?: boolean;
+  /** Profile circles live in this header; the shared view renders its own. */
+  profile?: SharedProfile;
+  onProfile?: (profile: SharedProfile) => void;
 }) {
   const { data, actions } = useStore();
   const notify = useToast();
@@ -726,6 +733,7 @@ export function DayView({
               <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-faint">{rel}</div>
             </div>
             <div className="relative flex shrink-0 items-center gap-2 lg:fixed lg:right-6 lg:top-5 lg:z-30">
+              {profile && onProfile && <ProfileSwitcher value={profile} onChange={onProfile} />}
               {selected !== today && (
                 <button
                   onClick={() => onSelect(today)}

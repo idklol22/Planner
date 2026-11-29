@@ -38,6 +38,7 @@ export function categoryToRow(c: Category): CategoryRow {
     order: c.order,
     linkedSubjectId: c.linkedSubjectId,
     archived: c.archived,
+    shared: c.shared !== false,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
     deletedAt: c.deletedAt ?? null,
@@ -190,6 +191,9 @@ export function applyRemoteRow(
         linkedSubjectId: r.linkedSubjectId ?? null,
         linkedTopicId: old?.linkedTopicId ?? null,
         archived: Boolean(r.archived) || Boolean(r.deletedAt),
+        // A hub that predates the shared flag must not silently make every
+        // category private on this device.
+        shared: r.shared === undefined || r.shared === null ? old?.shared !== false : Boolean(r.shared),
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
         deletedAt: r.deletedAt ?? undefined,

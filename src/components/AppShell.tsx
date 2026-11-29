@@ -3,6 +3,9 @@ import { ChevronLeft } from "lucide-react";
 import { addDays, todayISO, type ISODate } from "../domain/dates";
 import { MOTION_MS, usePresence } from "../lib/motion";
 import { useNavCommand } from "../state/deeplink";
+import { PlannerWidget } from "../plugins/planner-widget";
+import type { SharedProfile } from "../shared/model";
+import { selfWidgetSnapshot } from "../shared/widget";
 import { useStore } from "../state/store";
 import { useThemeState } from "../theme/store";
 import { ArchiveView } from "./ArchiveView";
@@ -11,6 +14,7 @@ import { DayView, type MenuPage } from "./DayView";
 import { TaskMark } from "./TaskMark";
 import { HabitsView } from "./HabitsView";
 import { SettingsView } from "./SettingsView";
+import { SharedView } from "./SharedView";
 import { useEdgeBackSwipe } from "./pageSwipe";
 
 const TITLES: Record<MenuPage, string> = {
@@ -128,8 +132,21 @@ function MenuPageView({
 
 export function AppShell() {
   useTodayTick();
-  const { ready } = useStore();
+  const { ready, data } = useStore();
   useThemeState(); // re-render the tree when the theme changes: category colours are re-lit per theme
+
+  // Keep the native home-screen widget in sync with today's top-level tasks.
+  // While the other profile is on screen SharedView owns the snapshot instead.
+  const widgetTasks = data.tasks;
+  const [profile, setProfile] = useState<SharedProfile>("me");
+  useEffect(() => {
+    if (profile !== "me") return;
+    const snapshot = selfWidgetSnapshot(data, todayISO());
+    void PlannerWidget.update({ snapshot: JSON.stringify(snapshot) }).catch(() => {
+      /* web builds have no widget host */
+    });
+    // Categories carry the names used by the snapshot's counts.
+  }, [widgetTasks, data.categories, profile]);
   const onTask = useOnTaskRoute();
   const [selected, setSelected] = useState<ISODate>(todayISO());
   const [page, setPage] = useState<MenuPage | null>(null);
@@ -160,7 +177,7 @@ export function AppShell() {
         if (page && !document.querySelector('[role="dialog"]')) setPage(null);
         return;
       }
-      if (page || onTask || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (page || onTask || profile !== "me" || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "n") {
         e.preventDefault();
         setAddSignal((s) => s + 1);
@@ -174,7 +191,7 @@ export function AppShell() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [page, onTask]);
+  }, [page, onTask, profile]);
 
   if (!ready) {
     return (
@@ -197,14 +214,20 @@ export function AppShell() {
         } ${edge.dragging ? "is-page-dragging" : ""} ${presence.closing ? "is-page-exiting" : ""}`}
       >
         <div className="animate-fade mx-auto flex min-h-full w-full max-w-[560px] flex-col lg:max-w-[1200px]">
-          <DayView
-            selected={selected}
-            onSelect={setSelected}
-            addSignal={addSignal}
-            onOpenPage={setPage}
-            onManageCategories={() => setPage("categories")}
-            active={!page && !onTask}
-          />
+          {profile === "me" ? (
+            <DayView
+              selected={selected}
+              onSelect={setSelected}
+              addSignal={addSignal}
+              onOpenPage={setPage}
+              onManageCategories={() => setPage("categories")}
+              active={!page && !onTask}
+              profile={profile}
+              onProfile={setProfile}
+            />
+          ) : (
+            <SharedView profile={profile} onProfile={setProfile} />
+          )}
         </div>
       </main>
       {presence.mounted && shownPage && (

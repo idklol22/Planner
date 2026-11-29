@@ -56,6 +56,8 @@ export const CategorySchema = z.object({
   /** Optional topic inside the linked LearnHarness subject. */
   linkedTopicId: z.string().nullable().optional(),
   archived: z.boolean(),
+  /** Shared with the other profile by default; absent on older saved data. */
+  shared: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** Soft-delete tombstone for a deleted category (kept locally so sync emits an op). */
@@ -219,6 +221,7 @@ export function makeCategory(name: string, order: number, color?: string): Categ
     linkedSubjectId: null,
     linkedTopicId: null,
     archived: false,
+    shared: true,
     createdAt: now,
     updatedAt: now,
   };

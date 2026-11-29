@@ -120,3 +120,33 @@ node tests-shared/profile-sharing-audit.mjs --report-only  # always exit 0
 It checks that both Capacitor platforms have widget sources, that they parse the same snapshot
 shape, that `category.shared` defaults to true, and that no route can write another profile's
 data. Fix any FAIL before shipping; a FAIL is a contract drift, not a test flake.
+
+## Web client (shared across iOS, Android and desktop)
+
+The profile UI is ordinary React in `src`, so all platforms get the same behaviour.
+
+- **Switcher** — two small circles (`M` = me, `H` = her) sit in the app header beside the menu
+  button (`src/components/ProfileSwitcher.tsx`). Selecting **her** replaces the day view with a
+  read-only snapshot; selecting **me** returns to the unchanged normal view. The circles are also
+  in the shared header so the way back is always visible.
+- **Shared view** (`src/components/SharedView.tsx`) — a date header with prev/next day buttons, a
+  refresh control, category chips with task counts, a grouped read-only task list, a goals list
+  and a notes list. Tasks and goals are rendered with `TaskMark` only; there is no checkbox,
+  drag, inline edit or add-task field, so another person's data cannot be changed from here.
+- **Notes** — the single input at the bottom posts `{ target, text }` to `/shared/notes` through
+  `HubClient.addSharedNote`, then reloads the snapshot. The author is taken from the device token.
+- **Category privacy** — each category's expanded editor in Settings → Categories has a
+  **Shared / Private** toggle (`aria-checked`), default `Shared`. It writes `category.shared`
+  through the normal store action, so the flag travels in the regular sync push. A private
+  category (and its goals/tasks) is omitted from the hub's `/shared` snapshot.
+- **Types** — the snapshot and profile types are local to `src/shared/model.ts` and the client
+  calls live in `src/storage/hub.ts`; no server code is imported into the app bundle.
+- **Widget refresh** — while `me` is selected, `AppShell` pushes the self snapshot (top-level
+  task rows plus category counts). While `her` is selected, `SharedView` pushes their
+  `categories` with `done`/`total` counts and the `notes` texts through `PlannerWidget.update`.
+  It re-pushes after every load, refresh, date change and added note. Both snapshots include
+  the legacy `tasks` array, so the Android bridge's task-list fallback and the current
+  category-count widget can coexist without a second bridge method.
+
+Pure helpers (`src/shared/model.ts`, `src/shared/widget.ts`) are covered by
+`src/shared/*.test.ts`; the two new hub calls are covered by `src/storage/hub-shared.test.ts`.

@@ -1,6 +1,8 @@
 /** Typed client for the Planner hub Worker. No UI wiring: callers own when to
  *  push/pull. Row shapes mirror docs/PLANNER-DESIGN.md (camelCase on the wire). */
 
+import type { SharedProfile, SharedViewData } from "../shared/model";
+
 /** Keepalive requests must stay well below the browser's per-request cap. */
 const KEEPALIVE_MAX_BYTES = 60_000;
 
@@ -25,6 +27,8 @@ export interface CategoryRow {
   order: number;
   linkedSubjectId: string | null;
   archived: boolean;
+  /** Absent on hubs that predate profile sharing; absent means shared. */
+  shared?: boolean;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -328,6 +332,22 @@ export class HubClient {
     more?: boolean;
   }> {
     return this.request(`/events?since=${encodeURIComponent(String(since))}`);
+  }
+
+  /** Read-only snapshot of the other person's tasks, goals, categories and
+   *  notes. The server filters private categories; this client never writes
+   *  into their data. */
+  sharedView(profile: SharedProfile): Promise<SharedViewData> {
+    return this.request<SharedViewData>(`/shared?profile=${encodeURIComponent(profile)}`);
+  }
+
+  /** Leave a note on another person's shared view. The hub takes the author
+   *  from the authenticated device, so only target and text are sent. */
+  addSharedNote(target: SharedProfile, text: string): Promise<{ id?: string }> {
+    return this.request<{ id?: string }>("/shared/notes", {
+      method: "POST",
+      body: JSON.stringify({ target, text }),
+    });
   }
 
   /** Queue a command for the laptop agent (for example `harness.note`). */
