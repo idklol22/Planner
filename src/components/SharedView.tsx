@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { addDays, formatDayTitle, todayISO, type ISODate } from "../domain/dates";
+import { prefersReducedMotion } from "../lib/motion";
 import { PlannerWidget } from "../plugins/planner-widget";
 import {
   emptySharedView,
@@ -18,7 +19,34 @@ import { useSync } from "../state/sync";
 import { useToast } from "../state/toast";
 import { catColor } from "../theme/store";
 import { ProfileSwitcher } from "./ProfileSwitcher";
+import { NoteComposer } from "./shared/NoteComposer";
 import { TaskMark } from "./TaskMark";
+
+/** Flat, theme-coloured placeholders. No bespoke shimmer keyframes: the app's
+ *  global reduced-motion rule already governs the one pulse we reuse. */
+function SharedSkeleton({ pulse }: { pulse: string }) {
+  const bar = `rounded-full bg-[var(--hover)] ${pulse}`.trim();
+  return (
+    <div aria-hidden="true" className="page-block">
+      <div className="mb-4 flex gap-2 px-1">
+        {[0, 1, 2].map((chip) => (
+          <span key={chip} className={`h-7 w-20 shrink-0 ${bar}`} />
+        ))}
+      </div>
+      {[0, 1].map((group) => (
+        <div key={group} className="mb-6">
+          <span className={`mb-2 block h-3 w-24 ${bar}`} />
+          {[0, 1].map((row) => (
+            <div key={row} className="flex items-center gap-2.5 border-b border-line py-3">
+              <span className={`h-4 w-4 shrink-0 ${bar}`} />
+              <span className={`h-3 flex-1 ${bar}`} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** Read-only window onto the other person's planner. The only write it offers
  *  is a note addressed to them; tasks and goals are never editable here. */
@@ -37,7 +65,9 @@ export function SharedView({
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const pulse = prefersReducedMotion() ? "" : "animate-pulse";
 
   const load = useCallback(async () => {
     if (!client) {
@@ -81,6 +111,14 @@ export function SharedView({
   const notes = useMemo(() => sharedNotesFor(data.notes, profile), [data.notes, profile]);
   const openCount = dayTasks.filter((task) => !task.done).length;
   const doneCount = dayTasks.length - openCount;
+  const isEmpty =
+    !loading &&
+    !error &&
+    configured &&
+    data.tasks.length === 0 &&
+    data.goals.length === 0 &&
+    data.categories.length === 0 &&
+    data.notes.length === 0;
 
   // Keep the native widget in step with the shared snapshot and every note
   // added to it. Web builds resolve to the no-op plugin.
@@ -92,18 +130,19 @@ export function SharedView({
     });
   }, [data, profile, date, loading]);
 
-  async function addNote(event: FormEvent) {
-    event.preventDefault();
-    const text = draft.trim();
-    if (!text || !client || saving) return;
+  async function addNote(text: string) {
+    if (!client || saving) return;
     setSaving(true);
+    setNoteError(null);
     try {
       await client.addSharedNote(profile, text);
       setDraft("");
       await load();
       notify("Note added", "success");
     } catch (cause) {
-      notify(`Could not add note · ${cause instanceof Error ? cause.message : String(cause)}`, "error");
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setNoteError(message);
+      notify(`Could not add note · ${message}`, "error");
     } finally {
       setSaving(false);
     }
@@ -128,7 +167,7 @@ export function SharedView({
                 onClick={() => void load()}
                 aria-label="Refresh shared view"
                 title="Refresh"
-                className="day-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink"
+                className="day-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <RefreshCw size={18} />
               </button>
@@ -139,15 +178,17 @@ export function SharedView({
             <button
               onClick={() => setDate((d) => addDays(d, -1))}
               aria-label="Previous day"
-              className="day-press flex h-11 w-11 items-center justify-center text-faint hover:text-ink"
+              className="day-press flex h-11 w-11 items-center justify-center text-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronLeft size={18} />
             </button>
-            <span className="min-w-0 flex-1 text-center text-[13px] text-muted">{formatDayTitle(date)}</span>
+            <span className="min-w-0 flex-1 truncate text-center text-[13px] text-muted">
+              {formatDayTitle(date)}
+            </span>
             <button
               onClick={() => setDate((d) => addDays(d, 1))}
               aria-label="Next day"
-              className="day-press flex h-11 w-11 items-center justify-center text-faint hover:text-ink"
+              className="day-press flex h-11 w-11 items-center justify-center text-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronRight size={18} />
             </button>
@@ -156,61 +197,89 @@ export function SharedView({
       </div>
 
       <div className="sheet mt-2 flex-1">
-        <div className="mx-auto w-full max-w-[560px] px-3 pb-[max(24px,var(--safe-bottom))] pt-3 md:px-6 lg:max-w-[1200px] lg:px-8">
+        <div
+          aria-busy={loading}
+          className="mx-auto w-full max-w-[560px] px-3 pb-[max(24px,var(--safe-bottom))] pt-3 md:px-6 lg:max-w-[1200px] lg:px-8"
+        >
           {!configured && (
-            <p className="page-block mb-4 text-[12px] text-muted">
+            <p role="status" className="page-block mb-4 text-[12px] text-muted">
               Connect a hub in Settings to see her planner.
             </p>
           )}
           {error && (
-            <p role="alert" className="page-block mb-4 text-[12px] text-rose">
-              {error}
-            </p>
+            <div
+              role="alert"
+              className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-1 pb-3"
+            >
+              <AlertCircle size={16} aria-hidden className="shrink-0 text-rose" />
+              <span className="min-w-0 flex-1 text-[12px] leading-snug text-rose">
+                Couldn't reach her planner. {error}
+              </span>
+              <button
+                onClick={() => void load()}
+                className="ui-press min-h-11 shrink-0 px-1 text-[12px] font-semibold text-accent focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                Try again
+              </button>
+            </div>
           )}
 
           <div className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
             <span className="text-[12px] text-muted">
-              {dayTasks.length === 0 ? "No tasks" : `${openCount} open · ${doneCount} done`}
+              {loading
+                ? "Loading her planner…"
+                : error
+                  ? "Unavailable"
+                  : dayTasks.length === 0
+                    ? "No tasks"
+                    : `${openCount} open · ${doneCount} done`}
             </span>
             <span className="text-[11px] uppercase tracking-wider text-faint">Read only</span>
           </div>
 
-          {data.categories.length > 0 && (
-            <div className="page-block mb-4 flex flex-wrap gap-2 px-1">
-              <button
-                onClick={() => setFilter(null)}
-                aria-pressed={filter === null}
-                className={`ui-press min-h-11 px-2 text-[12px] underline-offset-4 focus-visible:outline-none focus-visible:underline ${
-                  filter === null ? "text-accent" : "text-faint"
-                }`}
-              >
-                All
-              </button>
-              {data.categories.map((category) => (
-                <button
-                  key={category.id}
-                  onClick={() => setFilter(filter === category.id ? null : category.id)}
-                  aria-pressed={filter === category.id}
-                  disabled={!isSharedCategory(category)}
-                  className={`ui-press inline-flex min-h-11 items-center gap-1.5 px-2 text-[12px] underline-offset-4 focus-visible:outline-none focus-visible:underline disabled:opacity-40 ${
-                    filter === category.id ? "text-accent" : "text-muted"
-                  }`}
-                >
-                  <span
-                    aria-hidden
-                    className="h-[7px] w-[7px] shrink-0 rounded-full"
-                    style={{ backgroundColor: catColor(category.color ?? "#888") }}
-                  />
-                  {category.name}
-                </button>
-              ))}
-            </div>
-          )}
-
           {loading ? (
-            <p className="page-block py-6 text-[13px] text-muted">Loading her planner…</p>
+            <SharedSkeleton pulse={pulse} />
+          ) : error || !configured ? null : isEmpty ? (
+            <div className="page-block rounded-xl border border-line px-4 py-6 text-center">
+              <p className="text-[14px] font-semibold text-ink">Nothing shared yet</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-muted">
+                When {profile === "her" ? "she" : "you"} share tasks, goals and notes, they'll appear here.
+              </p>
+            </div>
           ) : (
             <>
+              {data.categories.length > 0 && (
+                <div className="page-block mb-4 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 no-scrollbar sm:mx-0 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0 sm:pb-0">
+                  <button
+                    onClick={() => setFilter(null)}
+                    aria-pressed={filter === null}
+                    className={`ui-press min-h-11 shrink-0 whitespace-nowrap px-2 text-[12px] focus-visible:ring-2 focus-visible:ring-accent ${
+                      filter === null ? "text-accent" : "text-faint"
+                    }`}
+                  >
+                    All
+                  </button>
+                  {data.categories.map((category) => (
+                    <button
+                      key={category.id}
+                      onClick={() => setFilter(filter === category.id ? null : category.id)}
+                      aria-pressed={filter === category.id}
+                      disabled={!isSharedCategory(category)}
+                      className={`ui-press inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-[12px] focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 ${
+                        filter === category.id ? "text-accent" : "text-muted"
+                      }`}
+                    >
+                      <span
+                        aria-hidden
+                        className="h-[7px] w-[7px] shrink-0 rounded-full"
+                        style={{ backgroundColor: catColor(category.color ?? "#888") }}
+                      />
+                      {category.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <section className="page-block mb-6">
                 <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-faint">
                   Tasks
@@ -231,7 +300,7 @@ export function SharedView({
                         <span className="min-w-0 flex-1 truncate text-[13px] text-muted">
                           {section.category?.name ?? "Inbox"}
                         </span>
-                        <span className="shrink-0 text-[11px] text-faint">
+                        <span className="shrink-0 text-[11px] tabular-nums text-faint">
                           {section.tasks.filter((t) => !t.done).length}/{section.tasks.length}
                         </span>
                       </div>
@@ -250,7 +319,9 @@ export function SharedView({
                           >
                             {task.title}
                           </span>
-                          {task.time && <span className="shrink-0 text-[12px] text-faint">{task.time}</span>}
+                          {task.time && (
+                            <span className="shrink-0 text-[12px] tabular-nums text-faint">{task.time}</span>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -294,29 +365,26 @@ export function SharedView({
                 ) : (
                   notes.map((note) => (
                     <div key={note.id} className="border-b border-line px-1 py-2.5">
-                      <div className="whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
+                      <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
                         {note.text}
                       </div>
                       <div className="mt-1 text-[11px] text-faint">From {note.author}</div>
                     </div>
                   ))
                 )}
-                <form onSubmit={addNote} className="mt-3 flex items-end gap-2 px-1">
-                  <input
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    placeholder={`Leave a note for ${profile === "her" ? "her" : "me"}…`}
-                    aria-label="Add a shared note"
-                    className="h-11 min-w-0 flex-1 border-b border-line bg-transparent text-[16px] text-ink outline-none placeholder:text-faint"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!draft.trim() || saving || !client}
-                    className="ui-press min-h-11 shrink-0 px-1 text-[13px] font-semibold text-accent disabled:opacity-40"
-                  >
-                    {saving ? "Adding…" : "Add"}
-                  </button>
-                </form>
+                {/* Only write in this read-only view: a note, through the shared composer. */}
+                <NoteComposer
+                  target={profile}
+                  value={draft}
+                  onChange={(value) => {
+                    setDraft(value);
+                    setNoteError(null);
+                  }}
+                  onSubmit={addNote}
+                  saving={saving}
+                  disabled={!client}
+                  error={noteError}
+                />
               </section>
             </>
           )}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { addDays, todayISO, type ISODate } from "../domain/dates";
-import { MOTION_MS, usePresence } from "../lib/motion";
+import { MOTION_MS, prefersReducedMotion, usePresence } from "../lib/motion";
 import { useNavCommand } from "../state/deeplink";
 import { PlannerWidget } from "../plugins/planner-widget";
 import type { SharedProfile } from "../shared/model";
@@ -139,6 +139,24 @@ export function AppShell() {
   // While the other profile is on screen SharedView owns the snapshot instead.
   const widgetTasks = data.tasks;
   const [profile, setProfile] = useState<SharedProfile>("me");
+
+  // A swap replaces the whole view, so replay the theme's short fade on the new
+  // tree. Reduced motion (JS check plus the global CSS rule) keeps it instant.
+  const profileFade = prefersReducedMotion() ? "" : "animate-fade";
+
+  // The two circles live in the header of whichever view is mounted. Keep keyboard
+  // focus on the active one when that header is replaced by the other view's.
+  const focusProfileCircle = useRef(false);
+  const switchProfile = useCallback((next: SharedProfile) => {
+    focusProfileCircle.current = true;
+    setProfile(next);
+  }, []);
+  useEffect(() => {
+    if (!focusProfileCircle.current) return;
+    focusProfileCircle.current = false;
+    document.querySelector<HTMLButtonElement>('[data-profile-circle][aria-pressed="true"]')?.focus();
+  }, [profile]);
+
   useEffect(() => {
     if (profile !== "me") return;
     const snapshot = selfWidgetSnapshot(data, todayISO());
@@ -213,7 +231,10 @@ export function AppShell() {
           presence.mounted ? "page-behind" : ""
         } ${edge.dragging ? "is-page-dragging" : ""} ${presence.closing ? "is-page-exiting" : ""}`}
       >
-        <div className="animate-fade mx-auto flex min-h-full w-full max-w-[560px] flex-col lg:max-w-[1200px]">
+        <div
+          key={profile}
+          className={`mx-auto flex min-h-full w-full max-w-[560px] flex-col lg:max-w-[1200px] ${profileFade}`}
+        >
           {profile === "me" ? (
             <DayView
               selected={selected}
@@ -223,10 +244,10 @@ export function AppShell() {
               onManageCategories={() => setPage("categories")}
               active={!page && !onTask}
               profile={profile}
-              onProfile={setProfile}
+              onProfile={switchProfile}
             />
           ) : (
-            <SharedView profile={profile} onProfile={setProfile} />
+            <SharedView profile={profile} onProfile={switchProfile} />
           )}
         </div>
       </main>

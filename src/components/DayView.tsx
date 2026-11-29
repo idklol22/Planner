@@ -737,7 +737,7 @@ export function DayView({
               {selected !== today && (
                 <button
                   onClick={() => onSelect(today)}
-                  className="day-press min-h-11 px-2 text-[13px] text-muted hover:text-ink"
+                  className="day-press min-h-11 px-2 text-[13px] text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   Today
                 </button>
@@ -747,7 +747,7 @@ export function DayView({
                 aria-label="Menu"
                 aria-expanded={mainMenu}
                 aria-haspopup="menu"
-                className="day-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink"
+                className="day-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Menu size={20} />
               </button>
@@ -772,7 +772,7 @@ export function DayView({
                           setMainMenu(false);
                           onOpenPage(page);
                         }}
-                        className="day-press min-h-11 w-full px-4 text-left text-[13px] text-ink hover:text-accent"
+                        className="day-press min-h-11 w-full px-4 text-left text-[13px] text-ink hover:text-accent focus-visible:ring-2 focus-visible:ring-accent"
                       >
                         {label}
                       </button>
