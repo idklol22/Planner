@@ -19,6 +19,7 @@ import type {
   SyncTable,
   TaskRow,
 } from "./db.ts";
+import { OwnershipError } from "./db.ts";
 import {
   buildWidgetView,
   isWidgetDate,
@@ -232,6 +233,11 @@ function isProfile(value: unknown): value is "me" | "her" {
   return value === "me" || value === "her";
 }
 
+/** Note length is counted in Unicode code points, so an emoji counts as one. */
+export function codePointLength(value: string): number {
+  return [...value].length;
+}
+
 function otherProfile(profile: string): "me" | "her" {
   return profile === "her" ? "me" : "her";
 }
@@ -303,8 +309,9 @@ function toCommandRow(row: CommandRow): CommandRow {
 
 // ── Widget actions ──────────────────────────────────────────────────────────
 
-/** Apply one validated widget action through the same upsert path as /ops. */
-async function applyWidgetAction(store: HubStore, raw: unknown): Promise<Response> {
+/** Apply one validated widget action through the same upsert path as /ops.
+ *  `profile` is the authenticated device's owner, never taken from the row. */
+async function applyWidgetAction(store: HubStore, raw: unknown, profile: string): Promise<Response> {
   const validated = validateWidgetAction(raw);
   if (!validated.ok) throw new HttpError("action: " + validated.error, 400);
   const action: WidgetAction = validated.action;
@@ -313,6 +320,10 @@ async function applyWidgetAction(store: HubStore, raw: unknown): Promise<Respons
     const found = await store.getSyncRow("task", action.taskId);
     if (!found || (found as TaskRow).deletedAt) throw new HttpError("task not found", 404);
     const task = found as TaskRow;
+    // Ownership is compared from the stored row, not from client input. Report
+    // another person's task as missing so its existence is not disclosed.
+    const owner = (task as unknown as { profile?: unknown }).profile ?? "me";
+    if (owner !== profile) throw new HttpError("task not found", 404);
     if (
       compareIsoTimes(task.updatedAt, action.at) > 0 &&
       Date.now() - Date.parse(action.at) > STALE_ACTION_MS
@@ -329,13 +340,12 @@ async function applyWidgetAction(store: HubStore, raw: unknown): Promise<Respons
       return json({ ok: true });
     }
     const updatedAt = nextUpdatedAt(String(task.updatedAt), action.at);
-    // A widget action edits an existing task; keep its owner rather than
-    // reassigning the row to the acting device's profile.
-    const owner = (task as unknown as { profile?: unknown }).profile;
+    // The device profile is the only accepted owner stamp, even for legacy
+    // rows that predate the profile column.
     await store.upsertRows([{
       table: "task",
       row: { ...task, done: action.done, completedAt, updatedAt } as unknown as SyncRow,
-    }], isProfile(owner) ? owner : "me");
+    }], profile);
     return json({ ok: true });
   }
 
@@ -364,7 +374,7 @@ async function applyWidgetAction(store: HubStore, raw: unknown): Promise<Respons
         updatedAt: action.at,
         deletedAt: null,
       } as unknown as SyncRow,
-    }]);
+    }], profile);
     return json({ ok: true });
   }
 
@@ -379,7 +389,7 @@ async function applyWidgetAction(store: HubStore, raw: unknown): Promise<Respons
       deletedAt: action.at,
       updatedAt: nextUpdatedAt(String(meal.updatedAt), action.at, true),
     } as unknown as SyncRow,
-  }]);
+  }], profile);
   return json({ ok: true });
 }
 
@@ -615,10 +625,12 @@ export async function handle(
             const raw = await readJson(request);
             if (!isRecord(raw)) throw new HttpError("expected a JSON object", 400);
             const body = normalize(raw);
-            if (typeof body.text !== "string" || body.text.trim() === "") {
+            if (typeof body.text !== "string") {
               throw new HttpError("note text required", 400);
             }
-            if (body.text.length > MAX_TEXT_CHARS) {
+            const text = body.text.trim();
+            if (text === "") throw new HttpError("note text required", 400);
+            if (codePointLength(text) > MAX_TEXT_CHARS) {
               throw new HttpError(`note text must be at most ${MAX_TEXT_CHARS} characters`, 400);
             }
             // Accept the target as `target` or `profile`; default to the other
@@ -630,7 +642,7 @@ export async function handle(
               id: crypto.randomUUID(),
               author: profile,
               target: requested,
-              text: body.text,
+              text,
               createdAt: now,
               updatedAt: now,
               deletedAt: null,
@@ -640,7 +652,7 @@ export async function handle(
           } else if (request.method === "GET" && path === "/sync") {
             const rawSince = url.searchParams.get("since");
             const since = Math.max(0, Number.parseInt(rawSince ?? "0", 10) || 0);
-            response = json(await store.changesSince(since, PAGE_SIZE));
+            response = json(await store.changesSince(since, PAGE_SIZE, profile));
           } else if (request.method === "POST" && path === "/events") {
             const raw = await readJson(request);
             if (!isRecord(raw) || typeof raw.type !== "string" || !raw.type) {
@@ -758,8 +770,8 @@ export async function handle(
             const date = url.searchParams.get("date");
             if (!isWidgetDate(date)) throw new HttpError("valid date required", 400);
 
-            const tasks = await store.listWidgetTasks(date as string);
-            const [profile, categories, meals, health] = await Promise.all([
+            const tasks = await store.listWidgetTasks(date as string, profile);
+            const [widgetProfile, categories, meals, health] = await Promise.all([
               store.getWidgetProfile(),
               store.listWidgetCategories(),
               store.listWidgetMeals(date as string),
@@ -769,7 +781,7 @@ export async function handle(
               buildWidgetView({
                 date: date as string,
                 generatedAt: new Date().toISOString(),
-                profile: profile ? profile.data : null,
+                profile: widgetProfile ? widgetProfile.data : null,
                 categories,
                 meals,
                 tasks: tasks.slice(0, MAX_WIDGET_TASKS),
@@ -781,11 +793,11 @@ export async function handle(
               throw new HttpError("widget or user role required", 403);
             }
             const body = await readJson(request);
-            response = await applyWidgetAction(store, body);
+            response = await applyWidgetAction(store, body, profile);
           } else if (request.method === "POST" && path === "/widget/token") {
             if (role !== "user") throw new HttpError("user role required", 403);
             const token = newWidgetToken();
-            await store.replaceWidgetDevice(await sha256Hex(token));
+            await store.replaceWidgetDevice(await sha256Hex(token), profile);
             response = json({ token }, 201);
           } else if (request.method === "PUT" && path === "/widget/profile") {
             if (role !== "user") throw new HttpError("user role required", 403);
@@ -811,7 +823,9 @@ export async function handle(
     }
     return withCors(response, cors);
   } catch (caught) {
-    const status = caught instanceof HttpError ? caught.status : 500;
+    const status = caught instanceof HttpError || caught instanceof OwnershipError
+      ? caught.status
+      : 500;
     const message = caught instanceof Error ? caught.message : "internal error";
     return withCors(error(message, status), cors);
   }

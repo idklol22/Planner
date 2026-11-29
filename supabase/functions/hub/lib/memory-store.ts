@@ -29,6 +29,7 @@ import type {
   UpsertResult,
   WidgetProfile,
 } from "./db.ts";
+import { ownerProfile, OwnershipError } from "./db.ts";
 import { redactCommandPayload, shouldRedactCommand } from "./command-payload.ts";
 import { compareUpdatedAt, normalize, sha256Hex } from "./logic.ts";
 import { mergeHealthPush, type HealthPushRow } from "./widget.ts";
@@ -85,9 +86,8 @@ export class MemoryStore implements HubStore {
     const applied: SyncChange[] = [];
     for (const op of ops) {
       const incoming = normalize(op.row as unknown as Record<string, unknown>);
-      const row = op.table === "task" || op.table === "goal" || op.table === "category"
-        ? { ...incoming, profile }
-        : incoming;
+      const owned = op.table === "task" || op.table === "goal" || op.table === "category";
+      const row = owned ? { ...incoming, profile: ownerProfile(profile) } : incoming;
       const id = String(row.id);
       const updatedAt = String(row.updatedAt);
       let table = this.rows.get(op.table);
@@ -96,6 +96,11 @@ export class MemoryStore implements HubStore {
         this.rows.set(op.table, table);
       }
       const existing = table.get(id);
+      // Never rewrite a row owned by the other person, even with a newer
+      // timestamp or a spoofed row field.
+      if (owned && existing && ownerProfile(existing.profile) !== ownerProfile(profile)) {
+        throw new OwnershipError(`${op.table} ${id} belongs to another profile`);
+      }
       if (existing && compareUpdatedAt(updatedAt, existing.updatedAt) < 0) continue;
       // A health push may be partial: keep stored metrics/workouts that the
       // request did not mention. LWW was already checked above.
@@ -130,11 +135,13 @@ export class MemoryStore implements HubStore {
     // Uncategorized tasks may contain private notes: hide them if any private
     // category exists, matching the Postgres store's rule.
     const includeUncategorized = !allCategories.some(
-      (row) => owned(row) && live(row) && isPrivate(row),
+      (row) => owned(row) && live(row) && !row.archived && isPrivate(row),
     );
 
     const tasks = [...(this.rows.get("task")?.values() ?? [])]
-      .filter((row) => owned(row) && live(row))
+      .filter((row) =>
+        owned(row) && live(row) && (row.archivedAt === null || row.archivedAt === undefined)
+      )
       .filter((row) =>
         row.categoryId === null || row.categoryId === undefined
           ? includeUncategorized
@@ -167,16 +174,20 @@ export class MemoryStore implements HubStore {
     this.sharedNotes.push({ ...note });
   }
 
-  async changesSince(since: number, limit: number): Promise<SyncResult> {
+  async changesSince(since: number, limit: number, profile = "me"): Promise<SyncResult> {
     const matching = this.changeLog
       .filter((entry) => entry.seq > since)
       .sort((a, b) => a.seq - b.seq);
     const more = matching.length > limit;
+    // Page and cursor are based on the full log: rows hidden by the other
+    // profile's ownership must still advance the cursor.
     const page = more ? matching.slice(0, limit) : matching;
     const changes: SyncChange[] = [];
     for (const entry of page) {
       const row = this.rows.get(entry.table)?.get(entry.rowId);
       if (!row) continue;
+      const owned = entry.table === "task" || entry.table === "goal" || entry.table === "category";
+      if (owned && ownerProfile(row.profile) !== ownerProfile(profile)) continue;
       changes.push({ table: entry.table, row: row as unknown as SyncChange["row"] });
     }
     const cursor = page.length ? page[page.length - 1].seq : since;
@@ -305,12 +316,14 @@ export class MemoryStore implements HubStore {
     return row ? (row as unknown as SyncRow) : null;
   }
 
-  async listWidgetTasks(date: string): Promise<TaskRow[]> {
+  async listWidgetTasks(date: string, profile = "me"): Promise<TaskRow[]> {
     const tasks = this.rows.get("task");
     if (!tasks) return [];
+    const owner = ownerProfile(profile);
     return [...tasks.values()]
       .filter(
         (row) =>
+          ownerProfile(row.profile) === owner &&
           (row.deletedAt === null || row.deletedAt === undefined) &&
           (row.archivedAt === null || row.archivedAt === undefined) &&
           (!row.done || String(row.date) >= date),
@@ -357,14 +370,17 @@ export class MemoryStore implements HubStore {
     this.widgetProfile = { id: "default", data, updatedAt: new Date().toISOString() };
   }
 
-  async replaceWidgetDevice(tokenHash: string): Promise<void> {
+  async replaceWidgetDevice(tokenHash: string, profile = "me"): Promise<void> {
     const now = new Date().toISOString();
+    const owner = ownerProfile(profile);
+    // Only revoke this person's widget tokens; the other person keeps theirs.
     for (const device of this.devices.values()) {
-      if (device.role === "widget") device.revokedAt = now;
+      if (device.role === "widget" && ownerProfile(device.profile) === owner) device.revokedAt = now;
     }
     this.devices.set(tokenHash, {
       id: `dev_${crypto.randomUUID()}`,
       role: "widget",
+      profile: owner,
       tokenHash,
       revokedAt: null,
     });

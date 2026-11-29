@@ -8,6 +8,17 @@ profile; a device cannot write into the other person's data by sending a `profil
 Migration of record: `supabase/migrations/20261130000001_profile_sharing.sql`
 (apply with `npm run sb:deploy`; do not paste it into a live project by hand).
 
+## Live hub target
+
+The **live hub is the Supabase Edge Function** in `supabase/functions/hub`, reached at the
+`VITE_HUB_URL` from `.env.local` (`https://<project-ref>.supabase.co/functions/v1/hub`). Deploy it with
+`npm run sb:deploy` (or `npx supabase functions deploy hub --no-verify-jwt`); device bearer tokens are
+checked against the `device` table by the router, not by Supabase Auth.
+
+The older Cloudflare Worker source in `hub/` is a **legacy reference implementation**, not the live
+target. Do not port hub fixes into the Worker unless the client config actually points at a Worker
+URL; every platform reads the same `VITE_HUB_URL`, so a fix belongs in the Supabase function.
+
 ## Profiles and device tokens
 
 - `device.profile` is `text`; a null/missing value is treated as `me`, so **all existing tokens keep
@@ -48,7 +59,18 @@ The script never reads existing tokens or `.env` files, so it cannot leak an exi
   read-only view. Goals scoped to a hidden category are hidden too.
 - Uncategorized tasks are surfaced only when the viewed profile has **no private categories** at
   all; otherwise a private note could leak through a category-less task.
-- Deleted and archived categories/tasks are never exposed.
+- Deleted and archived categories/tasks are never exposed: the hub filters `task.archived_at IS NULL`
+  from both shared task queries and ignores archived categories in the private-category probe.
+
+## Ownership of sync rows
+
+- Every `store.upsertRows()` call passes the **authenticated device's profile** as its second
+  argument — both `/ops` and widget actions. A row's own `profile` field is never trusted.
+- For `task`, `goal` and `category`, an existing row keeps its owner: if the stored owner is another
+  valid profile, the whole operation is rejected with **403** (no partial write, no change log
+  entry). Legacy rows with a null owner count as `me`.
+- The static audit enumerates every `upsertRows()` call site and rejects any call that does not pass
+  the device profile, or that writes a row fetched by ID without an ownership comparison.
 
 ## Read-only cross view
 
@@ -64,6 +86,14 @@ tokens get 403. `profile` must be exactly `me` or `her` (400 otherwise).
 This route is **read-only**. There is no `POST /shared` and no route that upserts another
 profile's tasks, goals or categories. The only cross-profile write is a note (below).
 
+## Device-scoped sync
+
+`GET /sync` is profile-scoped: `task`, `goal` and `category` changes are filtered to the
+authenticated device's profile, so neither person pulls the other's rows (including tasks in a
+private category) into their local store. Tables without an owner column (`meal`, `health`,
+`message`, `h_*`) are unchanged. Paging and the cursor are derived from the full change log, so
+skipped rows still advance the cursor and no change is replayed.
+
 ## Notes
 
 ```
@@ -75,7 +105,8 @@ Authorization: Bearer <user-role token>
 - `author` always comes from the authenticated device; the client cannot spoof it.
 - `target` (or the alias `profile`) defaults to the **other** profile. Notes live in
   `shared_note` and never edit the other person's tasks/goals/categories.
-- `text` is required, trimmed-non-empty, and capped at 20,000 characters.
+- `text` is required; it is **trimmed before storing** and the 20,000-character cap counts
+  Unicode code points (one emoji is one character, not two UTF-16 units).
 - Notes appear in the `notes` array of `GET /shared?profile=<target>` and in the shared widget.
 
 ## Both widgets
@@ -89,6 +120,10 @@ The bridge rejects payloads over 32 KB.
 
 **iOS** — two kinds of widget:
 - Hub-backed Tasks and Calories widgets read `GET /widget` (see `docs/WIDGET-CONTRACT.md`).
+  Widget routes are profile-scoped: `GET /widget` lists only the token owner's tasks,
+  `POST /widget/action` refuses to change a task owned by another profile (404), and
+  `POST /widget/token` stamps the new widget device with the requesting profile without revoking
+  the other person's widget.
 - A shared widget reads the **same bridge snapshot** as Android from the App Group
   `group.dev.planner.app`, key `planner.shared.snapshot.v1`. Sources:
   `ios/App/PlannerWidgets/Shared/SharedSnapshot.swift`, `Views/SharedWidgetView.swift`,
@@ -145,11 +180,14 @@ node tests-shared/profile-sharing-audit.mjs --report-only  # always exit 0
 ```
 
 It checks that both Capacitor platforms have widget sources, that they parse the same snapshot
-shape, that `category.shared` defaults to true, and that no route can write another profile's
-data. Native parsers may carry extra legacy aliases; only the canonical fields are required, so a
-harmless extra key never fails the audit. Fix any FAIL before shipping; a FAIL is a contract
+shape, that `category.shared` defaults to true, that no route can write another profile's data,
+that every `upsertRows()` call passes the device profile, that fetched rows get an ownership check,
+that both stores filter archived and cross-profile rows, and that notes are trimmed and counted in
+code points. Native parsers may carry extra legacy aliases; only the canonical fields are required,
+so a harmless extra key never fails the audit. Fix any FAIL before shipping; a FAIL is a contract
 drift, not a test flake. The extraction helpers are covered by
-`tests-shared/profile-sharing-audit.test.mjs` (`node --test tests-shared/`).
+`tests-shared/profile-sharing-audit.test.mjs` (`node --test tests-shared/`); the runtime behaviour
+is covered by `npm run test:sb`.
 
 ## Web client (shared across iOS, Android and desktop)
 

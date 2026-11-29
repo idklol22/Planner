@@ -199,6 +199,21 @@ export interface HubOp {
   row: SyncRow;
 }
 
+/** The only two valid owner profiles. Null/absent rows are legacy `me` rows. */
+export function isProfile(value: unknown): value is "me" | "her" {
+  return value === "me" || value === "her";
+}
+
+/** Normalise a stored or client-supplied owner to a valid profile. */
+export function ownerProfile(value: unknown): "me" | "her" {
+  return isProfile(value) ? value : "me";
+}
+
+/** A store-level ownership rejection. The router surfaces it as HTTP 403. */
+export class OwnershipError extends Error {
+  readonly status = 403;
+}
+
 /** A device as seen by the authorizer (role defaults to "user" when null). */
 export interface Device {
   id: string;
@@ -312,15 +327,15 @@ export interface HubStore {
 
   /** Read a single sync row (used by widget actions and the health view). */
   getSyncRow(table: SyncTable, id: string): Promise<SyncRow | null>;
-  /** Considered task rows for a widget day (not deleted/archived, open or future).
-   * Implementations page through the database; the caller caps the result. */
-  listWidgetTasks(date: string): Promise<TaskRow[]>;
+  /** Considered task rows for `profile`'s widget day (not deleted/archived, open
+   * or future). Implementations page through the database; the caller caps the result. */
+  listWidgetTasks(date: string, profile?: string): Promise<TaskRow[]>;
   listWidgetCategories(): Promise<CategoryRow[]>;
   listWidgetMeals(date: string): Promise<MealRow[]>;
   getWidgetProfile(): Promise<WidgetProfile | null>;
   putWidgetProfile(data: Record<string, unknown>): Promise<void>;
-  /** Revoke all earlier widget devices and register one holding `tokenHash`. */
-  replaceWidgetDevice(tokenHash: string): Promise<void>;
+  /** Revoke earlier widget devices of `profile` and register one holding `tokenHash`. */
+  replaceWidgetDevice(tokenHash: string, profile?: string): Promise<void>;
 }
 
 export interface FileMeta {

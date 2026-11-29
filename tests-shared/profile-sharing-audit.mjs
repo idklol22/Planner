@@ -76,8 +76,64 @@ export function sliceRouteBody(logic, at) {
   return logic.slice(at, next < 0 ? at + 3000 : next);
 }
 
+/** Split a call's argument list on top-level commas only. */
+function splitArgs(text) {
+  const parts = [];
+  let depth = 0;
+  let quote = null;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\") i += 1;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if ("([{".includes(ch)) depth += 1;
+    else if (")]}".includes(ch)) depth -= 1;
+    else if (ch === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/** Every `store.upsertRows(...)` call site, with its top-level arguments.
+ *  The static audit must enumerate all of them, not just the /ops route. */
+export function upsertCallSites(logic) {
+  const sites = [];
+  const re = /store\.upsertRows\(/g;
+  for (const match of logic.matchAll(re)) {
+    let depth = 1;
+    let quote = null;
+    let i = match.index + match[0].length;
+    while (i < logic.length && depth > 0) {
+      const ch = logic[i];
+      if (quote) {
+        if (ch === "\\") i += 2;
+        else {
+          if (ch === quote) quote = null;
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+      else if (ch === "(") depth += 1;
+      else if (ch === ")") depth -= 1;
+      i += 1;
+    }
+    const end = depth === 0 ? i - 1 : i;
+    const args = splitArgs(logic.slice(match.index + match[0].length, end)).map((a) => a.trim());
+    sites.push({ at: match.index, args, second: args[1] ?? null });
+  }
+  return sites;
+}
+
 /** Static check of the hub routes: /shared is a read, notes are the only
- *  cross-profile write, and sync rows are stamped with the device's profile. */
+ *  cross-profile write, and every write is stamped with the device's profile. */
 export function auditRoutes(logic) {
   const routeRe = /request\.method\s*===\s*"([A-Z]+)"\s*&&\s*path\s*===\s*"([^"]+)"/g;
   const routes = [...logic.matchAll(routeRe)].map((m) => ({ method: m[1], path: m[2] }));
@@ -90,7 +146,6 @@ export function auditRoutes(logic) {
 
   const sharedBody = sliceRouteBody(logic, logic.indexOf('path === "/shared"'));
   const notesBody = sliceRouteBody(logic, logic.indexOf('path === "/shared/notes"'));
-  const opsBody = sliceRouteBody(logic, logic.indexOf('path === "/ops"'));
 
   const failures = [];
   if (!routes.some((r) => r.method === "GET" && r.path === "/shared")) failures.push("GET /shared missing");
@@ -104,13 +159,42 @@ export function auditRoutes(logic) {
   if (/store\.upsertRows\(/.test(notesBody)) failures.push("notes route writes sync rows");
   if (!/author:\s*profile\b/.test(notesBody)) failures.push("note author is not taken from the authenticated device");
 
-  // Stamp check is scoped to the /ops route and its *second* argument. A row
-  // field named `target` or a `body.` reference elsewhere is not a false alarm.
-  if (!/store\.upsertRows\(\s*ops\s*,\s*profile\s*\)/.test(opsBody)) {
-    failures.push("sync writes are not stamped with the device profile");
+  // Enumerate *every* upsert call site (/ops and widget actions alike): the
+  // second argument must always be the authenticated device's profile, never
+  // an owner read back from a row or a client-supplied value.
+  const upserts = upsertCallSites(logic);
+  if (!upserts.length) failures.push("no store.upsertRows() call sites found");
+  for (const site of upserts) {
+    if (site.second !== "profile") {
+      failures.push(`upsertRows() at offset ${site.at} does not pass the device profile as the second argument (got "${site.second ?? "nothing"}")`);
+    }
   }
-  if (/store\.upsertRows\(\s*ops\s*,\s*[^)]*(?:target|requested|searchParams|body\.)/.test(logic)) {
-    failures.push("a client-supplied profile reaches upsertRows()");
+
+  // A row fetched by id must not be written unless its owner was compared to
+  // the device profile. Limit the scan to the code before the next write.
+  for (const match of logic.matchAll(/store\.getSyncRow\(\s*"(task|goal|category)"/g)) {
+    const rest = logic.slice(match.index, match.index + 3000);
+    const writeAt = rest.indexOf("store.upsertRows(");
+    const beforeWrite = writeAt < 0 ? rest : rest.slice(0, writeAt);
+    if (!/!==\s*profile\b/.test(beforeWrite)) {
+      failures.push(`getSyncRow("${match[1]}") result is written without an ownership comparison`);
+    }
+  }
+  if (logic.includes("applyWidgetAction(") && !/applyWidgetAction\(\s*store\s*,\s*body\s*,\s*profile\s*\)/.test(logic)) {
+    failures.push("widget actions do not receive the device profile");
+  }
+  if (logic.includes("/widget/token") && !/replaceWidgetDevice\([^;]*,\s*profile\s*\)/.test(logic)) {
+    failures.push("widget device creation is not scoped to the device profile");
+  }
+  if (logic.includes("/widget?") && !/listWidgetTasks\([^)]*,\s*profile\s*\)/.test(logic)) {
+    failures.push("widget task list is not scoped to the device profile");
+  }
+  if (logic.includes('path === "/sync"') && !/changesSince\([^)]*,\s*profile\s*\)/.test(logic)) {
+    failures.push("/sync is not scoped to the device profile");
+  }
+  if (logic.includes('path === "/shared/notes"')) {
+    if (!/body\.text\.trim\(\)/.test(notesBody)) failures.push("note text is not trimmed before storing");
+    if (!/codePointLength\(text\)/.test(notesBody)) failures.push("note length is not counted in code points");
   }
 
   return {
@@ -207,6 +291,50 @@ export function runAudit(root = ROOT) {
   check("No route writes another profile's data", () =>
     auditRoutes(read("supabase/functions/hub/lib/logic.ts", root) ?? ""),
   );
+
+  check("Both stores reject cross-profile rewrites and scope sync/widget rows", () => {
+    const pg = read("supabase/functions/hub/pg-store.ts", root) ?? "";
+    const mem = read("supabase/functions/hub/lib/memory-store.ts", root) ?? "";
+    const failures = [];
+    for (const [name, src] of [["pg", pg], ["memory", mem]]) {
+      if (!/OwnershipError/.test(src)) failures.push(`${name}: no ownership rejection`);
+      if (!/changesSince\([\s\S]{0,3000}ownerProfile\(profile\)/.test(src)) {
+        failures.push(`${name}: /sync does not filter owned rows by profile`);
+      }
+      if (!/listWidgetTasks\([\s\S]{0,600}ownerProfile\(profile\)/.test(src)) {
+        failures.push(`${name}: widget tasks are not scoped to the profile`);
+      }
+      if (!/replaceWidgetDevice\([^)]*profile/.test(src)) {
+        failures.push(`${name}: widget device is not stamped with the profile`);
+      }
+    }
+    return {
+      ok: failures.length === 0,
+      detail: failures.length ? failures.join("; ") : "pg and memory stores enforce owner, sync and widget scoping",
+    };
+  });
+
+  check("Shared views exclude archived tasks and archived private categories", () => {
+    const pg = read("supabase/functions/hub/pg-store.ts", root) ?? "";
+    const mem = read("supabase/functions/hub/lib/memory-store.ts", root) ?? "";
+    const failures = [];
+    if ((pg.match(/\.is\("archived_at", null\)/g) ?? []).length < 2) {
+      failures.push("pg: shared task queries do not both filter archived_at");
+    }
+    if (!/\.eq\("shared", 0\)[\s\S]{0,120}\.eq\("archived", 0\)/.test(pg)) {
+      failures.push("pg: private-category probe includes archived categories");
+    }
+    if (!/row\.archivedAt === null \|\| row\.archivedAt === undefined/.test(mem)) {
+      failures.push("memory: shared tasks include archived rows");
+    }
+    if (!/!row\.archived && isPrivate\(row\)/.test(mem)) {
+      failures.push("memory: private-category probe includes archived categories");
+    }
+    return {
+      ok: failures.length === 0,
+      detail: failures.length ? failures.join("; ") : "archived tasks and categories never reach /shared",
+    };
+  });
 
   return results;
 }

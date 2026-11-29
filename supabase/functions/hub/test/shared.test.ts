@@ -227,6 +227,27 @@ describe("POST /shared/notes", () => {
     expect(ids((await view).notes)).toContain(note.id);
   });
 
+  it("trims note text before storing and counts characters as code points", async () => {
+    const trimmed = await call(ctx, "/shared/notes", {
+      method: "POST", token: ME, body: { text: "  padded note \n", target: "her" },
+    });
+    expect(trimmed.status).toBe(201);
+    expect(((await trimmed.json()) as { text: string }).text).toBe("padded note");
+
+    // 20,000 emoji are 40,000 UTF-16 units but only 20,000 code points.
+    const emoji = "\u{1F600}".repeat(20_000);
+    const atLimit = await call(ctx, "/shared/notes", {
+      method: "POST", token: ME, body: { text: emoji, target: "her" },
+    });
+    expect(atLimit.status).toBe(201);
+    expect(((await atLimit.json()) as { text: string }).text).toBe(emoji);
+
+    const overLimit = await call(ctx, "/shared/notes", {
+      method: "POST", token: ME, body: { text: emoji + "\u{1F600}", target: "her" },
+    });
+    expect(overLimit.status).toBe(400);
+  });
+
   it("has no edit or complete routes for the other profile", async () => {
     const attempts = [
       { method: "PUT", path: "/shared/notes/note-for-her", body: { text: "edit" } },
@@ -240,6 +261,25 @@ describe("POST /shared/notes", () => {
       });
       expect(response.status).toBe(404);
     }
+  });
+});
+
+describe("GET /shared archived data", () => {
+  const archived: TestContext = newContext();
+
+  beforeAll(async () => {
+    await seedDevice(archived, "archived-token");
+    archived.store.insertRow("category", category("her-shared", "her", true));
+    archived.store.insertRow("category", category("her-archived-private", "her", false, { archived: true }));
+    archived.store.insertRow("task", task("t-archived", "her", "her-shared", { archivedAt: NOW }));
+    archived.store.insertRow("task", task("t-loose-archived", "her", null, { archivedAt: NOW }));
+    archived.store.insertRow("task", task("t-live", "her", "her-shared"));
+  });
+
+  it("hides archived tasks and ignores archived private categories when allowing loose tasks", async () => {
+    const response = await call(archived, "/shared?profile=her", { token: "archived-token" });
+    const view = (await response.json()) as SharedView;
+    expect(ids(view.tasks)).toEqual(["t-live"]);
   });
 });
 

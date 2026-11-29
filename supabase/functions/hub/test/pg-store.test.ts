@@ -205,9 +205,9 @@ describe("PgStore profile ownership", () => {
     const cat = (id: string, profile: string, shared: number, archived = 0): Row => ({
       id, profile, shared, archived, deleted_at: null,
     });
-    const task = (id: string, categoryId: string | null): Row => ({
+    const task = (id: string, categoryId: string | null, extra: Row = {}): Row => ({
       id, profile: "her", category_id: categoryId, date: "2026-11-30", order: 0,
-      title: id, deleted_at: null,
+      title: id, deleted_at: null, archived_at: null, ...extra,
     });
     const goal = (id: string, scope: string | null): Row => ({
       id, profile: "her", scope_category_id: scope, deleted_at: null,
@@ -217,9 +217,16 @@ describe("PgStore profile ownership", () => {
         cat("her-shared", "her", 1),
         cat("her-private", "her", 0),
         cat("her-archived", "her", 1, 1),
+        cat("her-archived-private", "her", 0, 1),
         cat("me-shared", "me", 1),
       ],
-      task: [task("t-shared", "her-shared"), task("t-private", "her-private"), task("t-loose", null)],
+      task: [
+        task("t-shared", "her-shared"),
+        task("t-private", "her-private"),
+        task("t-loose", null),
+        task("t-archived", "her-shared", { archived_at: "2026-11-30T00:00:00.000Z" }),
+        task("t-archived-loose", null, { archived_at: "2026-11-30T00:00:00.000Z" }),
+      ],
       goal: [goal("g-scoped", "her-shared"), goal("g-private", "her-private"), goal("g-general", null)],
       shared_note: [
         { id: "n1", author: "me", target: "her", text: "hi", created_at: UPDATED, updated_at: UPDATED, deleted_at: null },
@@ -234,6 +241,8 @@ describe("PgStore profile ownership", () => {
 
     expect(view.categories.map((c) => c.id)).toEqual(["her-shared"]);
     expect(view.tasks.map((t) => t.id)).toEqual(["t-shared"]);
+    expect(view.tasks.map((t) => t.id)).not.toContain("t-archived");
+    expect(view.tasks.map((t) => t.id)).not.toContain("t-archived-loose");
     expect(view.goals.map((g) => g.id)).toEqual(["g-scoped", "g-general"]);
     expect(view.notes).toEqual([{
       id: "n1", author: "me", target: "her", text: "hi",
@@ -251,6 +260,7 @@ describe("PgStore profile ownership", () => {
     const { client } = sharedClient(tables);
     const view = await storeFor(client).sharedView("her");
     expect(view.tasks.map((t) => t.id)).toEqual(["t-loose", "t-shared"]);
+    expect(view.tasks.map((t) => t.id)).not.toContain("t-archived-loose");
   });
 
   it("writes shared notes with snake_case columns", async () => {
@@ -264,6 +274,102 @@ describe("PgStore profile ownership", () => {
       id: "new-note", author: "me", target: "her", text: "hello",
       created_at: UPDATED, updated_at: UPDATED, deleted_at: null,
     }]);
+  });
+
+  function existingClient(existing: Row) {
+    const upserts: Row[] = [];
+    const builder = {
+      select: vi.fn(() => builder),
+      eq: vi.fn(() => builder),
+      maybeSingle: vi.fn(async () => ({ data: existing, error: null })),
+      upsert: vi.fn(async (row: Row) => {
+        upserts.push(row);
+        return { error: null };
+      }),
+      insert: vi.fn(async () => ({ error: null })),
+      order: vi.fn(() => builder),
+      limit: vi.fn(async () => ({ data: [], error: null })),
+    };
+    return { client: { from: vi.fn(() => builder) }, upserts };
+  }
+
+  it("rejects a rewrite of an existing row owned by another profile", async () => {
+    for (const table of ["task", "goal", "category"] as const) {
+      const { client, upserts } = existingClient({
+        id: `${table}-1`, updated_at: UPDATED, profile: "her",
+      });
+      await expect(storeFor(client).upsertRows([
+        {
+          table,
+          row: { id: `${table}-1`, updatedAt: "2026-12-01T00:00:00.000Z", profile: "her" } as never,
+        },
+      ], "me")).rejects.toThrow(/another profile/);
+      expect(upserts, table).toHaveLength(0);
+    }
+  });
+
+  it("treats a legacy null owner as me and stamps me on the write", async () => {
+    const { client, upserts } = existingClient({ id: "t1", updated_at: UPDATED, profile: null });
+    await storeFor(client).upsertRows([{
+      table: "task",
+      row: { id: "t1", updatedAt: "2026-12-01T00:00:00.000Z" } as never,
+    }], "me");
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0].profile).toBe("me");
+  });
+
+  function syncClient(entries: Row[], tables: Record<string, Row[]>) {
+    return {
+      from: vi.fn((name: string) => {
+        let rows = name === "change_log" ? entries : (tables[name] ?? []);
+        const builder: Record<string, unknown> = {
+          select: () => builder,
+          gt: (column: string, value: unknown) => {
+            rows = rows.filter((row) => Number(row[column]) > Number(value));
+            return builder;
+          },
+          order: () => builder,
+          limit: (count: number) => {
+            rows = rows.slice(0, count);
+            return builder;
+          },
+          in: (column: string, values: unknown[]) => {
+            rows = rows.filter((row) => values.includes(row[column]));
+            return builder;
+          },
+          then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+            Promise.resolve({ data: [...rows], error: null }).then(resolve, reject),
+        };
+        return builder;
+      }),
+    };
+  }
+
+  it("filters owned sync rows by profile without rewinding the cursor", async () => {
+    const entries: Row[] = [
+      { seq: 1, table_name: "task", row_id: "her-task" },
+      { seq: 2, table_name: "task", row_id: "me-task" },
+      { seq: 3, table_name: "goal", row_id: "me-goal" },
+      { seq: 4, table_name: "meal", row_id: "meal-1" },
+    ];
+    const tables: Record<string, Row[]> = {
+      task: [
+        { id: "her-task", profile: "her", title: "her" },
+        { id: "me-task", profile: "me", title: "me" },
+      ],
+      goal: [{ id: "me-goal", profile: "me", metric: "x" }],
+      meal: [{ id: "meal-1", date: "2026-11-30" }],
+    };
+
+    const all = await storeFor(syncClient(entries, tables)).changesSince(0, 10, "her");
+    expect(all.changes.map((change) => change.row.id)).toEqual(["her-task", "meal-1"]);
+    expect(all.cursor).toBe(4);
+    expect(all.more).toBe(false);
+
+    const paged = await storeFor(syncClient(entries, tables)).changesSince(0, 2, "her");
+    expect(paged.changes.map((change) => change.row.id)).toEqual(["her-task"]);
+    expect(paged.cursor).toBe(2);
+    expect(paged.more).toBe(true);
   });
 });
 

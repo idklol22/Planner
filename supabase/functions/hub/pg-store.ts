@@ -7,6 +7,7 @@ import type {
   SharedNote, SharedView, SyncChange, SyncResult, SyncRow, SyncTable, TaskRow, UpsertResult,
   WidgetProfile,
 } from "./lib/db.ts";
+import { ownerProfile, OwnershipError } from "./lib/db.ts";
 import { redactCommandPayload, shouldRedactCommand } from "./lib/command-payload.ts";
 import { compareUpdatedAt, normalize } from "./lib/logic.ts";
 import { mergeHealthPush, type HealthPushRow } from "./lib/widget.ts";
@@ -89,15 +90,22 @@ export class PgStore implements HubStore {
       // Ownership is decided by the authenticated device, never by the client
       // row: a "her" device cannot write into "me" (or vice versa) by spoofing
       // the field. Other tables have no owner column and are left untouched.
-      const row = op.table === "task" || op.table === "goal" || op.table === "category"
-        ? { ...incoming, profile }
-        : incoming;
+      const owned = op.table === "task" || op.table === "goal" || op.table === "category";
+      const row = owned ? { ...incoming, profile: ownerProfile(profile) } : incoming;
       const id = String(row.id);
       const updatedAt = String(row.updatedAt);
       // Health needs the whole stored row so a partial push can merge onto it.
+      // Owned tables need the stored profile to reject a cross-profile rewrite.
       const { data: existing, error: e1 } = await this.db.from(op.table)
-        .select(op.table === "health" ? "*" : "updated_at").eq("id", id).maybeSingle();
+        .select(op.table === "health" ? "*" : owned ? "updated_at, profile" : "updated_at")
+        .eq("id", id).maybeSingle();
       fail(e1, `read ${op.table}`);
+      if (owned && existing) {
+        const storedOwner = ownerProfile((existing as Record<string, unknown>).profile);
+        if (storedOwner !== ownerProfile(profile)) {
+          throw new OwnershipError(`${op.table} ${id} belongs to another profile`);
+        }
+      }
       if (existing && compareUpdatedAt(updatedAt, existing.updated_at) < 0) continue;
       // Do the read-merge-write here (not in the router) so the freshest stored
       // row is used at write time and concurrent pushes stay last-write-wins.
@@ -133,20 +141,22 @@ export class PgStore implements HubStore {
     // exists, so only surface them when every category is shared.
     const { data: privateRows, error: privateError } = await this.db.from("category")
       .select("id").eq("profile", profile).eq("shared", 0)
-      .is("deleted_at", null).limit(1);
+      .is("deleted_at", null).eq("archived", 0).limit(1);
     fail(privateError, "private categories");
     const includeUncategorized = (privateRows ?? []).length === 0;
 
     let taskRows: Record<string, unknown>[] = [];
     if (categoryIds.length > 0) {
       const { data, error } = await this.db.from("task").select("*")
-        .eq("profile", profile).is("deleted_at", null).in("category_id", categoryIds);
+        .eq("profile", profile).is("deleted_at", null).is("archived_at", null)
+        .in("category_id", categoryIds);
       fail(error, "shared tasks");
       taskRows = data ?? [];
     }
     if (includeUncategorized) {
       const { data, error } = await this.db.from("task").select("*")
-        .eq("profile", profile).is("deleted_at", null).is("category_id", null);
+        .eq("profile", profile).is("deleted_at", null).is("archived_at", null)
+        .is("category_id", null);
       fail(error, "uncategorized tasks");
       taskRows = [...taskRows, ...(data ?? [])];
     }
@@ -195,12 +205,14 @@ export class PgStore implements HubStore {
     return data?.[0] ? Number(data[0].seq) : 0;
   }
 
-  async changesSince(since: number, limit: number): Promise<SyncResult> {
+  async changesSince(since: number, limit: number, profile = "me"): Promise<SyncResult> {
     const { data, error } = await this.db.from("change_log")
       .select("seq, table_name, row_id").gt("seq", since).order("seq").limit(limit + 1);
     fail(error, "changes");
     const entries = data ?? [];
     const more = entries.length > limit;
+    // Page and cursor come from the change log, not from the filtered rows:
+    // skipping another profile's entries must not rewind or stall the cursor.
     const page = more ? entries.slice(0, limit) : entries;
     const idsByTable = new Map<SyncTable, string[]>();
     for (const e of page) {
@@ -216,7 +228,15 @@ export class PgStore implements HubStore {
     const changes: SyncChange[] = [];
     for (const e of page) {
       const rec = current.get(`${e.table_name}:${e.row_id}`);
-      if (rec) changes.push({ table: e.table_name as SyncTable, row: fromDb(e.table_name as SyncTable, rec) });
+      if (!rec) continue;
+      const table = e.table_name as SyncTable;
+      // Tasks/goals/categories are private to one profile; other tables have
+      // no owner column and stay device-independent.
+      if (
+        (table === "task" || table === "goal" || table === "category") &&
+        ownerProfile(rec.profile) !== ownerProfile(profile)
+      ) continue;
+      changes.push({ table, row: fromDb(table, rec) });
     }
     return { changes, cursor: page.length ? Number(page[page.length - 1].seq) : since, more };
   }
@@ -324,13 +344,14 @@ export class PgStore implements HubStore {
     return data ? fromDb(table, data) : null;
   }
 
-  async listWidgetTasks(date: string): Promise<TaskRow[]> {
+  async listWidgetTasks(date: string, profile = "me"): Promise<TaskRow[]> {
     const out: TaskRow[] = [];
     const pageSize = 500;
+    const owner = ownerProfile(profile);
     // PostgREST caps a single response at 1000 rows; page by range instead.
     while (out.length < 1000) {
       const { data, error } = await this.db.from("task").select("*")
-        .is("deleted_at", null).is("archived_at", null)
+        .eq("profile", owner).is("deleted_at", null).is("archived_at", null)
         .or(`done.eq.0,date.gte.${date}`)
         .order("date").order("order").order("id")
         .range(out.length, out.length + pageSize - 1);
@@ -379,10 +400,13 @@ export class PgStore implements HubStore {
     fail(error, "widget profile write");
   }
 
-  async replaceWidgetDevice(tokenHash: string): Promise<void> {
+  async replaceWidgetDevice(tokenHash: string, profile = "me"): Promise<void> {
     const now = new Date().toISOString();
+    const owner = ownerProfile(profile);
+    // Only this person's widget tokens are replaced; the other profile's
+    // widget keeps working.
     const { error: revoked } = await this.db.from("device")
-      .update({ revoked_at: now }).eq("role", "widget").is("revoked_at", null);
+      .update({ revoked_at: now }).eq("role", "widget").eq("profile", owner).is("revoked_at", null);
     fail(revoked, "revoke widget devices");
     // A token hash is unique; clear a prior row before inserting the new device.
     const { error: cleared } = await this.db.from("device").delete().eq("token_hash", tokenHash);
@@ -392,6 +416,7 @@ export class PgStore implements HubStore {
       name: "widget",
       token_hash: tokenHash,
       role: "widget",
+      profile: owner,
       created_at: now,
       revoked_at: null,
     });
