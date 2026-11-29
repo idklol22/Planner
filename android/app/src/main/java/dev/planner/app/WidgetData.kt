@@ -11,12 +11,14 @@ import java.util.TimeZone
  * The home-screen widget renders the *other* person's shared progress.
  *
  * ── Snapshot contract (v1) ─────────────────────────────────────────────────────
- * The app sends a JSON **string** to `PlannerWidget.update({ snapshot })`:
+ * The app sends a JSON **string** or an already-parsed **object** to
+ * `PlannerWidget.update({ snapshot })` (the bridge serializes objects):
  *
  * ```json
  * {
  *   "date": "2026-11-29",
  *   "heading": "Their day",
+ *   "profile": "other",
  *   "categories": [
  *     { "name": "Maths", "done": 3, "total": 5 },
  *     { "name": "Reading", "done": 2, "total": 2 }
@@ -29,11 +31,17 @@ import java.util.TimeZone
  * }
  * ```
  *
+ * - `profile`: `"self"` for the app's own day (alias `"me"`) or `"other"` for
+ *   the shared day (alias `"her"`). Both payloads travel through this one
+ *   bridge, so self payloads — and legacy payloads that predate `profile` and
+ *   are headed exactly `"Today"` — are ignored: this widget is their
+ *   progress, never our own. See docs/SHARING.md.
  * - `date`: `YYYY-MM-DD`; displayed as a short "Nov 29" caption. Optional.
  * - `heading`: short title; defaults to "Their day". Optional.
  * - `categories`: the shared categories and their completed-task counts.
- *   `name` is required per row; `done` is clamped to `[0, total]` and
- *   `total` is raised to at least `done`. At most 6 rows are read.
+ *   `name` is required per row; `total` is never negative (capped at 9999)
+ *   and `done` is clamped down to `total` (also never negative), so a stale
+ *   count can never draw more than 100%. At most 6 rows are read.
  * - `notes`: optional short lines, at most 4 are rendered.
  * - `theme`: optional app theme tokens (hex colours, `dark` boolean). When
  *   absent the widget uses the app's default Wabi palette.
@@ -141,9 +149,24 @@ object WidgetData {
             .putString(KEY, raw)
             .commit()
 
+    /**
+     * Both profiles are pushed through the same bridge key. A payload for the
+     * app's own day (`"self"`, alias `"me"`) is not for this widget. Older
+     * payloads have no `profile`, so fall back to `heading`: exactly `"Today"`
+     * means self. `"other"` / `"her"` and everything else are shared days.
+     * See docs/SHARING.md.
+     */
+    internal fun isSelfPayload(json: JSONObject): Boolean {
+        val marker = clean(json.optString("profile", "")).lowercase()
+        if (marker.isNotEmpty()) return marker == "self" || marker == "me"
+        return clean(json.optString("heading", "")).lowercase() == "today"
+    }
+
     /** Visible to local JVM tests; parsed input is pure JSON with no Android calls. */
     internal fun parse(raw: String): WidgetSnapshot {
         val json = JSONObject(raw)
+        // A self push is legitimate but must not replace the shared day.
+        if (isSelfPayload(json)) return empty().copy(received = true)
         val theme = parseTheme(json.optJSONObject("theme"))
         val categories = mutableListOf<WidgetCategory>()
         val notes = mutableListOf<String>()
@@ -154,9 +177,12 @@ object WidgetData {
             val row = array?.optJSONObject(i) ?: continue
             val name = text(row, "name").take(MAX_NAME)
             if (name.isEmpty()) continue
-            val done = count(row, "done", count(row, "completed", 0))
-            val total = maxOf(count(row, "total", count(row, "count", done)), done)
+            val rawDone = count(row, "done", count(row, "completed", 0))
+            // count() already keeps both values >= 0; clamp done *down* to
+            // total (as iOS does) so a stale count cannot exceed 100%.
+            val total = count(row, "total", count(row, "count", rawDone))
                 .coerceAtMost(MAX_COUNT)
+            val done = minOf(rawDone, total)
             categories.add(WidgetCategory(name, done, total))
         }
 
