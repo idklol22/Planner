@@ -21,6 +21,11 @@ If AltServer will not install on your PC, use **SideStore** instead. Follow the 
 3. Under **Artifacts**, download **Planner.ipa**. GitHub downloads a ZIP file; unzip it to get `Planner.ipa`.
 4. Get that file onto the phone: AirDrop it, email it to yourself and open the email on the phone, or copy it across with a USB cable.
 
+If you use the **Shared day** widget (or Apple Health), download **Planner-health.ipa** instead. It is
+signed with the entitlements the App Group and HealthKit need; the plain `Planner.ipa` is unsigned and
+the widget cannot open its shared storage from it, so the widget will say "Shared widget unavailable".
+AltStore or SideStore re-signs the entitled IPA with your Apple ID just like the plain one.
+
 ## 3. Install Planner on the phone
 
 1. Open **AltStore** on the iPhone and go to **My Apps**.

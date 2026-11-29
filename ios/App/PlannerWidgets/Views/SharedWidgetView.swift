@@ -11,6 +11,8 @@ struct SharedWidgetView: View {
     var layout: SharedLayout
     var palette: WidgetPalette
     var now: Date = Date()
+    /// Defaults to true so previews and macOS tests show the normal states.
+    var appGroupAvailable: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -20,14 +22,16 @@ struct SharedWidgetView: View {
     private var rowHeight: CGFloat {
         switch layout {
         case .small: return 26
-        case .medium: return 24
+        // Intrinsic height of a 14pt title plus the 4pt bar and 4pt gap.
+        case .medium: return 28
         case .large: return 30
         }
     }
     private var noteHeight: CGFloat {
         switch layout {
         case .small: return 0
-        case .medium: return 16
+        // A 12pt line plus its top padding; 16 clipped the descenders.
+        case .medium: return 20
         case .large: return 30
         }
     }
@@ -68,9 +72,17 @@ struct SharedWidgetView: View {
         }
     }
 
-    /// A missing snapshot is "loading"; a decoded but blank one is a calm empty state.
+    /// An unavailable suite is a signing problem, not a loading or empty day.
     private var message: some View {
-        WidgetMessageView(
+        if !appGroupAvailable {
+            return WidgetMessageView(
+                title: "Shared widget unavailable",
+                detail: "Install the entitled IPA so the app and widget can share their App Group.",
+                palette: palette
+            )
+        }
+        // A missing snapshot is "loading"; a decoded but blank one is a calm empty state.
+        return WidgetMessageView(
             title: snapshot == nil ? "Waiting for a shared day" : "Nothing shared yet",
             detail: snapshot == nil
                 ? "Open Planner to send their plan to this widget."

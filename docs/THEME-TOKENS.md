@@ -29,7 +29,11 @@ Widgets receive a reduced theme object. The JSON keys are fixed by the hub contr
 - **Shared bridge snapshot** (`PlannerWidget.update`) has an *optional* `theme`. The app currently
   omits it, so native code falls back to its bundled Wabi palette. Android reads
   `bg/surface/text/muted/accent` and `dark`; unknown or malformed hex colours fall back per field.
-  iOS decodes a full `ThemeSpec` when it is present.
+  iOS decodes a full `ThemeSpec` when it is present; a partial or wrong-typed theme now falls back
+  **per field** (`decodeIfPresent`) so one bad colour cannot discard the widget.
+- The TS wrapper accepts `update({ snapshot })` with `snapshot` as a JSON **string** or an already
+  parsed **object** (`string | Record<string, unknown>` in `src/plugins/planner-widget.ts`); both
+  native bridges accept either form. This is a bridge detail only — the hub contract above stays JSON.
 
 ## Invariants
 

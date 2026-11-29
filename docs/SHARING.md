@@ -94,20 +94,40 @@ The bridge rejects payloads over 32 KB.
   `ios/App/PlannerWidgets/Shared/SharedSnapshot.swift`, `Views/SharedWidgetView.swift`,
   `Widgets/SharedWidget.swift`, plus `ios/App/App/PlannerWidgetPlugin.swift` in the app target.
 
+The App Group opens only when **both** the app and the widget extension are signed with the
+entitlement. The sideloaded, unsigned `Planner.ipa` cannot use it: install the ad-hoc-signed
+**`Planner-health.ipa`** instead (the workflow signs its app with `App.entitlements` and every nested
+`.appex` with `PlannerWidgets.entitlements`). Without it, the native bridge rejects with a distinct
+"App Group is unavailable" message and the shared widget shows "Shared widget unavailable", not a
+blank or loading day. There is deliberately no hub-backed fallback for the shared widget; it would
+need a new hub API, which the contract does not define.
+
 Canonical **shared-snapshot shape** pushed by the app bridge and parsed by both platforms:
 
 ```
 { "date": "YYYY-MM-DD",
   "heading": "Their day",
+  "profile": "other",
   "tasks": [],
   "categories": [ { "name": "Mathematics", "done": 3, "total": 5 }, ... ],
   "notes": ["Question 4 is the one to check."],
   "theme": { ... } | null }
 ```
 
+`profile` is a top-level **string**, `"self"` for the app's own day and `"other"` for the shared
+day. The app pushes both payloads through the *same* `PlannerWidget.update` bridge, so the shared
+widget skips every payload whose `profile` is `"self"` (also accepts `"me"` as an alias) and renders
+those marked `"other"` (`"her"` is accepted as an alias). For payloads that predate the field, the
+iOS parser falls back to `heading`: exactly `"Today"` (after trimming) is treated as self and
+skipped, `"Their day"` renders. Android may keep ignoring `profile`; adding the key is additive and
+cannot break the older parsers.
+
 `tasks` is the legacy row list: the self snapshot fills it, the shared snapshot sends an empty
 array so an old parser cannot show yesterday's self tasks. `done` is clamped to `total`, and
-`total` is never negative. `theme` is **optional** in this
+`total` is never negative. The bridge accepts `snapshot` either as a JSON **string** or as an
+already-parsed **object**: `src/plugins/planner-widget.ts` declares
+`update({ snapshot: string | Record<string, unknown> })` and both native bridges parse either form.
+Payloads over 32 KiB of UTF-8 are rejected before being stored. `theme` is **optional** in this
 bridge snapshot: the app currently omits it and native widgets use their bundled Wabi palette.
 When present it uses the same role-token subset as the hub profile (Android reads
 `bg`/`surface`/`text`/`muted`/`accent`/`dark`; iOS decodes a full `ThemeSpec`) — see
@@ -156,7 +176,9 @@ The profile UI is ordinary React in `src`, so all platforms get the same behavio
   `categories` with `done`/`total` counts and the `notes` texts through `PlannerWidget.update`.
   It re-pushes after every load, refresh, date change and added note. Both snapshots include
   the legacy `tasks` array, so the Android bridge's task-list fallback and the current
-  category-count widget can coexist without a second bridge method.
+  category-count widget can coexist without a second bridge method. Each snapshot must also carry
+  `profile: "self"` (from `selfWidgetSnapshot`) or `profile: "other"` (from `sharedWidgetSnapshot`),
+  so the iOS shared widget can tell the two apart; the heading fallback covers older payloads.
 
 Pure helpers (`src/shared/model.ts`, `src/shared/widget.ts`) are covered by
 `src/shared/*.test.ts`; the two new hub calls are covered by `src/storage/hub-shared.test.ts`.

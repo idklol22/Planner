@@ -7,17 +7,23 @@ import Foundation
 struct SharedSnapshot: Codable, Equatable {
     var date: String
     var heading: String
+    /// Bridge contract: `self` is the app's own day and belongs on the Tasks
+    /// widget, `other` is the shared day. Older payloads omit it and fall back
+    /// to `heading` ("Today" means self). See docs/SHARING.md.
+    var profile: String?
     var categories: [SharedCategory]
     var notes: [String]
     var theme: ThemeSpec?
 
     enum CodingKeys: String, CodingKey {
-        case date, heading, categories, notes, theme
+        case date, heading, profile, categories, notes, theme
     }
 
-    init(date: String, heading: String, categories: [SharedCategory], notes: [String], theme: ThemeSpec? = nil) {
+    init(date: String, heading: String, categories: [SharedCategory], notes: [String],
+         theme: ThemeSpec? = nil, profile: String? = nil) {
         self.date = date
         self.heading = heading
+        self.profile = profile
         self.categories = categories
         self.notes = notes
         self.theme = theme
@@ -28,14 +34,31 @@ struct SharedSnapshot: Codable, Equatable {
         // Decode field by field: one malformed value must not hide the whole day.
         date = SharedWidgetLogic.clean(try? box.decode(String.self, forKey: .date))
         heading = SharedWidgetLogic.clean(try? box.decode(String.self, forKey: .heading))
-        let decodedCategories = (try? box.decode([SharedCategory].self, forKey: .categories)) ?? []
+        profile = SharedWidgetLogic.clean(try? box.decode(String.self, forKey: .profile))
+        // Bounded reads: never materialise an untrusted array larger than the
+        // widget can possibly show.
+        let decodedCategories = SharedWidgetLogic.bounded(
+            SharedCategory.self, forKey: .categories, from: box,
+            limit: SharedWidgetLogic.maxDecodedCategories)
         categories = Array(decodedCategories.prefix(SharedWidgetLogic.maxCategories))
-        let decodedNotes = (try? box.decode([String].self, forKey: .notes)) ?? []
-        notes = decodedNotes.prefix(SharedWidgetLogic.maxNotes).compactMap { raw in
+        let decodedNotes = SharedWidgetLogic.bounded(
+            String.self, forKey: .notes, from: box,
+            limit: SharedWidgetLogic.maxDecodedNotes)
+        // Clean and drop blanks BEFORE the cap, so empty strings cannot crowd
+        // out a real note.
+        notes = Array(decodedNotes.lazy.compactMap { raw in
             let text = SharedWidgetLogic.clean(raw)
             return text.isEmpty ? nil : text
-        }
+        }.prefix(SharedWidgetLogic.maxNotes))
         theme = try? box.decode(ThemeSpec.self, forKey: .theme)
+    }
+
+    /// The app pushes both profiles through one bridge; ignore its own day here.
+    var isSelfPayload: Bool {
+        let marker = SharedWidgetLogic.clean(profile).lowercased()
+        if !marker.isEmpty { return marker == "self" || marker == "me" }
+        // Legacy payloads predate the `profile` field: "Today" was self.
+        return SharedWidgetLogic.clean(heading).lowercased() == "today"
     }
 }
 
@@ -76,21 +99,33 @@ enum PlannerWidgetBridge {
         UserDefaults(suiteName: groupID)
     }
 
+    /// A free/sideloaded build without the App Group entitlement cannot open the
+    /// suite. The widget uses this to show a distinct state, not "loading".
+    static var isAvailable: Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil
+    }
+
     @discardableResult
     static func save(json: String) -> Bool {
-        guard !json.isEmpty, let defaults = defaults else { return false }
+        guard isAvailable, !json.isEmpty,
+              json.utf8.count <= SharedWidgetLogic.maxSnapshotBytes,
+              let defaults = defaults else { return false }
         defaults.set(json, forKey: snapshotKey)
         return true
     }
 
     static func load() -> SharedSnapshot? {
-        guard let json = defaults?.string(forKey: snapshotKey), !json.isEmpty else { return nil }
+        guard isAvailable, let json = defaults?.string(forKey: snapshotKey), !json.isEmpty else { return nil }
         return decode(json)
     }
 
     static func decode(_ json: String) -> SharedSnapshot? {
-        guard let data = json.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(SharedSnapshot.self, from: data)
+        guard json.utf8.count <= SharedWidgetLogic.maxSnapshotBytes,
+              let data = json.data(using: .utf8),
+              let snapshot = try? JSONDecoder().decode(SharedSnapshot.self, from: data),
+              !snapshot.isSelfPayload
+        else { return nil }
+        return snapshot
     }
 }
 
@@ -98,6 +133,38 @@ enum SharedWidgetLogic {
     /// Bridge payloads are untrusted: keep their size bounded before they reach SwiftUI.
     static let maxCategories = 32
     static let maxNotes = 16
+    // Keep in sync with PlannerWidgetPlugin.Config.maxSnapshotBytes (app target).
+    static let maxSnapshotBytes = 32 * 1024
+    // Raw arrays are read a little wider than the display caps so blanks can be
+    // dropped before the final prefix, but never far enough to allocate freely.
+    static let maxDecodedCategories = maxCategories * 2
+    static let maxDecodedNotes = maxNotes * 4
+
+    /// One element whose decoding never throws, so a bad entry cannot stall the
+    /// unkeyed cursor or force the whole array to be discarded.
+    private struct LooseElement<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws {
+            value = try? T(from: decoder)
+        }
+    }
+
+    /// Read at most `limit` elements instead of materialising an unbounded array.
+    static func bounded<T: Decodable, K: CodingKey>(
+        _ type: T.Type, forKey key: K, from box: KeyedDecodingContainer<K>, limit: Int
+    ) -> [T] {
+        guard limit > 0, var unkeyed = try? box.nestedUnkeyedContainer(forKey: key) else { return [] }
+        var result: [T] = []
+        var inspected = 0
+        while inspected < limit, !unkeyed.isAtEnd {
+            let before = unkeyed.currentIndex
+            let element = try? unkeyed.decode(LooseElement<T>.self)
+            inspected += 1
+            guard unkeyed.currentIndex != before else { break }
+            if let value = element?.value { result.append(value) }
+        }
+        return result
+    }
 
     /// Collapses whitespace so a name made only of spacing is treated as empty.
     static func clean(_ text: String?) -> String {
@@ -137,21 +204,21 @@ enum SharedWidgetLogic {
     }
 
     /// How many category rows fit, leaving room for the header, a note and a "+N more" line.
-    /// Never more than `cap`, never more than `total`, and at least one when there is data.
+    /// Never more than `cap` or `total`, and zero when there is no room for a row.
     /// `spacing` is a conservative allowance for the gaps in the enclosing stack.
     static func visibleRows(total: Int, cap: Int, height: CGFloat, rowHeight: CGFloat,
-                            headerHeight: CGFloat, noteHeight: CGFloat, moreHeight: CGFloat,
-                            spacing: CGFloat) -> Int {
-        guard total > 0 else { return 0 }
+                             headerHeight: CGFloat, noteHeight: CGFloat, moreHeight: CGFloat,
+                             spacing: CGFloat) -> Int {
+        guard total > 0, rowHeight > 0 else { return 0 }
         func fitting(reserved: CGFloat) -> Int {
-            max(Int((height - headerHeight - reserved - spacing) / rowHeight), 1)
+            max(Int((height - headerHeight - reserved - spacing) / rowHeight), 0)
         }
         var shown = min(cap, fitting(reserved: noteHeight))
         if shown < total {
             // The overflow line only appears once some rows are hidden; reserve it then.
             shown = min(cap, fitting(reserved: noteHeight + moreHeight))
         }
-        return max(1, min(shown, total))
+        return max(0, min(shown, total))
     }
 }
 
@@ -166,7 +233,8 @@ extension SharedSnapshot {
                 SharedCategory(name: "Reading", done: 2, total: 2),
                 SharedCategory(name: "Home", done: 0, total: 3)
             ],
-            notes: ["Question 4 is the one to check."]
+            notes: ["Question 4 is the one to check."],
+            profile: "other"
         )
     }
 }

@@ -1,10 +1,18 @@
 // Capacitor bridge for the Shared day widget.
 // JavaScript: PlannerWidget.update({ snapshot: <JSON string or object> })
 // The snapshot is stored in the App Group suite so the widget extension can read it.
-// Keep the group id and key in sync with PlannerWidgets/Shared/SharedSnapshot.swift.
+// Keep the group id, key and size cap in sync with PlannerWidgets/Shared/SharedSnapshot.swift.
 import Capacitor
 import Foundation
 import WidgetKit
+
+private enum Config {
+    // Must match PlannerWidgetBridge in the widget target and both entitlements files.
+    static let groupID = "group.dev.planner.app"
+    static let snapshotKey = "planner.shared.snapshot.v1"
+    // Must match SharedWidgetLogic.maxSnapshotBytes.
+    static let maxSnapshotBytes = 32 * 1024
+}
 
 @objc(PlannerWidgetPlugin)
 public class PlannerWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -14,17 +22,14 @@ public class PlannerWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "update", returnType: CAPPluginReturnPromise)
     ]
 
-    private enum Config {
-        // Must match PlannerWidgetBridge in the widget target and both entitlements files.
-        static let groupID = "group.dev.planner.app"
-        static let snapshotKey = "planner.shared.snapshot.v1"
-    }
-
     @objc func update(_ call: CAPPluginCall) {
         do {
             let json = try Self.snapshotJSON(from: call)
-            guard let defaults = UserDefaults(suiteName: Config.groupID) else {
-                call.reject("App group \(Config.groupID) is unavailable. Check the iOS App Groups entitlement.")
+            // A free/sideloaded build without the App Group entitlement cannot open
+            // the suite. Reject distinctly instead of silently losing the snapshot:
+            // the widget shows its own "unavailable" state for the same reason.
+            guard Self.appGroupAvailable(), let defaults = UserDefaults(suiteName: Config.groupID) else {
+                call.reject(PluginError.appGroupUnavailable.localizedDescription)
                 return
             }
             defaults.set(json, forKey: Config.snapshotKey)
@@ -35,34 +40,47 @@ public class PlannerWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// The suite opens only when the app is signed with the App Group entitlement.
+    private static func appGroupAvailable() -> Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Config.groupID) != nil
+    }
+
     /// Accepts either the JSON string the TS wrapper sends or an already-parsed object.
     private func snapshotJSON(from call: CAPPluginCall) throws -> String {
-        if let json = call.getString("snapshot"), !json.isEmpty {
-            guard let data = json.data(using: .utf8),
+        let json: String
+        if let raw = call.getString("snapshot"), !raw.isEmpty {
+            guard let data = raw.data(using: .utf8),
                   let object = try? JSONSerialization.jsonObject(with: data),
                   object is [String: Any]
             else {
                 throw PluginError.badJSON
             }
-            return json
-        }
-        if let object = call.getObject("snapshot"), JSONSerialization.isValidJSONObject(object) {
+            json = raw
+        } else if let object = call.getObject("snapshot"), JSONSerialization.isValidJSONObject(object) {
             let data = try JSONSerialization.data(withJSONObject: object, options: [])
-            guard let json = String(data: data, encoding: .utf8) else { throw PluginError.badJSON }
-            return json
+            guard let encoded = String(data: data, encoding: .utf8) else { throw PluginError.badJSON }
+            json = encoded
+        } else {
+            throw PluginError.missingSnapshot
         }
-        throw PluginError.missingSnapshot
+        // Bridge payloads are untrusted: cap them before they reach UserDefaults.
+        guard json.utf8.count <= Config.maxSnapshotBytes else { throw PluginError.tooLarge }
+        return json
     }
 }
 
 private enum PluginError: LocalizedError {
     case badJSON
     case missingSnapshot
+    case tooLarge
+    case appGroupUnavailable
 
     var errorDescription: String? {
         switch self {
         case .badJSON: return "snapshot must be a JSON object."
         case .missingSnapshot: return "snapshot is required."
+        case .tooLarge: return "snapshot exceeds \(Config.maxSnapshotBytes) UTF-8 bytes."
+        case .appGroupUnavailable: return "App Group is unavailable: install the entitled IPA so the app and widget share the suite."
         }
     }
 }

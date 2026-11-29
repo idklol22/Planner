@@ -21,7 +21,8 @@ end
 widget = project.targets.find { |t| t.name == 'PlannerWidgets' }
 created = widget.nil?
 if created
-  widget = project.new_target(:app_extension, 'PlannerWidgets', :ios, '17.0')
+  # WidgetKit exists since iOS 14, matching the app target and the Podfile.
+  widget = project.new_target(:app_extension, 'PlannerWidgets', :ios, '14.0')
 end
 
 release = app.build_configurations.find { |c| c.name == 'Release' }
@@ -34,14 +35,20 @@ widget.build_configurations.each do |config|
     'MARKETING_VERSION' => release.build_settings['MARKETING_VERSION'] || '1.0',
     'CURRENT_PROJECT_VERSION' => release.build_settings['CURRENT_PROJECT_VERSION'] || '1',
     'SWIFT_VERSION' => '5.0',
-    'IPHONEOS_DEPLOYMENT_TARGET' => '17.0',
+    'IPHONEOS_DEPLOYMENT_TARGET' => '14.0',
     'TARGETED_DEVICE_FAMILY' => '1,2',
     'SKIP_INSTALL' => 'YES',
     'APPLICATION_EXTENSION_API_ONLY' => 'YES',
+    'CODE_SIGN_STYLE' => 'Automatic',
     'CODE_SIGN_ENTITLEMENTS' => 'PlannerWidgets/PlannerWidgets.entitlements',
     'LD_RUNPATH_SEARCH_PATHS' => ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']
   )
 end
+
+# Xcode's Automatic Signing toggle is a project attribute, not just a build setting.
+target_attributes = (project.root_object.attributes['TargetAttributes'] ||= {})
+widget_attributes = (target_attributes[widget.uuid] ||= {})
+widget_attributes['ProvisioningStyle'] = 'Automatic'
 
 if created
   app.add_dependency(widget)

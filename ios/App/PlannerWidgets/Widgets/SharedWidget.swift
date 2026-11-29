@@ -4,6 +4,8 @@ import WidgetKit
 struct SharedEntry: TimelineEntry {
     var date: Date
     var snapshot: SharedSnapshot?
+    /// A missing App Group entitlement is different from "not pushed yet".
+    var appGroupAvailable: Bool = true
 }
 
 struct SharedProvider: TimelineProvider {
@@ -12,14 +14,18 @@ struct SharedProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SharedEntry) -> Void) {
-        let stored = PlannerWidgetBridge.load()
+        let available = PlannerWidgetBridge.isAvailable
+        let stored = available ? PlannerWidgetBridge.load() : nil
         let shown = context.isPreview && stored == nil ? SharedSnapshot.sample : stored
-        completion(SharedEntry(date: Date(), snapshot: shown))
+        completion(SharedEntry(date: Date(), snapshot: shown, appGroupAvailable: available))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SharedEntry>) -> Void) {
         let now = Date()
-        let entry = SharedEntry(date: now, snapshot: PlannerWidgetBridge.load())
+        let available = PlannerWidgetBridge.isAvailable
+        let entry = SharedEntry(date: now,
+                                snapshot: available ? PlannerWidgetBridge.load() : nil,
+                                appGroupAvailable: available)
         // The app pushes a reload on every update; this is only a safety net.
         completion(Timeline(entries: [entry], policy: .after(nextRefresh(after: now))))
     }
@@ -38,7 +44,8 @@ struct SharedEntryView: View {
             snapshot: entry.snapshot,
             layout: family == .systemSmall ? .small : (family == .systemMedium ? .medium : .large),
             palette: palette,
-            now: entry.date
+            now: entry.date,
+            appGroupAvailable: entry.appGroupAvailable
         )
         .containerBackground(for: .widget) { palette.bg }
         .widgetURL(URL(string: "planner://today"))

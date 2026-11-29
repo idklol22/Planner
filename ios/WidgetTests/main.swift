@@ -118,6 +118,16 @@ let wire = """
 check((try? JSONDecoder().decode(WidgetData.self, from: Data(wire.utf8))) != nil, "hub answer decodes")
 check(Color(css: "rgba(109,240,160,0.24)") != nil && Color(css: "#6df0a0") != nil, "colours parse")
 
+// Missing or wrong-typed hub fields fall back one at a time, not all at once.
+let sparseHub = try? JSONDecoder().decode(WidgetData.self, from: Data(#"{"date":7,"calories":"none","tasks":"x"}"#.utf8))
+check(sparseHub?.date == "" && sparseHub?.generatedAt == "" && sparseHub?.calories.eaten == 0,
+      "hub scalars fall back per field")
+check(sparseHub?.categories.isEmpty == true && sparseHub?.tasks.isEmpty == true && sparseHub?.theme == nil,
+      "hub arrays and optional theme fall back")
+let partialTheme = try? JSONDecoder().decode(ThemeSpec.self, from: Data(#"{"bg":"#123456","dark":false}"#.utf8))
+check(partialTheme?.bg == "#123456" && partialTheme?.accent == "" && partialTheme?.dark == false,
+      "partial theme decodes field by field")
+
 // Shared-day snapshot written by the PlannerWidget bridge.
 let sharedJSON = """
 {"date":"2026-11-27","heading":"Their day",
@@ -147,6 +157,27 @@ check(wrongTypes?.date == "" && wrongTypes?.heading == "" && wrongTypes?.theme =
       "wrong-typed fields fall back")
 check(wrongTypes?.categories.isEmpty == true && wrongTypes?.notes.isEmpty == true, "wrong-typed arrays fall back")
 
+// Both profiles travel through one bridge: the shared widget ignores its own day.
+let selfPayload = PlannerWidgetBridge.decode(#"{"heading":"Their day","profile":"self","categories":[{"name":"Mine","done":1,"total":1}]}"#)
+check(selfPayload == nil, "self profile is skipped by the shared widget")
+let legacySelf = PlannerWidgetBridge.decode(#"{"heading":"Today","categories":[{"name":"Mine","done":1,"total":1}]}"#)
+check(legacySelf == nil, "legacy Today heading falls back to self")
+let otherPayload = PlannerWidgetBridge.decode(#"{"heading":"Today","profile":"other","categories":[{"name":"Theirs","done":1,"total":1}]}"#)
+check(otherPayload?.categories.first?.name == "Theirs", "other profile renders regardless of heading")
+
+// Oversized payloads are rejected before SwiftUI sees them.
+let hugeNote = String(repeating: "x", count: SharedWidgetLogic.maxSnapshotBytes + 1)
+let hugeJSON = "{\"heading\":\"Their day\",\"notes\":[\"\(hugeNote)\"]}"
+check(PlannerWidgetBridge.decode(hugeJSON) == nil, "oversized snapshot is rejected")
+
+// Blank notes are dropped before the cap instead of crowding out real ones.
+let mixedNotes = (0..<20).map { _ in "   " } + (0..<20).map { "Note \($0)" }
+let notesData = try! JSONSerialization.data(withJSONObject: ["heading": "Their day", "notes": mixedNotes])
+let notesJSON = String(data: notesData, encoding: .utf8)!
+let filteredNotes = PlannerWidgetBridge.decode(notesJSON)?.notes ?? []
+check(filteredNotes.count == SharedWidgetLogic.maxNotes && filteredNotes.first == "Note 0"
+      && filteredNotes.last == "Note 15", "blank notes are dropped before the cap")
+
 // Long and messy text is bounded for display without changing the wire model.
 let longName = String(repeating: "Long subject ", count: 40).trimmingCharacters(in: .whitespaces)
 let longNote = String(repeating: "note ", count: 400).trimmingCharacters(in: .whitespaces)
@@ -166,21 +197,24 @@ check(SharedWidgetLogic.isEmpty(messy) == false, "cleaned snapshot is not empty"
 let themed = PlannerWidgetBridge.decode(#"{"date":"2026-11-27","heading":"H","categories":[],"notes":[],"theme":{"bg":"#ffffff","surface":"#ffffff","text":"#10203f","muted":"#45577d","faint":"#6c7c9e","accent":"#1d5fd6","accentContrast":"#ffffff","dark":false}}"#)
 check(themed?.theme?.dark == false, "optional theme decodes for theme-true rendering")
 
-// Rows follow the space the family gives, leaving room for a note and an overflow line.
-let mediumFit = SharedWidgetLogic.visibleRows(total: 4, cap: 4, height: 134, rowHeight: 24,
+// Rows follow the intrinsic height of the family, leaving room for a note and an overflow line.
+let mediumFit = SharedWidgetLogic.visibleRows(total: 4, cap: 4, height: 134, rowHeight: 28,
                                                headerHeight: 22, noteHeight: 0, moreHeight: 14, spacing: 14)
-check(mediumFit == 4, "medium fits four rows without a note")
-let tightFit = SharedWidgetLogic.visibleRows(total: 6, cap: 4, height: 134, rowHeight: 24,
-                                              headerHeight: 22, noteHeight: 16, moreHeight: 14, spacing: 14)
+check(mediumFit == 3, "medium fits three intrinsic rows without a note")
+let tightFit = SharedWidgetLogic.visibleRows(total: 6, cap: 4, height: 134, rowHeight: 28,
+                                              headerHeight: 22, noteHeight: 20, moreHeight: 14, spacing: 14)
 check(tightFit >= 1 && tightFit < 4, "a note and an overflow line shrink the row count")
 let largeFit = SharedWidgetLogic.visibleRows(total: 12, cap: 8, height: 330, rowHeight: 30,
                                               headerHeight: 22, noteHeight: 30, moreHeight: 14, spacing: 24)
 check(largeFit == 8, "large fits its cap of eight")
-check(SharedWidgetLogic.visibleRows(total: 3, cap: 4, height: 0, rowHeight: 24, headerHeight: 22,
-                                    noteHeight: 16, moreHeight: 14, spacing: 14) == 1,
-      "at least one row when data exists")
-check(SharedWidgetLogic.visibleRows(total: 0, cap: 4, height: 134, rowHeight: 24, headerHeight: 22,
-                                    noteHeight: 16, moreHeight: 14, spacing: 14) == 0,
+check(SharedWidgetLogic.visibleRows(total: 3, cap: 4, height: 0, rowHeight: 28, headerHeight: 22,
+                                    noteHeight: 20, moreHeight: 14, spacing: 14) == 0,
+      "no height means no rows")
+check(SharedWidgetLogic.visibleRows(total: 3, cap: 4, height: 40, rowHeight: 28, headerHeight: 22,
+                                    noteHeight: 20, moreHeight: 14, spacing: 14) == 0,
+      "no room for a full row means no rows")
+check(SharedWidgetLogic.visibleRows(total: 0, cap: 4, height: 134, rowHeight: 28, headerHeight: 22,
+                                    noteHeight: 20, moreHeight: 14, spacing: 14) == 0,
       "no data needs no rows")
 
 // Rendered previews at iPhone 15 widget sizes.
@@ -298,6 +332,8 @@ MainActor.assumeIsolated {
                 SharedWidgetView(snapshot: blankShared, layout: .small, palette: dark)))
             Tile(label: "Shared · loading, light", size: smallSize, palette: light, content: AnyView(
                 SharedWidgetView(snapshot: nil, layout: .small, palette: light)))
+            Tile(label: "Shared · no App Group", size: smallSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: nil, layout: .small, palette: dark, appGroupAvailable: false)))
         })
     ]
     let folder = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."

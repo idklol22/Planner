@@ -109,11 +109,23 @@ jobs:
           mkdir -p "$work/health/Payload"
           target="$work/health/Payload/App.app"
           cp -R "$APP" "$target"
-          for nested in "$target"/Frameworks/*.framework "$target"/PlugIns/*.appex; do
-            codesign --force --sign - "$nested"
+          # Frameworks keep their existing signature; the widget extension needs
+          # its own entitlements so the App Group survives sideloading.
+          for framework in "$target"/Frameworks/*.framework; do
+            if [ -e "$framework" ]; then codesign --force --sign - "$framework"; fi
+          done
+          for appex in "$target"/PlugIns/*.appex; do
+            if [ ! -e "$appex" ]; then continue; fi
+            codesign --force --sign - \
+              --entitlements ios/App/PlannerWidgets/PlannerWidgets.entitlements "$appex"
+            codesign -d --entitlements - "$appex" 2>/dev/null \
+              | grep -q "application-groups" \
+              || { echo "::error::The widget extension is missing the App Group entitlement."; exit 1; }
           done
           codesign --force --sign - --entitlements ios/App/App/App.entitlements "$target"
           codesign -d --entitlements - "$target" 2>/dev/null | grep -q healthkit || { echo "::error::The Health entitlement was not applied."; exit 1; }
+          # The shared widget lives in this entitled IPA; the unsigned Planner.ipa
+          # cannot open the App Group suite. See docs/SHARING.md.
           (cd "$work/health" && zip -q -r "$GITHUB_WORKSPACE/Planner-health.ipa" Payload)
           ls -lh Planner.ipa Planner-health.ipa
 

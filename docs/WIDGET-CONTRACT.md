@@ -84,6 +84,12 @@ Native plugin registered as `PlannerNative` (iOS only; every call must be skippe
 - `readHealth({ days: number }): Promise<{ days: Array<Omit<HealthRow, "id"|"updatedAt"|"deletedAt"|"source">> }>`
   asks permission when needed; rejects with a readable message when Health is unavailable.
 
+The separate `PlannerWidget.update({ snapshot })` bridge carries the shared-day snapshot described in
+`docs/SHARING.md`. That payload has a top-level `profile` string: `"self"` for the app's own day and
+`"other"` for the shared day. Because both profiles use the same bridge, the iOS shared widget ignores
+`"self"` payloads (and legacy payloads headed `"Today"`) and renders only `"other"` / `"Their day"`.
+The name is bridge-only: hub routes still use `me`/`her`.
+
 ## Deep links (URL scheme `planner`)
 - `planner://today` opens the day view on today.
 - `planner://calories` opens today with the calorie input open.
