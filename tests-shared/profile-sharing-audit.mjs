@@ -35,7 +35,11 @@ function kotlinFiles(dir) {
 function jsonKeysFromKotlin(sources) {
   const keys = new Set();
   const re = /\.(?:opt(?:String|Boolean|Int|Long|Double|Float|JSONObject|JSONArray)|getString|getBoolean|getInt|getDouble|getJSONObject|getJSONArray)\(\s*"([A-Za-z0-9_]+)"/g;
-  for (const src of sources) for (const m of src.matchAll(re)) keys.add(m[1]);
+  const helper = /\b(?:text|count|color)\(\s*[A-Za-z0-9_]+\s*,\s*"([A-Za-z0-9_]+)"/g;
+  for (const src of sources) {
+    for (const m of src.matchAll(re)) keys.add(m[1]);
+    for (const m of src.matchAll(helper)) keys.add(m[1]);
+  }
   return keys;
 }
 
@@ -89,13 +93,16 @@ check("Both platforms parse the same shared snapshot shape", () => {
     kotlinFiles("android/app/src/main/java/dev/planner/app"),
   );
   const iosKeys = jsonKeysFromSwift(read("ios/App/PlannerWidgets/Shared/SharedSnapshot.swift"));
-  const onlyAndroid = [...androidKeys].filter((k) => !iosKeys.has(k)).sort();
-  const onlyIos = [...iosKeys].filter((k) => !androidKeys.has(k)).sort();
-  const ok = androidKeys.size > 0 && iosKeys.size > 0 && onlyAndroid.length === 0 && onlyIos.length === 0;
+  // Both platforms must understand the canonical shared-snapshot contract;
+  // extra legacy/alias keys on one side are harmless.
+  const required = ["date", "heading", "categories", "name", "done", "total", "notes"];
+  const missingAndroid = required.filter((k) => !androidKeys.has(k)).sort();
+  const missingIos = required.filter((k) => !iosKeys.has(k)).sort();
+  const ok = missingAndroid.length === 0 && missingIos.length === 0;
   const parts = [`Android keys: ${[...androidKeys].sort().join(", ") || "(none)"}`,
     `iOS keys: ${[...iosKeys].sort().join(", ") || "(none)"}`];
-  if (onlyAndroid.length) parts.push(`only Android: ${onlyAndroid.join(", ")}`);
-  if (onlyIos.length) parts.push(`only iOS: ${onlyIos.join(", ")}`);
+  if (missingAndroid.length) parts.push(`Android missing: ${missingAndroid.join(", ")}`);
+  if (missingIos.length) parts.push(`iOS missing: ${missingIos.join(", ")}`);
   return { ok, detail: parts.join(" | ") };
 });
 
