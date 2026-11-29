@@ -242,7 +242,9 @@ export class HubClient {
     baseUrl: string,
     private readonly token: string,
   ) {
-    this.base = baseUrl.replace(/\/+$/, "");
+    // Tolerate a stray trailing slash/backslash (easy to paste from chat or a
+    // screenshot) — otherwise every hub request silently becomes "Failed to fetch".
+    this.base = baseUrl.trim().replace(/[\\/]+$/, "");
   }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {

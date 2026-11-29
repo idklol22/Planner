@@ -25,6 +25,15 @@ describe("hub file methods survive the message removal", () => {
 
 /** Guards the other half of the boundary: task sync (including archivedAt)
  *  must keep mapping exactly as before the message feature was removed. */
+describe("hub base URL normalization", () => {
+  it("drops trailing slashes and backslashes so pasted URLs still work", async () => {
+    const fetchMock = mockFetch(200, { categories: [], tasks: [], goals: [], notes: [] });
+    const client = new HubClient("  https://hub.example/functions/v1/hub/\\  ", "t");
+    await client.sharedView("me");
+    expect((fetchMock.mock.calls[0]?.[0] as string)).toBe("https://hub.example/functions/v1/hub/shared?profile=me");
+  });
+});
+
 describe("task sync is unchanged", () => {
   const archivedAt = "2026-11-21T12:00:00.000Z";
 
