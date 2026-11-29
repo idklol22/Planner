@@ -296,6 +296,7 @@ function toEventRow(row: EventRow): EventRow {
 function toCommandRow(row: CommandRow): CommandRow {
   return {
     id: String(row.id),
+    profile: String(row.profile),
     type: String(row.type),
     payload: parsePayload(row.payload),
     status: row.status,
@@ -687,16 +688,16 @@ export async function handle(
             }
             const body = normalize(raw);
             const id = typeof body.id === "string" && body.id ? body.id : crypto.randomUUID();
-            response = json(await store.enqueueCommand({ id, type: body.type as string, payload: body.payload ?? null }), 201);
+            response = json(await store.enqueueCommand(profile, { id, type: body.type as string, payload: body.payload ?? null }), 201);
           } else if (request.method === "GET" && /^\/commands\/[^/]+$/.test(path)) {
-            const found = await store.getCommand(decodeSegment(path.split("/")[2]));
+            const found = await store.getCommand(decodeSegment(path.split("/")[2]), profile);
             response = found ? json({ command: toCommandRow(found) }) : error("command not found", 404);
           } else if (request.method === "POST" && path === "/commands/claim") {
             const body = await readJson(request);
             if (!isRecord(body) || typeof body.device !== "string" || !body.device) {
               throw new HttpError("claim needs a device", 400);
             }
-            const claimed = await store.claimCommand(body.device, LEASE_SEC);
+            const claimed = await store.claimCommand(profile, body.device, LEASE_SEC);
             response = json({ command: claimed ? toCommandRow(claimed) : null });
           } else if (request.method === "POST" && /^\/commands\/[^/]+\/complete$/.test(path)) {
             const id = decodeSegment(path.split("/")[2]);
@@ -706,7 +707,7 @@ export async function handle(
             if (body.status !== "done" && body.status !== "failed") {
               throw new HttpError("status must be done or failed", 400);
             }
-            const completed = await store.completeCommand(id, body.status, body.result ?? null);
+            const completed = await store.completeCommand(id, profile, body.status, body.result ?? null);
             if (!completed) {
               response = error("command not found", 404);
             } else {

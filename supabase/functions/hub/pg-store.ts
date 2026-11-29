@@ -56,7 +56,8 @@ function fail(error: { message: string } | null, what: string): void {
 
 function commandRow(r: Record<string, unknown>): CommandRow {
   return {
-    id: String(r.id), type: String(r.type), payload: r.payload_json ?? null,
+    id: String(r.id), profile: ownerProfile(r.profile as string | null),
+    type: String(r.type), payload: r.payload_json ?? null,
     status: r.status as CommandStatus,
     claimedBy: (r.claimed_by as string | null) ?? null,
     leaseUntil: (r.lease_until as string | null) ?? null,
@@ -295,46 +296,56 @@ export class PgStore implements HubStore {
     };
   }
 
-  async enqueueCommand(c: CommandInput): Promise<{ id: string }> {
+  async enqueueCommand(profile: string, c: CommandInput): Promise<{ id: string }> {
     const now = new Date().toISOString();
     const { error } = await this.db.from("command").insert({
-      id: c.id, type: c.type, payload_json: c.payload, status: "queued",
-      created_at: now, updated_at: now,
+      id: c.id, profile: ownerProfile(profile), type: c.type, payload_json: c.payload,
+      status: "queued", created_at: now, updated_at: now,
     });
     fail(error, "enqueue");
     return { id: c.id };
   }
 
-  async getCommand(id: string): Promise<CommandRow | null> {
-    const { data, error } = await this.db.from("command").select("*").eq("id", id).maybeSingle();
+  async getCommand(id: string, profile: string): Promise<CommandRow | null> {
+    const { data, error } = await this.db.from("command").select("*")
+      .eq("id", id).eq("profile", ownerProfile(profile)).maybeSingle();
     fail(error, "get command");
     return data ? commandRow(data) : null;
   }
 
-  async claimCommand(device: string, leaseSec: number): Promise<CommandRow | null> {
-    const { data, error } = await this.db.rpc("claim_command", {
-      p_device: device, p_lease_seconds: leaseSec,
+  async claimCommand(profile: string, device: string, leaseSec: number): Promise<CommandRow | null> {
+    const { data, error } = await this.db.rpc("claim_command_profile", {
+      p_device: device, p_profile: ownerProfile(profile), p_lease_seconds: leaseSec,
     });
     fail(error, "claim");
     const rec = Array.isArray(data) ? data[0] : data;
     return rec && rec.id ? commandRow(rec) : null;
   }
 
-  async completeCommand(id: string, status: CommandStatus, result: unknown): Promise<CommandRow | null> {
+  async completeCommand(
+    id: string,
+    profile: string,
+    status: CommandStatus,
+    result: unknown,
+  ): Promise<CommandRow | null> {
     // Read first so the stored payload can be stripped on success only, without
     // a migration or an RPC: PostgREST cannot reference another column of the
     // same row inside an update. Failures and retries keep their photos.
+    // Both the lookup and the update carry the owner, so another profile gets
+    // the same null as a missing id — no existence leak.
+    const owner = ownerProfile(profile);
     const { data: existing, error: lookupError } = await this.db.from("command")
-      .select("type, payload_json").eq("id", id).maybeSingle();
+      .select("type, payload_json").eq("id", id).eq("profile", owner).maybeSingle();
     fail(lookupError, "complete lookup");
+    if (!existing) return null;
     const update: Record<string, unknown> = {
       status, result_json: result, lease_until: null, updated_at: new Date().toISOString(),
     };
-    if (existing && shouldRedactCommand(existing.type, status)) {
+    if (shouldRedactCommand(existing.type, status)) {
       update.payload_json = redactCommandPayload(existing.payload_json ?? null);
     }
     const { data, error } = await this.db.from("command")
-      .update(update).eq("id", id).select("*").maybeSingle();
+      .update(update).eq("id", id).eq("profile", owner).select("*").maybeSingle();
     fail(error, "complete");
     return data ? commandRow(data) : null;
   }

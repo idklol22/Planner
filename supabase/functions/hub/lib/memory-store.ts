@@ -233,12 +233,13 @@ export class MemoryStore implements HubStore {
     return { events: page.map(eventRow), cursor, more };
   }
 
-  async enqueueCommand(command: CommandInput): Promise<{ id: string }> {
+  async enqueueCommand(profile: string, command: CommandInput): Promise<{ id: string }> {
     const now = new Date().toISOString();
     this.commandSeq += 1;
     this.commandOrder.set(command.id, this.commandSeq);
     this.commands.set(command.id, {
       id: command.id,
+      profile: ownerProfile(profile),
       type: command.type,
       payload: command.payload,
       status: "queued",
@@ -251,19 +252,22 @@ export class MemoryStore implements HubStore {
     return { id: command.id };
   }
 
-  async getCommand(id: string): Promise<CommandRow | null> {
+  async getCommand(id: string, profile: string): Promise<CommandRow | null> {
     const command = this.commands.get(id);
-    return command ? { ...command } : null;
+    if (!command || ownerProfile(command.profile) !== ownerProfile(profile)) return null;
+    return { ...command };
   }
 
-  async claimCommand(device: string, leaseSec: number): Promise<CommandRow | null> {
+  async claimCommand(profile: string, device: string, leaseSec: number): Promise<CommandRow | null> {
     const now = new Date().toISOString();
     const leaseUntil = new Date(Date.now() + leaseSec * 1000).toISOString();
+    const owner = ownerProfile(profile);
     const candidates = [...this.commands.values()]
       .filter(
         (command) =>
-          command.status === "queued" ||
-          (command.status === "claimed" && command.leaseUntil !== null && command.leaseUntil <= now),
+          ownerProfile(command.profile) === owner &&
+          (command.status === "queued" ||
+            (command.status === "claimed" && command.leaseUntil !== null && command.leaseUntil <= now)),
       )
       .sort((a, b) => {
         const byCreated = a.createdAt.localeCompare(b.createdAt);
@@ -284,11 +288,12 @@ export class MemoryStore implements HubStore {
 
   async completeCommand(
     id: string,
+    profile: string,
     status: CommandStatus,
     result: unknown,
   ): Promise<CommandRow | null> {
     const existing = this.commands.get(id);
-    if (!existing) return null;
+    if (!existing || ownerProfile(existing.profile) !== ownerProfile(profile)) return null;
     const completed: CommandRow = {
       ...existing,
       status,

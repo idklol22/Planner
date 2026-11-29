@@ -325,3 +325,92 @@ describe("/sync is profile-scoped", () => {
     expect(next.cursor).toBe(first.cursor);
   });
 });
+
+type QueueCommand = { id: string; profile: string; status: string; claimedBy: string | null };
+
+describe("/commands is profile-scoped", () => {
+  const ctx = newContext();
+  const ME = "command-me";
+  const HER = "command-her";
+  const HARNESS = "command-harness";
+
+  async function enqueue(token: string, id: string, title: string) {
+    const response = await call(ctx, "/commands", {
+      method: "POST",
+      token,
+      body: { id, type: "harness.note", payload: { title } },
+    });
+    expect(response.status).toBe(201);
+  }
+
+  async function claim(token: string, device: string) {
+    const response = await call(ctx, "/commands/claim", {
+      method: "POST",
+      token,
+      body: { device },
+    });
+    expect(response.status).toBe(200);
+    return (await response.json()) as { command: QueueCommand | null };
+  }
+
+  async function read(token: string, id: string) {
+    return call(ctx, `/commands/${id}`, { token });
+  }
+
+  async function complete(token: string, id: string) {
+    return call(ctx, `/commands/${id}/complete`, {
+      method: "POST",
+      token,
+      body: { status: "done", result: { sent: true } },
+    });
+  }
+
+  beforeAll(async () => {
+    await seedDevice(ctx, ME, { profile: "me" });
+    await seedDevice(ctx, HER, { profile: "her" });
+    // Harness tokens carry a profile too; the usual helper creates them as me.
+    await seedDevice(ctx, HARNESS, { role: "harness", profile: "me" });
+    await enqueue(ME, "me-note", "me");
+    await enqueue(HER, "her-note", "her");
+  });
+
+  it("answers 404 when the other profile reads a command", async () => {
+    expect((await read(HER, "me-note")).status).toBe(404);
+    expect((await read(ME, "her-note")).status).toBe(404);
+    const mine = await read(ME, "me-note");
+    expect(mine.status).toBe(200);
+    expect(
+      ((await mine.json()) as { command: QueueCommand }).command,
+    ).toMatchObject({ id: "me-note", profile: "me" });
+    expect((await read(HER, "her-note")).status).toBe(200);
+  });
+
+  it("claims only commands owned by the claiming token's profile", async () => {
+    const herClaim = await claim(HER, "her-agent");
+    expect(herClaim.command).toMatchObject({ id: "her-note", profile: "her" });
+    // The queued me command is invisible to her even on a second claim.
+    expect((await claim(HER, "her-agent-2")).command).toBeNull();
+
+    const meClaim = await claim(ME, "me-agent");
+    expect(meClaim.command).toMatchObject({ id: "me-note", profile: "me" });
+    expect(ctx.store.peekCommand("me-note")).toMatchObject({ claimedBy: "me-agent" });
+  });
+
+  it("answers 404 when the other profile completes a command and leaves it untouched", async () => {
+    expect((await complete(HER, "me-note")).status).toBe(404);
+    expect(ctx.store.peekCommand("me-note")).toMatchObject({ status: "claimed", claimedBy: "me-agent" });
+    expect((await complete(ME, "me-note")).status).toBe(200);
+    expect(ctx.store.peekCommand("me-note")).toMatchObject({ status: "done" });
+    expect((await complete(ME, "her-note")).status).toBe(404);
+    expect(ctx.store.peekCommand("her-note")).toMatchObject({ status: "claimed" });
+  });
+
+  it("lets a harness token process commands on its own profile only", async () => {
+    await enqueue(HARNESS, "harness-note", "harness");
+    const claimed = await claim(HARNESS, "harness-agent");
+    expect(claimed.command).toMatchObject({ id: "harness-note", profile: "me" });
+    expect((await complete(HARNESS, "harness-note")).status).toBe(200);
+    // Her cannot claim the harness token's me command.
+    expect((await claim(HER, "her-agent-3")).command).toBeNull();
+  });
+});

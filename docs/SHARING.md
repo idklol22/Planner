@@ -5,13 +5,15 @@ A profile is stamped on the **device** row, so ownership is decided by the token
 client. Sync writes to `task`, `goal` and `category` are stamped with the authenticated device's
 profile; a device cannot write into the other person's data by sending a `profile` field.
 
-Migrations of record: `supabase/migrations/20261130000001_profile_sharing.sql` and
-`supabase/migrations/20261201000001_widget_profile_scope.sql` (do not paste them into a live
+Migrations of record: `supabase/migrations/20261130000001_profile_sharing.sql`,
+`supabase/migrations/20261201000001_widget_profile_scope.sql` and
+`supabase/migrations/20261202000001_command_profile.sql` (do not paste them into a live
 project by hand). The second migration makes one `widget_profile` row per owner possible (the
 `her` row is created on the first app-side `PUT /widget/profile`) and adds CHECK constraints for
-`profile in ('me','her')` and `shared in (0,1)`; see `supabase/DEPLOY.md` for the live record.
+`profile in ('me','her')` and `shared in (0,1)`; the third stamps each command with its owner and
+scopes the claim RPC. See `supabase/DEPLOY.md` for the live record.
 
-The two profile migrations were applied to the live project with
+The profile migrations were applied to the live project with
 `npx supabase@3.4.0 db query --remote --file <migration>` through the Management API over HTTPS:
 Postgres TCP to the pooler on 5432/6543 is blocked from this environment, so the `db push` half
 of `npm run sb:deploy` cannot connect here. From a network that can reach 5432/6543,
@@ -103,6 +105,28 @@ for widget-only tokens; a `widget` token cannot read `/shared`.
   writes are constrained in Postgres to exactly `me` or `her`.
 - The static audit enumerates every `upsertRows()` call site and rejects any call that does not pass
   the device profile, or that writes a row fetched by ID without an ownership comparison.
+
+## Command queue
+
+`POST /commands`, `GET /commands/:id`, `POST /commands/claim` and `POST /commands/:id/complete`
+are all profile-scoped. The owner comes from the **authenticated device token**; a `profile` field
+in a request body is ignored. A command enqueued by one person cannot be read, claimed or
+completed by the other — those calls answer **404**, the same as a missing id, so the other
+person cannot even detect that the command exists. `claim` returns only queued (or lease-expired)
+commands belonging to the claiming token's profile.
+
+`command.profile` is `not null`, defaults to `me`, and is constrained to `('me','her')`; rows that
+predate the column were backfilled to `me`. The profile-aware claim RPC is
+`claim_command_profile(p_device, p_profile, p_lease_seconds)`; the old two-argument
+`claim_command` remains as a `me`-only alias for legacy callers.
+
+**Harness commands** — including `harness.note` photo hand-offs — belong to the profile of the
+harness device token that enqueues/claims them. The standard
+`node scripts/supabase-new-device.mjs "<name>" --role harness` helper creates that token as
+`me`, so the usual Learn Harness flow handles **me** commands only. To give the harness access to
+her commands, mint its token with `node scripts/new-profile-device.mjs "her Harness" --profile her
+--role harness`; a single harness token cannot cross profiles. The static audit enumerates all four
+command routes and rejects any store call that drops the device profile.
 
 ## Read-only cross view
 
@@ -218,8 +242,9 @@ shape (including the required top-level `profile` key), that `category.shared` d
 that no route can write another profile's data, that every `upsertRows()` call passes the device
 profile, that fetched rows get an ownership check, that batch ownership is validated before any
 write, that both stores filter archived and cross-profile rows (including widget tasks, categories
-and profiles), that invalid owners are constrained in the database, and that notes are trimmed and
-counted in code points. Native parsers may carry extra legacy aliases; only the canonical fields
+and profiles), that invalid owners are constrained in the database, that every command route passes
+the device profile and that the command table/claim RPC enforce ownership, and that notes are
+trimmed and counted in code points. Native parsers may carry extra legacy aliases; only the canonical fields
 are required, so a harmless extra key never fails the audit. Fix any FAIL before shipping; a FAIL
 is a contract drift, not a test flake. The extraction helpers are covered by
 `tests-shared/profile-sharing-audit.test.mjs` (`node --test tests-shared/`); the runtime behaviour
@@ -229,13 +254,14 @@ is covered by `npm run test:sb`.
 
 The profile UI is ordinary React in `src`, so all platforms get the same behaviour.
 
-- **Switcher** — two small circles (`M` = me, `H` = her) sit in the app header beside the menu
-  button (`src/components/ProfileSwitcher.tsx`). Selecting **her** replaces the day view with a
-  read-only snapshot; selecting **me** returns to the unchanged normal view. The circles are also
-  in the shared header so the way back is always visible.
+- **Switcher** — two small circles (`S` = self, `O` = other) sit in the app header beside the menu
+  button (`src/components/ProfileSwitcher.tsx`). "Self" is whichever profile owns this device,
+  so the letters follow the token, not a fixed person. Selecting **other** replaces the day view
+  with a read-only snapshot; selecting **self** returns to the unchanged normal view. The circles
+  are also in the shared header so the way back is always visible.
 - **Shared view** (`src/components/SharedView.tsx`) — a date header with prev/next day buttons, a
-  refresh control, category chips with task counts, a grouped read-only task list, a goals list
-  and a notes list. Tasks and goals are rendered with `TaskMark` only; there is no checkbox,
+  refresh control, category filter chips, a grouped read-only task list (with counts per task
+  group), a goals list and a notes list. Tasks and goals are rendered with `TaskMark` only; there is no checkbox,
   drag, inline edit or add-task field, so another person's data cannot be changed from here.
 - **Notes** — the single input at the bottom posts `{ target, text }` to `/shared/notes` through
   `HubClient.addSharedNote`, then reloads the snapshot. The author is taken from the device token.

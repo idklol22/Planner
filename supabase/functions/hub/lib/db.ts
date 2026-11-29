@@ -299,6 +299,8 @@ export type CommandStatus = "queued" | "claimed" | "done" | "failed";
 
 export interface CommandRow {
   id: string;
+  /** Owner stamped from the authenticated device; legacy rows default to 'me'. */
+  profile: string;
   type: string;
   payload: unknown;
   status: CommandStatus;
@@ -325,10 +327,16 @@ export interface HubStore {
   changesSince(seq: number, limit: number, profile?: string): Promise<SyncResult>;
   insertEvent(event: EventInput): Promise<EventResult>;
   eventsSince(since: number | string, limit: number): Promise<EventsResult>;
-  enqueueCommand(command: CommandInput): Promise<{ id: string }>;
-  getCommand(id: string): Promise<CommandRow | null>;
-  claimCommand(device: string, leaseSec: number): Promise<CommandRow | null>;
-  completeCommand(id: string, status: CommandStatus, result: unknown): Promise<CommandRow | null>;
+  /** Command queue rows are owner-scoped; profile comes from the device token. */
+  enqueueCommand(profile: string, command: CommandInput): Promise<{ id: string }>;
+  getCommand(id: string, profile: string): Promise<CommandRow | null>;
+  claimCommand(profile: string, device: string, leaseSec: number): Promise<CommandRow | null>;
+  completeCommand(
+    id: string,
+    profile: string,
+    status: CommandStatus,
+    result: unknown,
+  ): Promise<CommandRow | null>;
   timedTasks(): Promise<TaskRow[]>;
 
   /** Read a single sync row (used by widget actions and the health view). */

@@ -23,9 +23,13 @@ function fakeClient(type: string) {
     updated_at: "2026-11-27T00:00:00.000Z",
   };
   let patch: Record<string, unknown> | null = null;
+  const eqCalls: Array<[string, unknown]> = [];
   const builder = {
     select: vi.fn(() => builder),
-    eq: vi.fn(() => builder),
+    eq: vi.fn((column: string, value: unknown) => {
+      eqCalls.push([column, String(value)]);
+      return builder;
+    }),
     maybeSingle: vi.fn(async () => ({ data: { ...row, ...(patch ?? {}) }, error: null })),
     update: vi.fn((value: Record<string, unknown>) => {
       patch = value;
@@ -33,7 +37,7 @@ function fakeClient(type: string) {
     }),
   };
   const client = { from: vi.fn(() => builder) };
-  return { client, patch: () => patch, builder };
+  return { client, patch: () => patch, builder, eqCalls };
 }
 
 function storeFor(client: unknown): PgStore {
@@ -375,9 +379,18 @@ describe("PgStore profile ownership", () => {
 });
 
 describe("PgStore.completeCommand", () => {
+  it("scopes both the lookup and the update to the device profile", async () => {
+    const { client, eqCalls } = fakeClient("other.task");
+    await storeFor(client).completeCommand("cmd-1", "her", "done", { ok: true });
+    expect(eqCalls.filter(([column]) => column === "profile")).toEqual([
+      ["profile", "her"],
+      ["profile", "her"],
+    ]);
+  });
+
   it("strips stored note photos on successful completion", async () => {
     const { client, patch } = fakeClient("harness.note");
-    const result = await storeFor(client).completeCommand("cmd-1", "done", { ok: true });
+    const result = await storeFor(client).completeCommand("cmd-1", "me", "done", { ok: true });
 
     expect(patch()).toMatchObject({
       status: "done",
@@ -389,7 +402,7 @@ describe("PgStore.completeCommand", () => {
 
   it("keeps stored note photos on failure", async () => {
     const { client, patch } = fakeClient("harness.note");
-    await storeFor(client).completeCommand("cmd-1", "failed", { error: "busy" });
+    await storeFor(client).completeCommand("cmd-1", "me", "failed", { error: "busy" });
 
     expect(patch()).toMatchObject({ status: "failed" });
     expect(patch()).not.toHaveProperty("payload_json");
@@ -397,7 +410,7 @@ describe("PgStore.completeCommand", () => {
 
   it("does not touch the payload of other command types", async () => {
     const { client, patch } = fakeClient("other.task");
-    await storeFor(client).completeCommand("cmd-1", "done", { ok: true });
+    await storeFor(client).completeCommand("cmd-1", "me", "done", { ok: true });
 
     expect(patch()).toMatchObject({ status: "done" });
     expect(patch()).not.toHaveProperty("payload_json");

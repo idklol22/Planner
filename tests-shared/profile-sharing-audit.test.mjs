@@ -6,6 +6,7 @@ import {
   REQUIRED_SNAPSHOT_KEYS,
   ROOT,
   auditBatchAtomicity,
+  auditCommandRoutes,
   auditDbConstraints,
   auditRoutes,
   auditStoreScoping,
@@ -57,6 +58,14 @@ const LOGIC = `
     await store.addSharedNote(note);
   } else if (request.method === "GET" && path === "/sync") {
     response = json(await store.changesSince(since, PAGE_SIZE, profile));
+  } else if (request.method === "POST" && path === "/commands") {
+    await store.enqueueCommand(profile, command);
+  } else if (request.method === "GET" && /^\\/commands\\/[^/]+$/.test(path)) {
+    await store.getCommand(id, profile);
+  } else if (request.method === "POST" && path === "/commands/claim") {
+    await store.claimCommand(profile, device, LEASE_SEC);
+  } else if (request.method === "POST" && /^\\/commands\\/[^/]+\\/complete$/.test(path)) {
+    await store.completeCommand(id, profile, status, result);
   } else if (isWidgetView) {
     const tasks = await store.listWidgetTasks(date, profile);
     const widgetProfile = await store.getWidgetProfile(profile);
@@ -169,6 +178,36 @@ test("route audit rejects note text that is stored untrimmed or counted as UTF-1
   const utf16 = auditRoutes(LOGIC.replace("codePointLength(text)", "text.length"));
   assert.equal(utf16.ok, false);
   assert.match(utf16.detail, /code points/);
+});
+
+test("command route audit accepts all four scoped routes", () => {
+  const result = auditCommandRoutes(LOGIC);
+  assert.equal(result.ok, true, result.detail);
+  assert.equal(auditRoutes(LOGIC).ok, true);
+});
+
+test("command route audit rejects a call site that drops the device profile", () => {
+  const cases = [
+    ["enqueueCommand(profile, command)", "enqueueCommand(command)", /enqueueCommand\(\) at offset .* is not scoped/],
+    ["getCommand(id, profile)", "getCommand(id)", /getCommand\(\) at offset .* is not scoped/],
+    ["claimCommand(profile, device, LEASE_SEC)", "claimCommand(device, LEASE_SEC)", /claimCommand\(\) at offset .* is not scoped/],
+    ["completeCommand(id, profile, status, result)", "completeCommand(id, status, result)", /completeCommand\(\) at offset .* is not scoped/],
+  ];
+  for (const [from, to, expected] of cases) {
+    const result = auditCommandRoutes(LOGIC.replace(from, to));
+    assert.equal(result.ok, false, from);
+    assert.match(result.detail, expected);
+    assert.equal(auditRoutes(LOGIC.replace(from, to)).ok, false, from);
+  }
+});
+
+test("command route audit rejects a missing or unscoped command route", () => {
+  const missing = auditCommandRoutes(LOGIC.replace('path === "/commands/claim"', 'path === "/commands/take"'));
+  assert.equal(missing.ok, false);
+  assert.match(missing.detail, /command route POST \/commands\/claim missing/);
+  const noCall = auditCommandRoutes(LOGIC.replace("store.claimCommand(profile, device, LEASE_SEC)", "claimCommand(profile, device, LEASE_SEC)"));
+  assert.equal(noCall.ok, false);
+  assert.match(noCall.detail, /does not call claimCommand\(\)/);
 });
 
 test("route audit rejects widget routes that drop profile scoping", () => {

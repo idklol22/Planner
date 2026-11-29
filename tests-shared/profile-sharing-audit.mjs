@@ -135,6 +135,57 @@ export function callSites(source, method) {
 
 export const upsertCallSites = (logic) => callSites(logic, "upsertRows");
 
+/** The command queue has four routes: two use exact paths, two use the router's
+ *  `:id` regexes. Every one must pass the authenticated device profile to the
+ *  store; a client-supplied owner or an unscoped lookup would let one person
+ *  read, claim or complete the other's harness.note command. */
+export const COMMAND_ROUTES = [
+  { method: "POST", path: "/commands", storeMethod: "enqueueCommand", needle: 'path === "/commands"' },
+  {
+    method: "GET",
+    path: "/commands/:id",
+    storeMethod: "getCommand",
+    needle: '/^\\/commands\\/[^/]+$/',
+  },
+  {
+    method: "POST",
+    path: "/commands/claim",
+    storeMethod: "claimCommand",
+    needle: 'path === "/commands/claim"',
+  },
+  {
+    method: "POST",
+    path: "/commands/:id/complete",
+    storeMethod: "completeCommand",
+    needle: '/^\\/commands\\/[^/]+\\/complete$/',
+  },
+];
+
+export function auditCommandRoutes(logic) {
+  const failures = [];
+  for (const route of COMMAND_ROUTES) {
+    if (!logic.includes(route.needle)) {
+      failures.push(`command route ${route.method} ${route.path} missing`);
+    }
+    const sites = callSites(logic, route.storeMethod);
+    if (!sites.length) {
+      failures.push(`command route ${route.method} ${route.path} does not call ${route.storeMethod}()`);
+    }
+    // Enumerate every call site, not just the canonical branch: a second
+    // unscoped call must fail the audit too.
+    for (const site of sites) {
+      if (!/\bprofile\b/.test(site.args.join(" "))) {
+        failures.push(`store.${route.storeMethod}() at offset ${site.at} is not scoped to the device profile`);
+      }
+    }
+  }
+  return {
+    ok: failures.length === 0,
+    failures,
+    detail: failures.length ? failures.join("; ") : "all four command routes pass the device profile",
+  };
+}
+
 /** Body of an `async name(...)` class method, up to the next class method. */
 export function methodBody(src, name) {
   const at = src.indexOf(`async ${name}(`);
@@ -331,6 +382,9 @@ export function auditRoutes(logic) {
     if (!/codePointLength\(text\)/.test(notesBody)) failures.push("note length is not counted in code points");
   }
 
+  // Command queue: the profile must come from the token on all four routes.
+  failures.push(...auditCommandRoutes(logic).failures);
+
   return {
     ok: failures.length === 0,
     failures,
@@ -451,6 +505,31 @@ export function runAudit(root = ROOT) {
       ? readdirSync(dir).filter((f) => f.endsWith(".sql")).map((f) => readFileSync(join(dir, f), "utf8"))
       : [];
     return auditDbConstraints(sqls);
+  });
+
+  check("Command queue rows and claims are owner-scoped in the database", () => {
+    const sql = read("supabase/migrations/20261202000001_command_profile.sql", root) ?? "";
+    const failures = [];
+    if (!/alter\s+table\s+public\.command\s+add\s+column\s+if\s+not\s+exists\s+profile\b/i.test(sql)) {
+      failures.push("command.profile column");
+    }
+    if (!/update\s+public\.command\s+set\s+profile\s*=\s*'me'\s+where\s+profile\s+is\s+null/i.test(sql)) {
+      failures.push("legacy command backfill to me");
+    }
+    if (!/command_profile_check[\s\S]{0,80}check\s*\(\s*profile\s+in\s*\(\s*'me'\s*,\s*'her'\s*\)\s*\)/i.test(sql)) {
+      failures.push("command_profile_check constraint");
+    }
+    if (
+      !/create\s+or\s+replace\s+function\s+claim_command_profile\b/i.test(sql) ||
+      !/where\s+profile\s*=\s*p_profile/i.test(sql)
+    ) {
+      failures.push("profile-scoped claim_command_profile RPC");
+    }
+    return {
+      ok: failures.length === 0,
+      failures,
+      detail: failures.length ? failures.join("; ") : "command.profile + backfill + CHECK + owned claim RPC",
+    };
   });
 
   check("Shared views exclude archived tasks and archived private categories", () => {
