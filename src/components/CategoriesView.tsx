@@ -15,6 +15,7 @@ import { Collapse } from "./Collapse";
 import { useListExit } from "./listExit";
 import { isSharedCategory } from "../shared/model";
 import { resolveInlineSave } from "./inlineSave";
+import { PrivacyToggle } from "./shared/PrivacyToggle";
 import { Button } from "./ui";
 
 const REST: SwipeState = { axis: null, dx: 0, action: null, settled: false };
@@ -300,24 +301,11 @@ function CategoryRow({
             </div>
           </div>
 
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-faint">Sharing</div>
-              <div className="text-[12px] text-muted">Show this category and its tasks in her view.</div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isSharedCategory(cat)}
-              aria-label={`Share ${cat.name}`}
-              onClick={() => actions.updateCategory(cat.id, { shared: !isSharedCategory(cat) })}
-              className={`ui-press min-h-11 shrink-0 px-1 text-[12px] font-medium underline-offset-4 focus-visible:outline-none focus-visible:underline ${
-                isSharedCategory(cat) ? "text-accent" : "text-faint"
-              }`}
-            >
-              {isSharedCategory(cat) ? "Shared" : "Private"}
-            </button>
-          </div>
+          <PrivacyToggle
+            name={cat.name}
+            shared={isSharedCategory(cat)}
+            onChange={(shared) => actions.updateCategory(cat.id, { shared })}
+          />
 
           <div>
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-faint">

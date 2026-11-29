@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Cloud, Link2, Palette, PlugZap, Power, RefreshCw, Target } from "lucide-react";
+import { Check, Cloud, EyeOff, Link2, Palette, PlugZap, Power, RefreshCw, Target } from "lucide-react";
 import { defaultData } from "../domain/model";
 import { isTauri, storage } from "../storage";
 import { clearPlannerLocalData } from "../storage/reset";
@@ -301,6 +301,22 @@ export function SettingsView() {
         <p className="mt-2 text-[11px] leading-relaxed text-faint">
           Solved LetCode problems tick the matching task for that day, or add a finished task here.
         </p>
+      </Panel>
+
+      <Panel className="page-block">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+            <EyeOff size={18} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-ink">Sharing</div>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted">
+              Categories are shared by default. Open a category under Categories to make it private — its tasks and
+              goals are then hidden from the other person. Switching is instant and reversible; no confirmation is
+              needed.
+            </p>
+          </div>
+        </div>
       </Panel>
 
       <WidgetSettings />
