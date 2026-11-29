@@ -126,31 +126,42 @@ const nowISO = () => {
   return lastStamp;
 };
 
-/** Patch one task and stamp updatedAt (needed for sync). */
-function mapTask(data: AppData, id: string, fn: (task: Task) => Task): AppData {
+/** Patch one task and stamp updatedAt strictly after the stored row. A row
+ *  pulled from a hub may be dated in the future relative to this device; a
+ *  plain nowISO() would then be an *older* write and the hub would reject it.
+ *  Exported so the stamp rule can be tested without rendering React. */
+export function mapTask(data: AppData, id: string, fn: (task: Task) => Task): AppData {
   return {
     ...data,
-    tasks: data.tasks.map((task) => (task.id === id ? { ...fn(task), updatedAt: nowISO() } : task)),
+    tasks: data.tasks.map((task) =>
+      task.id === id ? { ...fn(task), updatedAt: newerStamp(nowISO(), task.updatedAt) } : task,
+    ),
   };
 }
 
-function patchNote(data: AppData, taskId: string, fn: (note: Note) => Note): AppData {
+export function patchNote(data: AppData, taskId: string, fn: (note: Note) => Note): AppData {
   return mapTask(data, taskId, (task) =>
-    task.note ? { ...task, note: { ...fn(task.note), updatedAt: nowISO() } } : task,
+    task.note
+      ? { ...task, note: { ...fn(task.note), updatedAt: newerStamp(nowISO(), task.note.updatedAt) } }
+      : task,
   );
 }
 
-function mapCategory(data: AppData, id: string, fn: (c: Category) => Category): AppData {
+export function mapCategory(data: AppData, id: string, fn: (c: Category) => Category): AppData {
   return {
     ...data,
-    categories: data.categories.map((c) => (c.id === id ? { ...fn(c), updatedAt: nowISO() } : c)),
+    categories: data.categories.map((c) =>
+      c.id === id ? { ...fn(c), updatedAt: newerStamp(nowISO(), c.updatedAt) } : c,
+    ),
   };
 }
 
-function mapGoal(data: AppData, id: string, fn: (g: CategoryGoal) => CategoryGoal): AppData {
+export function mapGoal(data: AppData, id: string, fn: (g: CategoryGoal) => CategoryGoal): AppData {
   return {
     ...data,
-    goals: data.goals.map((g) => (g.id === id ? { ...fn(g), updatedAt: nowISO() } : g)),
+    goals: data.goals.map((g) =>
+      g.id === id ? { ...fn(g), updatedAt: newerStamp(nowISO(), g.updatedAt) } : g,
+    ),
   };
 }
 

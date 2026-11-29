@@ -15,7 +15,13 @@ import type { HarnessNote } from "../lib/harness-types";
 import type { SharedProfile } from "../shared/model";
 import { isTauri } from "../storage";
 import { HubClient, type HubOp } from "../storage/hub";
-import { MIRROR_KEY, SyncController, type SyncStatus } from "../sync/controller";
+import {
+  LETCODE_CURSOR_KEY,
+  LETCODE_SEEN_KEY,
+  MIRROR_KEY,
+  SyncController,
+  type SyncStatus,
+} from "../sync/controller";
 import {
   CONFLICTS_KEY,
   describeConflicts,
@@ -88,7 +94,15 @@ export const hubIdentity = (config: HubConfig): string =>
 
 /** Sync artefacts that belong to one identity (hub + owner profile). User data
  *  and the device setting itself are deliberately not in this list. */
-const SYNC_IDENTITY_KEYS = [CURSOR_KEY, LAST_SYNC_KEY, OUTBOX_KEY, MIRROR_KEY, CONFLICTS_KEY];
+const SYNC_IDENTITY_KEYS = [
+  CURSOR_KEY,
+  LAST_SYNC_KEY,
+  OUTBOX_KEY,
+  MIRROR_KEY,
+  CONFLICTS_KEY,
+  LETCODE_CURSOR_KEY,
+  LETCODE_SEEN_KEY,
+];
 
 /** A URL/token change swaps the whole device, owner profile included. The
  *  profile is therefore cleared along with the sync artefacts, then reset to
@@ -97,7 +111,7 @@ const SYNC_IDENTITY_KEYS = [CURSOR_KEY, LAST_SYNC_KEY, OUTBOX_KEY, MIRROR_KEY, C
 export const IDENTITY_KEYS: readonly string[] = [...SYNC_IDENTITY_KEYS, PROFILE_KEY];
 
 export const IDENTITY_CHANGE_NOTICE =
-  "Hub identity changed. Local changes were not uploaded — select this device's profile to sync them.";
+  "Hub identity or device profile changed. Local-only edits stay on this device and were not uploaded to the new hub — re-enter them there.";
 
 /** Clearing the cursor makes an identity change look like a first run. This
  *  flag keeps the old owner's AppData from being seeded into the new hub while
@@ -187,6 +201,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [mirror, setMirror] = useState<Mirror>(emptyMirror);
   const [conflictNotice, setConflictNotice] = useState<ConflictNotice | null>(null);
   const controllerRef = useRef<SyncController | null>(null);
+  /** Debounced push for the current identity. A timer scheduled before a token
+   *  or profile change must not survive the change: it would push the *new*
+   *  outbox through the old client. */
+  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearPushTimer = useCallback(() => {
+    if (pushTimer.current !== null) {
+      clearTimeout(pushTimer.current);
+      pushTimer.current = null;
+    }
+  }, []);
   /** Consumed by the controller effect after an identity change, so the first
    *  controller for the new hub does not replay the old owner's local rows. */
   const skipSeedRef = useRef(false);
@@ -228,6 +252,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       // Stop the old controller first: its in-flight pulls and status writes
       // could otherwise repopulate the keys we are about to clear. React's
       // effect cleanup stops it again after the re-render (stop is idempotent).
+      // Cancel the pending debounced push before the old engine is stopped;
+      // otherwise its timer could ack the new identity's outbox with the old
+      // client once the effect for the new controller has run.
+      clearPushTimer();
       controllerRef.current?.stop();
       controllerRef.current = null;
       try {
@@ -262,10 +290,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
     // No side effects in the state updater: it may run twice in StrictMode.
     setConfigState(clean);
-  }, []);
+  }, [clearPushTimer]);
 
   const setProfile = useCallback((next: SharedProfile) => {
     if (profileRef.current === next) return;
+    // Same stale-timer guard as a token change: the queued push belongs to the
+    // old owner and must never be sent to the new profile's hub.
+    clearPushTimer();
     // Stop the old owner's controller before clearing its queue/cursor. The
     // effect below restarts sync for the new profile on the next commit.
     controllerRef.current?.stop();
@@ -283,7 +314,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     profileRef.current = next;
     hubIdentityRef.current = hubIdentity(configRef.current);
     setProfileState(next);
-  }, []);
+  }, [clearPushTimer]);
 
   // One controller per hub; torn down when the hub changes or is cleared.
   useEffect(() => {
@@ -356,24 +387,23 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   }, [client, ready, profile, getData, applyData, onConflicts]);
 
   // Local edits -> outbox -> debounced push.
-  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const controller = controllerRef.current;
     const prev = prevDataRef.current;
     prevDataRef.current = data;
     if (!controller || !prev || prev === data) return;
     controller.handleChange(prev, data);
-    if (pushTimer.current) clearTimeout(pushTimer.current);
+    clearPushTimer();
     pushTimer.current = setTimeout(() => {
+      pushTimer.current = null;
+      // The controller may have been replaced by an identity change between
+      // scheduling and firing. Its engine is stopped too, but double-guard so
+      // no callback from an old hub can ever touch the new outbox.
+      if (controllerRef.current !== controller) return;
       void controller.engine.push().catch(() => {});
     }, PUSH_DEBOUNCE_MS);
-  }, [data]);
-  useEffect(
-    () => () => {
-      if (pushTimer.current) clearTimeout(pushTimer.current);
-    },
-    [],
-  );
+  }, [data, clearPushTimer]);
+  useEffect(() => clearPushTimer, [clearPushTimer]);
 
   const syncNow = useCallback(async () => {
     await controllerRef.current?.syncNow();

@@ -16,7 +16,8 @@ describe("device profile identity", () => {
   it("includes the profile in sync identity and drops only sync artefacts on change", () => {
     const s = source();
     expect(s).toContain("${config.url}\\u0000${config.token}\\u0000${currentProfile()}");
-    expect(s).toContain("const SYNC_IDENTITY_KEYS = [CURSOR_KEY, LAST_SYNC_KEY, OUTBOX_KEY, MIRROR_KEY, CONFLICTS_KEY];");
+    expect(s).toContain("LETCODE_CURSOR_KEY,");
+    expect(s).toContain("LETCODE_SEEN_KEY,");
     expect(s).toContain("for (const key of SYNC_IDENTITY_KEYS) localStorage.removeItem(key);");
     // User data and the device setting itself survive a profile change.
     expect(s).not.toContain("localStorage.removeItem(PROFILE_KEY)");

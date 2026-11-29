@@ -68,9 +68,13 @@ export class SyncEngine {
    *  after a hub token change tore the controller down) must write nothing: in
    *  particular it must not advance CURSOR_KEY against the new identity. */
   private generation = 0;
+  /** stop() is permanent until start(). A trigger that kept a reference to a
+   *  stopped engine (a pending debounced push, for example) must not send the
+   *  next identity's outbox through this engine's old hub client. */
+  private stopped = false;
 
   private isCurrent(generation: number): boolean {
-    return generation === this.generation;
+    return !this.stopped && generation === this.generation;
   }
 
   private readonly onOnline = () => {
@@ -92,6 +96,7 @@ export class SyncEngine {
    *  exponential backoff; the promise resolves either way so background calls
    *  never produce unhandled rejections. */
   push(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     // Capture the generation at *call* time: stop() may happen before the
     // exclusive chain gets round to running this task.
     const generation = this.generation;
@@ -104,6 +109,7 @@ export class SyncEngine {
   /** Walk /sync until `more` is false, applying last-write-wins rows and
    *  persisting the cursor after every page. */
   pull(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     const generation = this.generation;
     return this.exclusive(async () => {
       if (!this.isCurrent(generation)) return;
@@ -112,6 +118,7 @@ export class SyncEngine {
   }
 
   syncNow(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     const generation = this.generation;
     return this.exclusive(async () => {
       if (!this.isCurrent(generation)) return;
@@ -121,9 +128,12 @@ export class SyncEngine {
     });
   }
 
-  /** Periodic sync plus `online` and tab-visibility triggers. */
+  /** Periodic sync plus `online` and tab-visibility triggers. Re-enables
+   *  push/pull/syncNow after a stop(); without start() a stopped engine is
+   *  inert for the rest of its lifetime. */
   start(intervalMs: number): void {
     this.stop();
+    this.stopped = false;
     this.interval = setInterval(() => {
       void this.syncNow().catch(() => {});
     }, intervalMs);
@@ -136,6 +146,9 @@ export class SyncEngine {
   }
 
   stop(): void {
+    // Permanent until start(): anything that still holds this engine (a stale
+    // debounce timer, a retry) can no longer push or pull on any identity.
+    this.stopped = true;
     // Invalidate everything already in flight. The responses may still arrive,
     // but the checks below make them no-ops rather than late writes.
     this.generation += 1;

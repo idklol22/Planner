@@ -372,6 +372,59 @@ describe("stop cancels in-flight work", () => {
   });
 });
 
+describe("stop is permanent until start", () => {
+  it("a push, pull or syncNow begun after stop is a no-op", async () => {
+    const client = fakeClient();
+    const { engine } = engineFor(client);
+    engine.outbox.enqueue(op("task", task("a", T1)));
+
+    engine.stop();
+    await engine.push();
+    await engine.pull();
+    await engine.syncNow();
+
+    expect(client.push).not.toHaveBeenCalled();
+    expect(client.pull).not.toHaveBeenCalled();
+    expect(engine.outbox.size()).toBe(1);
+
+    // Only an explicit start re-enables the same engine.
+    engine.start(60_000);
+    await engine.push();
+    expect(client.push).toHaveBeenCalledTimes(1);
+    expect(engine.outbox.size()).toBe(0);
+    engine.stop();
+  });
+
+  it("a stale debounced push never sends or acks the next identity's outbox", async () => {
+    const client = fakeClient(); // the old hub's client
+    const gate = deferred<PushResult>();
+    const sent = deferred<void>();
+    client.push.mockImplementation(() => {
+      sent.resolve();
+      return gate.promise;
+    });
+    const { engine } = engineFor(client);
+    engine.outbox.enqueue(op("task", task("old", T1)));
+
+    const stalePush = engine.push();
+    await sent.promise; // the debounced push is in flight
+
+    // Token change: the provider stops the old controller, clears the identity
+    // keys and the new controller queues its own ops in the same localStorage.
+    engine.stop();
+    engine.outbox.clear();
+    engine.outbox.enqueue(op("task", task("new", T2)));
+
+    gate.resolve({ applied: 1, cursor: 1 });
+    await stalePush;
+
+    expect(client.push).toHaveBeenCalledTimes(1);
+    expect(client.push.mock.calls[0][0].map((entry) => entry.row.id)).toEqual(["old"]);
+    expect(engine.outbox.pending().map((entry) => entry.row.id)).toEqual(["new"]);
+    expect(client.pull).not.toHaveBeenCalled();
+  });
+});
+
 describe("lifecycle", () => {
   it("flushes the outbox when the browser comes back online", async () => {
     vi.useFakeTimers();

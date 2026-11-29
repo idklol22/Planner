@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONFLICTS_KEY } from "../sync/conflicts";
-import { MIRROR_KEY } from "../sync/controller";
+import { LETCODE_CURSOR_KEY, LETCODE_SEEN_KEY, MIRROR_KEY } from "../sync/controller";
 import { CURSOR_KEY, LAST_SYNC_KEY } from "../sync/engine";
 import { OUTBOX_KEY } from "../sync/queue";
 import {
@@ -57,6 +57,8 @@ describe("identity change clears the old owner's sync state", () => {
         OUTBOX_KEY,
         MIRROR_KEY,
         CONFLICTS_KEY,
+        LETCODE_CURSOR_KEY,
+        LETCODE_SEEN_KEY,
         PROFILE_KEY,
       ]).toContain(key);
     }
@@ -67,6 +69,8 @@ describe("identity change clears the old owner's sync state", () => {
     localStorage.setItem(OUTBOX_KEY, "[old device ops]");
     localStorage.setItem(MIRROR_KEY, "{old device mirror}");
     localStorage.setItem(CONFLICTS_KEY, "[old device copies]");
+    localStorage.setItem(LETCODE_CURSOR_KEY, "123");
+    localStorage.setItem(LETCODE_SEEN_KEY, "[old device events]");
 
     // The provider clears the whole identity and resets the owner through the
     // same setting the UI uses, so storage and provider state cannot disagree.
@@ -84,9 +88,16 @@ describe("identity change clears the old owner's sync state", () => {
     expect(currentProfile()).toBe("her");
   });
 
-  it("explains that nothing was uploaded for the old identity", () => {
-    expect(IDENTITY_CHANGE_NOTICE.toLowerCase()).toContain("not uploaded");
-    expect(IDENTITY_CHANGE_NOTICE.toLowerCase()).toContain("profile");
+  it("does not promise a recovery path that the seed guard blocks", () => {
+    const notice = IDENTITY_CHANGE_NOTICE.toLowerCase();
+    expect(notice).toContain("not uploaded");
+    expect(notice).toContain("profile");
+    expect(notice).toContain("stay on this device");
+    expect(notice).toContain("re-enter");
+    // The old copy told users to select a profile to sync local edits, but
+    // skipSeedRef deliberately prevents those rows from being uploaded.
+    expect(notice).not.toContain("select this device");
+    expect(notice).not.toContain("to sync them");
   });
 
   it("wires the reset, the notice and the seed guard into setConfig", async () => {
@@ -98,6 +109,28 @@ describe("identity change clears the old owner's sync state", () => {
     expect(s).toContain("skipSeedRef.current = hadHub");
     expect(s).toContain("everConfiguredRef.current = hadHub || isHubConfigured(clean)");
     expect(s).toContain("shouldSeedOutbox(cursorStore.get(), skipSeedRef.current)");
+    expect(s).toContain("const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);");
+    expect(s).toContain("clearPushTimer()");
+    expect(s).toContain("if (controllerRef.current !== controller) return;");
+  });
+
+  it("clears the pending debounce timer on both token and profile changes", async () => {
+    const s = await source("./sync.tsx");
+    const setConfig = s.slice(s.indexOf("const setConfig ="), s.indexOf("const setProfile ="));
+    const setProfile = s.slice(s.indexOf("const setProfile ="), s.indexOf("// One controller per hub"));
+    expect(setConfig).toContain("clearPushTimer();");
+    expect(setProfile).toContain("clearPushTimer();");
+    // The timer must also be cancelled when the provider unmounts.
+    expect(s).toContain("useEffect(() => clearPushTimer, [clearPushTimer]);");
+  });
+
+  it("drops LetCode poll state along with the other identity artefacts", async () => {
+    const s = await source("./sync.tsx");
+    expect(s).toContain("LETCODE_CURSOR_KEY,");
+    expect(s).toContain("LETCODE_SEEN_KEY,");
+    const keys = s.slice(s.indexOf("const SYNC_IDENTITY_KEYS ="), s.indexOf("export const IDENTITY_KEYS"));
+    expect(keys).toContain("LETCODE_CURSOR_KEY");
+    expect(keys).toContain("LETCODE_SEEN_KEY");
   });
 });
 
