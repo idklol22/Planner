@@ -28,6 +28,7 @@ export function NoteComposer({
   onSubmit,
   saving = false,
   disabled = false,
+  disabledReason = null,
   error = null,
   limit = SHARED_NOTE_MAX,
 }: {
@@ -37,12 +38,18 @@ export function NoteComposer({
   onSubmit: (text: string) => void | Promise<void>;
   saving?: boolean;
   disabled?: boolean;
+  /** Why the input is unavailable (e.g. no hub configured). */
+  disabledReason?: string | null;
   error?: string | null;
   limit?: number;
 }) {
   const inputId = useId();
   const countId = useId();
   const errorId = useId();
+  const reasonId = useId();
+  const describedBy = [countId, disabledReason && reasonId, error && errorId]
+    .filter(Boolean)
+    .join(" ");
   const count = sharedNoteLength(value);
   const over = count > limit;
   const ready = canSubmitSharedNote(value, { saving, disabled, limit });
@@ -65,14 +72,15 @@ export function NoteComposer({
         onChange={(event) => onChange(event.target.value)}
         placeholder={`Leave a note for ${target === "her" ? "her" : "me"}…`}
         aria-label="Add a shared note"
-        aria-describedby={error ? `${countId} ${errorId}` : countId}
+        disabled={disabled || saving}
+        aria-describedby={describedBy}
         aria-invalid={over || Boolean(error)}
         className="h-11 min-w-0 w-full border-b border-line bg-transparent text-[16px] text-ink outline-none placeholder:text-faint"
       />
       <div className="mt-1 flex items-center justify-between gap-2">
+        {/* No aria-live here: a counter would announce on every keystroke. */}
         <span
           id={countId}
-          aria-live="polite"
           className={`text-[11px] tabular-nums ${over ? "text-rose" : "text-faint"}`}
         >
           {count}/{limit}
@@ -85,6 +93,11 @@ export function NoteComposer({
           {saving ? "Adding…" : "Add"}
         </button>
       </div>
+      {disabledReason && (
+        <p id={reasonId} className="mt-1 text-[11px] leading-snug text-muted">
+          {disabledReason}
+        </p>
+      )}
       {error && (
         <p id={errorId} role="alert" className="mt-1 text-[11.5px] leading-snug text-rose">
           {error}

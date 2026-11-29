@@ -92,8 +92,8 @@ describe("shared view states", () => {
     expect(s).toContain("Couldn't reach her planner. {error}");
     expect(s).toContain("Unavailable");
     expect(s).toContain("Try again");
-    expect(s).toContain("setError(cause instanceof Error ? cause.message : String(cause));");
-    expect(s).toContain("Connect a hub in Settings to see her planner.");
+    expect(s).toContain("setError(friendlyHubError(cause));");
+    expect(s).toContain("Connect a hub in Settings to see her planner and leave notes.");
   });
 
   it("keeps chips, task groups and notes usable on a narrow screen", async () => {
@@ -136,7 +136,7 @@ describe("shared note composer wiring", () => {
       "value={draft}",
       "onSubmit={addNote}",
       "saving={saving}",
-      "disabled={!client}",
+      "disabled={!client || !configured}",
       "error={noteError}",
     ]) {
       expect(s).toContain(prop);
@@ -144,5 +144,62 @@ describe("shared note composer wiring", () => {
     expect(s).toContain("await client.addSharedNote(profile, text);");
     expect(s).toContain("setNoteError(message);");
     expect(s).toContain("setNoteError(null);");
+    expect(s).toContain("disabledReason=");
+    expect(s).toContain("Connect a hub in Settings to leave a note.");
+  });
+});
+
+describe("round-1 audit guards", () => {
+  it("sequences shared loads, drops stale data and reports refresh failure distinctly", async () => {
+    const s = await shared();
+    expect(s).toContain("createRequestSequencer()");
+    expect(s).toContain("const request = sequencer.start();");
+    expect(s).toContain("if (request.isStale()) return false;");
+    expect(s).toContain("return () => sequencer.abortAll();");
+    expect(s).toContain("setError(null);"); // no stale error without a hub
+    expect(s).toContain("const [fresh, setFresh] = useState(false);");
+    expect(s).toContain("loading || !fresh || error");
+    expect(s).toContain("shouldClearDraft(draftRef.current, text)");
+    expect(s).toContain('notify("Note added", "success");');
+    expect(s).toContain('notify("Note added but couldn\'t refresh", "info");');
+    expect(s).toContain('role="status" aria-live="polite"');
+    expect(s).toContain('import { pushWidgetSnapshot } from "./shared/widgetBridge";');
+    expect(s).not.toContain("PlannerWidget.update");
+  });
+
+  it("rolls the shared date at midnight only while following today", async () => {
+    const s = await shared();
+    expect(s).toContain("const today = useTodayTick();");
+    expect(s).toContain("rolledDate(followToday.current, current, today)");
+    expect(s).toContain("followToday.current = next === today;");
+    expect(s).toContain("moveDate(addDays(date, -1))");
+    expect(s).toContain("moveDate(addDays(date, 1))");
+  });
+
+  it("re-pushes the self widget when the day changes", async () => {
+    const s = await shell();
+    expect(s).toContain("import { useTodayTick } from \"./shared/todayTick\";");
+    expect(s).toContain("const today = useTodayTick();");
+    expect(s).toContain("pushWidgetSnapshot(selfWidgetSnapshot(data, today));");
+    expect(s).toContain("[widgetTasks, data.categories, profile, today]");
+    expect(s).toContain("import { hasOpenPopup } from \"./shared/popup\";");
+    expect(s).toContain("if (hasOpenPopup()) return;");
+  });
+
+  it("lets open menus take Escape before a page closes", async () => {
+    const v = await day();
+    expect(v).toContain('import { useEscapeCloses } from "./shared/popup";');
+    expect(v).toContain("useEscapeCloses(mainMenu || listMenu");
+    expect(v).toContain("useEscapeCloses(menu, () => setMenu(false));");
+    expect(v.match(/data-popup-open="true"/g) ?? []).toHaveLength(3);
+    expect(v).toContain("lg:h-14");
+    const s = await shared();
+    expect(s).toContain("lg:h-14");
+  });
+
+  it("ignores modified arrow keys on the profile circles", async () => {
+    const s = await switcher();
+    expect(s).toContain("import { isPlainProfileKey } from \"./shared/profileKeys\";");
+    expect(s).toContain("if (!isPlainProfileKey(event)) return;");
   });
 });

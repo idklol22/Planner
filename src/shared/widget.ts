@@ -7,10 +7,12 @@
  *  counts and note texts the shared widget shows.
  *
  *  The shape below is the canonical bridge contract (see docs/SHARING.md):
- *  `date`, `heading`, `tasks`, `categories`, `notes`. `theme` is an optional
- *  native extension that these builders omit, so both platforms fall back to
- *  their bundled palette. Native parsers tolerate extra keys, so adding a field
- *  here is safe; removing or renaming one is not.
+ *  `date`, `profile`, `heading`, `tasks`, `categories`, `notes`. `profile`
+ *  marks whose data the payload holds: both snapshots share one bridge key, so
+ *  a native "Shared day" widget must ignore `profile: "self"`. `theme` is an
+ *  optional native extension that these builders omit, so both platforms fall
+ *  back to their bundled palette. Native parsers tolerate extra keys, so adding
+ *  a field here is safe; removing or renaming one is not.
  */
 
 import { todayISO } from "../domain/dates";
@@ -37,13 +39,105 @@ export interface WidgetCategoryCount {
   total: number;
 }
 
+/** Which device's data this payload holds. Both snapshots travel through the
+ *  same bridge key, so the shared widget must reject `"self"` payloads. */
+export type WidgetProfile = "self" | "other";
+
 export interface WidgetSnapshot {
   date: string;
+  profile: WidgetProfile;
   heading: string;
   /** Kept for the existing task-row widget parser. */
   tasks: WidgetTaskRow[];
   categories: WidgetCategoryCount[];
   notes: string[];
+}
+
+/** Native bridges reject a payload over 32 KB. Stay strictly below that cap. */
+export const WIDGET_SNAPSHOT_MAX_CHARS = 32_000;
+const SAFE_CHARS = WIDGET_SNAPSHOT_MAX_CHARS - 1;
+
+/** The native bridges reject by bytes, while a JS string counts UTF-16 units.
+ *  Measure both so emoji-heavy text cannot pass the char cap but break bytes. */
+const encoder = typeof TextEncoder === "undefined" ? null : new TextEncoder();
+function payloadSize(json: string): number {
+  return encoder ? Math.max(json.length, encoder.encode(json).length) : json.length;
+}
+
+interface TextField {
+  text(): string;
+  set(value: string): void;
+}
+
+/** Every mutable string in the snapshot, in one deterministic order. */
+function snapshotTexts(snapshot: WidgetSnapshot): TextField[] {
+  const fields: TextField[] = [];
+  snapshot.tasks.forEach((row) => {
+    fields.push({ text: () => row.title, set: (value) => (row.title = value) });
+    fields.push({ text: () => row.time, set: (value) => (row.time = value) });
+  });
+  snapshot.categories.forEach((row) => {
+    fields.push({ text: () => row.name, set: (value) => (row.name = value) });
+  });
+  snapshot.notes.forEach((_, index) => {
+    fields.push({
+      text: () => snapshot.notes[index],
+      set: (value) => {
+        snapshot.notes[index] = value;
+      },
+    });
+  });
+  return fields;
+}
+
+/** Fit a snapshot under the bridge limit without changing its shape. Trim the
+ *  longest text fields by exactly the JSON excess; only if all text is gone do
+ *  we drop trailing rows (notes, then tasks, then categories). Every canonical
+ *  key stays present, the input is never mutated, and the result is stable. */
+export function fitWidgetSnapshot(
+  snapshot: WidgetSnapshot,
+  limit: number = SAFE_CHARS,
+): WidgetSnapshot {
+  if (payloadSize(JSON.stringify(snapshot)) <= limit) return snapshot;
+  const fitted: WidgetSnapshot = {
+    date: snapshot.date,
+    profile: snapshot.profile,
+    heading: snapshot.heading,
+    tasks: snapshot.tasks.map((row) => ({ ...row })),
+    categories: snapshot.categories.map((row) => ({ ...row })),
+    notes: [...snapshot.notes],
+  };
+  let json = JSON.stringify(fitted);
+  while (payloadSize(json) > limit) {
+    const fields = snapshotTexts(fitted)
+      .filter((field) => field.text().length > 0)
+      .sort((a, b) => b.text().length - a.text().length);
+    let remaining = payloadSize(json) - limit;
+    for (const field of fields) {
+      if (remaining <= 0) break;
+      const length = field.text().length;
+      const cut = Math.min(length, remaining);
+      field.set(field.text().slice(0, length - cut));
+      remaining -= cut;
+    }
+    if (remaining > 0) {
+      // Fixed JSON overhead, not text, is now the problem.
+      if (fitted.notes.length) fitted.notes.pop();
+      else if (fitted.tasks.length) fitted.tasks.pop();
+      else if (fitted.categories.length) fitted.categories.pop();
+      else break;
+    }
+    json = JSON.stringify(fitted);
+  }
+  return fitted;
+}
+
+/** JSON string guaranteed to be under the native bridge limit. */
+export function widgetSnapshotJSON(
+  snapshot: WidgetSnapshot,
+  limit: number = SAFE_CHARS,
+): string {
+  return JSON.stringify(fitWidgetSnapshot(snapshot, limit));
 }
 
 interface CountGroup {
@@ -94,6 +188,7 @@ export function selfWidgetSnapshot(data: AppData, date: string = todayISO()): Wi
   if (loose) ordered.push(loose);
   return {
     date,
+    profile: "self",
     heading: "Today",
     tasks: live.slice(0, 5).map((task) => ({
       title: task.title,
@@ -115,6 +210,7 @@ export function sharedWidgetSnapshot(
   const sections = groupSharedTasks(dayTasks, view.categories);
   return {
     date,
+    profile: "other",
     heading: "Their day",
     // An empty list keeps older widget parsers from showing yesterday's self
     // tasks while the other profile is on screen.

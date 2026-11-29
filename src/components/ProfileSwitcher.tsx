@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent } from "react";
 import { SHARED_PROFILES, type SharedProfile } from "../shared/model";
+import { isPlainProfileKey } from "./shared/profileKeys";
 
 const LETTERS: Record<SharedProfile, string> = { me: "M", her: "H" };
 const LABELS: Record<SharedProfile, string> = { me: "me", her: "her" };
@@ -19,6 +20,8 @@ export function ProfileSwitcher({
   const circles = useRef<(HTMLButtonElement | null)[]>([]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    // Alt/Meta/Ctrl/Shift + arrow is a browser/OS shortcut, not a profile move.
+    if (!isPlainProfileKey(event)) return;
     const index = SHARED_PROFILES.indexOf(value);
     let next: number;
     switch (event.key) {

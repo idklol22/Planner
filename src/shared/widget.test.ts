@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { defaultData, makeTask, type Category } from "../domain/model";
 import { emptySharedView, type SharedTask } from "./model";
-import { selfWidgetSnapshot, sharedWidgetSnapshot } from "./widget";
+import {
+  fitWidgetSnapshot,
+  selfWidgetSnapshot,
+  sharedWidgetSnapshot,
+  widgetSnapshotJSON,
+  WIDGET_SNAPSHOT_MAX_CHARS,
+  type WidgetSnapshot,
+} from "./widget";
 
 const DATE = "2026-11-29";
 
@@ -32,6 +39,7 @@ describe("selfWidgetSnapshot", () => {
     const snapshot = selfWidgetSnapshot(dataWithCat, DATE);
     expect(snapshot.heading).toBe("Today");
     expect(snapshot.date).toBe(DATE);
+    expect(snapshot.profile).toBe("self");
     expect(snapshot.tasks).toEqual([
       { title: "Read", time: "09:00", done: true },
       { title: "Write", time: "", done: false },
@@ -112,6 +120,7 @@ describe("sharedWidgetSnapshot", () => {
     );
     expect(snapshot).toEqual({
       date: DATE,
+      profile: "other",
       heading: "Their day",
       tasks: [],
       categories: [
@@ -125,10 +134,64 @@ describe("sharedWidgetSnapshot", () => {
   it("emits an empty but well-formed snapshot when the view has no data", () => {
     expect(sharedWidgetSnapshot(emptySharedView(), "her", DATE)).toEqual({
       date: DATE,
+      profile: "other",
       heading: "Their day",
       tasks: [],
       categories: [],
       notes: [],
     });
+  });
+});
+
+describe("widget bridge payload", () => {
+  const oversized = (): WidgetSnapshot => ({
+    date: DATE,
+    profile: "other",
+    heading: "Their day",
+    tasks: [],
+    categories: [
+      { name: "C".repeat(4000), done: 1, total: 2 },
+      { name: "D".repeat(4000), done: 0, total: 1 },
+    ],
+    notes: Array.from({ length: 8 }, (_, index) => "N".repeat(4000) + index),
+  });
+
+  it("fits under the native limit while keeping every canonical key", () => {
+    const source = oversized();
+    const json = widgetSnapshotJSON(source);
+    expect(json.length).toBeLessThan(WIDGET_SNAPSHOT_MAX_CHARS);
+    expect(new TextEncoder().encode(json).length).toBeLessThan(WIDGET_SNAPSHOT_MAX_CHARS);
+    const parsed = JSON.parse(json);
+    for (const key of ["date", "profile", "heading", "tasks", "categories", "notes"]) {
+      expect(parsed).toHaveProperty(key);
+    }
+    expect(parsed.profile).toBe("other");
+    expect(parsed.notes.length).toBeGreaterThan(0);
+    expect(parsed.notes[0].length).toBeLessThan(source.notes[0].length);
+    // The caller's snapshot is never mutated by the trim.
+    expect(source.notes[0]).toHaveLength(4001);
+  });
+
+  it("trims deterministically and is stable on a second pass", () => {
+    const once = widgetSnapshotJSON(oversized());
+    expect(widgetSnapshotJSON(fitWidgetSnapshot(oversized()))).toBe(once);
+    expect(widgetSnapshotJSON(fitWidgetSnapshot(fitWidgetSnapshot(oversized())))).toBe(once);
+  });
+
+  it("drops tail rows when fixed overhead alone exceeds the limit", () => {
+    const source: WidgetSnapshot = {
+      date: DATE,
+      profile: "self",
+      heading: "Today",
+      tasks: Array.from({ length: 1200 }, () => ({ title: "", time: "", done: false })),
+      categories: [],
+      notes: [],
+    };
+    const parsed = JSON.parse(widgetSnapshotJSON(source));
+    expect(parsed.profile).toBe("self");
+    expect(parsed.tasks.length).toBeLessThan(source.tasks.length);
+    expect(parsed.tasks.every((row: { title: string; time: string; done: boolean }) =>
+      "title" in row && "time" in row && "done" in row,
+    )).toBe(true);
   });
 });

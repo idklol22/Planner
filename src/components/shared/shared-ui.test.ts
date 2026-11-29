@@ -21,8 +21,10 @@ describe("category privacy toggle", () => {
     expect(toggle).toContain("basis-44");
     // Explanatory text replaces a confirmation dialog.
     expect(toggle).toContain("No confirmation needed");
-    expect(toggle).toContain("visible in her view");
-    expect(toggle).toContain("hidden from her view");
+    expect(toggle).toContain("visible in ${view}.");
+    expect(toggle).toContain("hidden from ${view}.");
+    expect(toggle).toContain("export function privacyViewLabel(");
+    expect(toggle).toContain("target?: SharedProfile;");
   });
 
   it("uses the shared default and the shared component in the category editor", async () => {
@@ -60,7 +62,10 @@ describe("shared note draft", () => {
     expect(composer).toContain("export const SHARED_NOTE_MAX = 20_000");
     expect(composer).toContain("maxLength={limit}");
     expect(composer).toContain("{count}/{limit}");
-    expect(composer).toContain('aria-live="polite"');
+    // The counter is visible, but it must not announce on every keystroke.
+    expect(composer).not.toContain('aria-live="polite"');
+    expect(composer).toContain("disabled={disabled || saving}");
+    expect(composer).toContain("disabledReason");
     expect(composer).toContain('aria-invalid={over || Boolean(error)}');
     expect(composer).toContain("disabled={!ready}");
     expect(composer).toContain('saving ? "Adding…" : "Add"');

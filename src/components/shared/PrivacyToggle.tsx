@@ -1,23 +1,35 @@
 import { useId } from "react";
+import type { SharedProfile } from "../../shared/model";
+
+/** Plain-language name of the view the copy is talking about. The other
+ *  profile is `"her"` from this device's point of view; a switch rendered for
+ *  the `"me"` profile talks about "my view" instead. */
+export function privacyViewLabel(target: SharedProfile): string {
+  return target === "her" ? "her view" : "my view";
+}
 
 /** The category privacy switch.
  *
  *  Shared is the safe default: a category without a `shared` flag is shared
  *  (see `isSharedCategory` in src/shared/model.ts). There is deliberately no
  *  confirmation dialog — the change is instant and reversible — so the switch
- *  carries a clear label and a plain-language sentence about what the other
- *  person can see instead. */
+ *  carries a clear label and a plain-language sentence about what the target
+ *  profile can see instead. */
 export function PrivacyToggle({
   name,
   shared,
   onChange,
+  target = "her",
 }: {
   name: string;
   shared: boolean;
   onChange: (shared: boolean) => void;
+  /** Profile whose view is described in the hint; defaults to the other person. */
+  target?: SharedProfile;
 }) {
   const hintId = useId();
   const state = shared ? "Shared" : "Private";
+  const view = privacyViewLabel(target);
 
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -25,8 +37,8 @@ export function PrivacyToggle({
         <div className="text-[11px] font-semibold uppercase tracking-wider text-faint">Sharing</div>
         <p id={hintId} className="mt-0.5 text-[12px] leading-snug text-ink">
           {shared
-            ? `${name} and its tasks and goals are visible in her view.`
-            : `${name} and its tasks and goals are hidden from her view.`}
+            ? `${name} and its tasks and goals are visible in ${view}.`
+            : `${name} and its tasks and goals are hidden from ${view}.`}
         </p>
         <p className="mt-0.5 text-[11px] leading-snug text-faint">No confirmation needed — switch back any time.</p>
       </div>

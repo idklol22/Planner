@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { addDays, formatDayTitle, todayISO, type ISODate } from "../domain/dates";
 import { prefersReducedMotion } from "../lib/motion";
-import { PlannerWidget } from "../plugins/planner-widget";
 import {
   emptySharedView,
   groupSharedTasks,
@@ -20,6 +19,15 @@ import { useToast } from "../state/toast";
 import { catColor } from "../theme/store";
 import { ProfileSwitcher } from "./ProfileSwitcher";
 import { NoteComposer } from "./shared/NoteComposer";
+import {
+  createRequestSequencer,
+  friendlyHubError,
+  rolledDate,
+  shouldClearDraft,
+  validSharedFilter,
+} from "./shared/sharedGuards";
+import { useTodayTick } from "./shared/todayTick";
+import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { TaskMark } from "./TaskMark";
 
 /** Flat, theme-coloured placeholders. No bespoke shimmer keyframes: the app's
@@ -59,6 +67,7 @@ export function SharedView({
 }) {
   const { client, configured } = useSync();
   const notify = useToast();
+  const today = useTodayTick();
   const [date, setDate] = useState<ISODate>(() => todayISO());
   const [data, setData] = useState<SharedViewData>(emptySharedView);
   const [loading, setLoading] = useState(true);
@@ -67,27 +76,61 @@ export function SharedView({
   const [draft, setDraft] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Only a successfully loaded snapshot is safe to push to the widget. */
+  const [fresh, setFresh] = useState(false);
+  const sequencer = useRef(createRequestSequencer()).current;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const followToday = useRef(true);
   const pulse = prefersReducedMotion() ? "" : "animate-pulse";
 
-  const load = useCallback(async () => {
-    if (!client) {
+  // A midnight tick rolls an untouched view forward, but never overrides a
+  // date the user navigated to.
+  useEffect(() => {
+    setDate((current) => rolledDate(followToday.current, current, today));
+  }, [today]);
+
+  function moveDate(next: ISODate) {
+    followToday.current = next === today;
+    setDate(next);
+  }
+
+  /** Returns true only when a fresh snapshot was loaded, so a note can report
+   *  "added but not refreshed" instead of claiming a full success. */
+  const load = useCallback(async (): Promise<boolean> => {
+    const request = sequencer.start();
+    if (!client || !configured) {
+      // A cleared/removed hub leaves no stale error behind.
       setLoading(false);
-      return;
+      setError(null);
+      setNoteError(null);
+      setFresh(false);
+      return false;
     }
     setLoading(true);
     try {
-      setData(normalizeSharedView(await client.sharedView(profile)));
+      const view = normalizeSharedView(await client.sharedView(profile));
+      if (request.isStale()) return false;
+      setData(view);
+      setFilter((current) => validSharedFilter(current, view.categories));
       setError(null);
+      setFresh(true);
+      return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (request.isStale()) return false;
+      setFresh(false);
+      setError(friendlyHubError(cause));
+      return false;
     } finally {
-      setLoading(false);
+      if (!request.isStale()) setLoading(false);
     }
-  }, [client, profile]);
+  }, [client, configured, profile, sequencer]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    // Aborting on unmount and on a client/profile change drops in-flight work.
+    return () => sequencer.abortAll();
+  }, [load, sequencer]);
 
   const dayTasks = useMemo(() => tasksForSharedDate(data.tasks, date), [data.tasks, date]);
   const sections = useMemo(
@@ -120,15 +163,13 @@ export function SharedView({
     data.categories.length === 0 &&
     data.notes.length === 0;
 
-  // Keep the native widget in step with the shared snapshot and every note
-  // added to it. Web builds resolve to the no-op plugin.
+  // Keep the native widget in step with the shared snapshot and every note.
+  // Never push stale or failed data over the bridge: an errored load leaves the
+  // last good widget state alone.
   useEffect(() => {
-    if (loading) return;
-    const snapshot = sharedWidgetSnapshot(data, profile, date);
-    void PlannerWidget.update({ snapshot: JSON.stringify(snapshot) }).catch(() => {
-      /* no widget host outside the native apps */
-    });
-  }, [data, profile, date, loading]);
+    if (loading || !fresh || error || !configured || !client) return;
+    pushWidgetSnapshot(sharedWidgetSnapshot(data, profile, date));
+  }, [data, profile, date, loading, fresh, error, configured, client]);
 
   async function addNote(text: string) {
     if (!client || saving) return;
@@ -136,11 +177,17 @@ export function SharedView({
     setNoteError(null);
     try {
       await client.addSharedNote(profile, text);
-      setDraft("");
-      await load();
-      notify("Note added", "success");
+      // A draft edited while the request was in flight is the user's newer text.
+      if (shouldClearDraft(draftRef.current, text)) setDraft("");
+      if (await load()) {
+        notify("Note added", "success");
+      } else {
+        const message = "Note added, but the view couldn't be refreshed. It will appear on the next refresh.";
+        setNoteError(message);
+        notify("Note added but couldn't refresh", "info");
+      }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = friendlyHubError(cause);
       setNoteError(message);
       notify(`Could not add note · ${message}`, "error");
     } finally {
@@ -158,7 +205,7 @@ export function SharedView({
                 {formatDayTitle(date)}
               </h1>
               <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-faint">
-                {date === todayISO() ? "Their day · Today" : "Their day"}
+                {date === today ? "Their day · Today" : "Their day"}
               </div>
             </div>
             <div className="relative flex shrink-0 items-center gap-2 lg:fixed lg:right-6 lg:top-5 lg:z-30">
@@ -174,9 +221,12 @@ export function SharedView({
             </div>
           </header>
 
+          {/* At lg the header cluster is fixed; keep it off the date nav. */}
+          <div aria-hidden className="hidden lg:block lg:h-14" />
+
           <div className="flex items-center gap-1 px-1">
             <button
-              onClick={() => setDate((d) => addDays(d, -1))}
+              onClick={() => moveDate(addDays(date, -1))}
               aria-label="Previous day"
               className="day-press flex h-11 w-11 items-center justify-center text-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
             >
@@ -186,7 +236,7 @@ export function SharedView({
               {formatDayTitle(date)}
             </span>
             <button
-              onClick={() => setDate((d) => addDays(d, 1))}
+              onClick={() => moveDate(addDays(date, 1))}
               aria-label="Next day"
               className="day-press flex h-11 w-11 items-center justify-center text-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
             >
@@ -203,7 +253,7 @@ export function SharedView({
         >
           {!configured && (
             <p role="status" className="page-block mb-4 text-[12px] text-muted">
-              Connect a hub in Settings to see her planner.
+              Connect a hub in Settings to see her planner and leave notes.
             </p>
           )}
           {error && (
@@ -225,7 +275,7 @@ export function SharedView({
           )}
 
           <div className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
-            <span className="text-[12px] text-muted">
+            <span role="status" aria-live="polite" className="text-[12px] text-muted">
               {loading
                 ? "Loading her planner…"
                 : error
@@ -382,7 +432,10 @@ export function SharedView({
                   }}
                   onSubmit={addNote}
                   saving={saving}
-                  disabled={!client}
+                  disabled={!client || !configured}
+                  disabledReason={
+                    !configured || !client ? "Connect a hub in Settings to leave a note." : null
+                  }
                   error={noteError}
                 />
               </section>

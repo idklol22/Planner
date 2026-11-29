@@ -1,13 +1,15 @@
 import { registerPlugin } from "@capacitor/core";
 
 export interface PlannerWidgetPlugin {
-  update(options: { snapshot: string }): Promise<void>;
+  /** Native bridges take the canonical JSON string; an object is also accepted
+   *  so callers can pass an already-built snapshot. */
+  update(options: { snapshot: string | Record<string, unknown> }): Promise<void>;
 }
 
-/** Web builds are a no-op; the Android bridge is registered natively. */
+/** Web builds are a no-op; both native bridges register the plugin. */
 const noop: PlannerWidgetPlugin = {
   async update() {
-    /* no native widget outside Capacitor Android */
+    /* no native widget host in a browser build */
   },
 };
 

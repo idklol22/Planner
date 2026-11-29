@@ -65,6 +65,7 @@ import {
   type InlineState,
 } from "./InlineAdd";
 import { outsideTapDecision } from "./inlineSave";
+import { useEscapeCloses } from "./shared/popup";
 
 /** Pressing these must not blur the open add field before their click arrives. */
 const keepFieldFocus = (event: { preventDefault(): void }) => event.preventDefault();
@@ -151,6 +152,8 @@ function CategoryHeader({
   const nameButton = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0 });
+  // Escape closes this menu before the shell can close a whole page.
+  useEscapeCloses(menu, () => setMenu(false));
 
   // The popover is portalled to <body>: the header keeps a swipe transform and
   // the sheet blurs, either of which would re-anchor a fixed child on iOS.
@@ -350,6 +353,7 @@ function CategoryHeader({
             <div
               ref={popover}
               role="menu"
+              data-popup-open="true"
               style={{ top: popoverPos.top, left: popoverPos.left }}
               className={`day-pop fixed z-20 w-48 origin-top-left border border-line bg-[var(--pop)] py-1 ${
                 menuShown.closing ? "closing" : ""
@@ -571,6 +575,11 @@ export function DayView({
   const listButton = useRef<HTMLButtonElement>(null);
   const mainShown = usePresence(mainMenu, MOTION_MS.fast);
   const optionsShown = usePresence(listMenu, MOTION_MS.fast);
+  // The day's own popovers take the first Escape; the shell only sees the next.
+  useEscapeCloses(mainMenu || listMenu, () => {
+    setMainMenu(false);
+    setListMenu(false);
+  });
   const lastSelected = useRef(selected);
   const direction = useRef<ReturnType<typeof daySlideDirection>>(null);
   if (lastSelected.current !== selected) {
@@ -760,6 +769,7 @@ export function DayView({
                   />
                   <div
                     role="menu"
+                    data-popup-open="true"
                     className={`day-pop absolute right-0 top-12 z-40 w-44 origin-top-right overflow-hidden border border-line bg-[var(--pop)] ${
                       mainShown.closing ? "closing" : ""
                     }`}
@@ -782,6 +792,10 @@ export function DayView({
               )}
             </div>
           </header>
+
+          {/* At lg the profile/menu cluster is fixed; reserve room for it so
+              the month/week nav buttons stay tappable. */}
+          <div aria-hidden className="hidden lg:block lg:h-14" />
 
           <Calendar selected={selected} onSelect={onSelect} mode={mode} onModeChange={setMode} />
         </div>
@@ -845,6 +859,7 @@ export function DayView({
                           onClick={() => setListMenu(false)}
                         />
                         <div
+                          data-popup-open="true"
                           style={{ top: listMenuPos.top, left: listMenuPos.left }}
                           className={`day-pop fixed z-20 w-64 origin-top-right border border-line bg-[var(--pop)] py-1 ${
                             optionsShown.closing ? "closing" : ""

@@ -3,7 +3,6 @@ import { ChevronLeft } from "lucide-react";
 import { addDays, todayISO, type ISODate } from "../domain/dates";
 import { MOTION_MS, prefersReducedMotion, usePresence } from "../lib/motion";
 import { useNavCommand } from "../state/deeplink";
-import { PlannerWidget } from "../plugins/planner-widget";
 import type { SharedProfile } from "../shared/model";
 import { selfWidgetSnapshot } from "../shared/widget";
 import { useStore } from "../state/store";
@@ -15,6 +14,9 @@ import { TaskMark } from "./TaskMark";
 import { HabitsView } from "./HabitsView";
 import { SettingsView } from "./SettingsView";
 import { SharedView } from "./SharedView";
+import { hasOpenPopup } from "./shared/popup";
+import { useTodayTick } from "./shared/todayTick";
+import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { useEdgeBackSwipe } from "./pageSwipe";
 
 const TITLES: Record<MenuPage, string> = {
@@ -23,36 +25,6 @@ const TITLES: Record<MenuPage, string> = {
   archive: "Archive",
   settings: "Settings",
 };
-
-/** Re-render at local midnight (and on resume) so "Today", habit ghosts and
- *  the calendar's current-day mark follow the real day when the app stays open. */
-function useTodayTick(): void {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    let timer = 0;
-    let current = todayISO();
-    const schedule = () => {
-      window.clearTimeout(timer);
-      const now = new Date();
-      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
-      timer = window.setTimeout(check, Math.max(1000, midnight.getTime() - now.getTime()));
-    };
-    function check() {
-      const next = todayISO();
-      if (next !== current) {
-        current = next;
-        setTick((n) => n + 1);
-      }
-      schedule();
-    }
-    schedule();
-    document.addEventListener("visibilitychange", check);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", check);
-    };
-  }, []);
-}
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -131,7 +103,7 @@ function MenuPageView({
 }
 
 export function AppShell() {
-  useTodayTick();
+  const today = useTodayTick();
   const { ready, data } = useStore();
   useThemeState(); // re-render the tree when the theme changes: category colours are re-lit per theme
 
@@ -159,12 +131,11 @@ export function AppShell() {
 
   useEffect(() => {
     if (profile !== "me") return;
-    const snapshot = selfWidgetSnapshot(data, todayISO());
-    void PlannerWidget.update({ snapshot: JSON.stringify(snapshot) }).catch(() => {
-      /* web builds have no widget host */
-    });
+    // `today` is a dependency: without it a midnight tick leaves yesterday's
+    // tasks on the native widget until some other edit happens.
+    pushWidgetSnapshot(selfWidgetSnapshot(data, today));
     // Categories carry the names used by the snapshot's counts.
-  }, [widgetTasks, data.categories, profile]);
+  }, [widgetTasks, data.categories, profile, today]);
   const onTask = useOnTaskRoute();
   const [selected, setSelected] = useState<ISODate>(todayISO());
   const [page, setPage] = useState<MenuPage | null>(null);
@@ -191,6 +162,8 @@ export function AppShell() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        // An open menu/popover owns Escape; its own handler closes it first.
+        if (hasOpenPopup()) return;
         // A full-screen sheet (e.g. the habit editor) owns Escape while it is open.
         if (page && !document.querySelector('[role="dialog"]')) setPage(null);
         return;
