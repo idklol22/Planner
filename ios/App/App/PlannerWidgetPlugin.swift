@@ -9,9 +9,34 @@ import WidgetKit
 private enum Config {
     // Must match PlannerWidgetBridge in the widget target and both entitlements files.
     static let groupID = "group.dev.planner.app"
-    static let snapshotKey = "planner.shared.snapshot.v1"
+    // Both profiles arrive through `update`: self must not overwrite shared.
+    static let selfSnapshotKey = "planner.self.snapshot.v1"
+    static let sharedSnapshotKey = "planner.shared.snapshot.v1"
     // Must match SharedWidgetLogic.maxSnapshotBytes.
     static let maxSnapshotBytes = 32 * 1024
+
+    /// Mirrors PlannerWidgetBridge.key(for:) in the widget target. Both bridges
+    /// must route the same payload to the same suite key.
+    static func key(for json: String) -> String {
+        guard let data = json.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return sharedSnapshotKey }
+        let profile = clean(object["profile"] as? String).lowercased()
+        if !profile.isEmpty {
+            return (profile == "self" || profile == "me") ? selfSnapshotKey : sharedSnapshotKey
+        }
+        // Legacy payloads predate `profile`: "Today" was the app's own day.
+        return clean(object["heading"] as? String).lowercased() == "today"
+            ? selfSnapshotKey : sharedSnapshotKey
+    }
+
+    private static func clean(_ text: String?) -> String {
+        guard let text else { return "" }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
 }
 
 @objc(PlannerWidgetPlugin)
@@ -32,7 +57,9 @@ public class PlannerWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject(PluginError.appGroupUnavailable.localizedDescription)
                 return
             }
-            defaults.set(json, forKey: Config.snapshotKey)
+            defaults.set(json, forKey: Config.key(for: json))
+            // Reload for either profile: a self push refreshes the hub-backed
+            // widgets, a shared push refreshes the shared day widget.
             WidgetCenter.shared.reloadAllTimelines()
             call.resolve()
         } catch {

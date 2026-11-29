@@ -123,7 +123,12 @@ jobs:
               || { echo "::error::The widget extension is missing the App Group entitlement."; exit 1; }
           done
           codesign --force --sign - --entitlements ios/App/App/App.entitlements "$target"
-          codesign -d --entitlements - "$target" 2>/dev/null | grep -q healthkit || { echo "::error::The Health entitlement was not applied."; exit 1; }
+          app_entitlements="$(codesign -d --entitlements - "$target" 2>/dev/null)"
+          echo "$app_entitlements" | grep -q healthkit \
+            || { echo "::error::The Health entitlement was not applied to the app."; exit 1; }
+          # The widget can only open the shared suite if the app is entitled too.
+          echo "$app_entitlements" | grep -q "application-groups" \
+            || { echo "::error::The app binary is missing the App Group entitlement."; exit 1; }
           # The shared widget lives in this entitled IPA; the unsigned Planner.ipa
           # cannot open the App Group suite. See docs/SHARING.md.
           (cd "$work/health" && zip -q -r "$GITHUB_WORKSPACE/Planner-health.ipa" Payload)

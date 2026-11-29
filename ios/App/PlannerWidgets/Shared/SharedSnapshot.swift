@@ -93,7 +93,25 @@ struct SharedCategory: Codable, Equatable {
 /// `PlannerWidgetPlugin.swift` (app target) and the two entitlements files.
 enum PlannerWidgetBridge {
     static let groupID = "group.dev.planner.app"
-    static let snapshotKey = "planner.shared.snapshot.v1"
+    /// The app's own day. Kept apart from the shared day so pushing self cannot erase it.
+    static let selfSnapshotKey = "planner.self.snapshot.v1"
+    /// The shared day: the only key the shared widget reads.
+    static let sharedSnapshotKey = "planner.shared.snapshot.v1"
+
+    /// Mirrors Config.key(for:) in the app bridge: both profiles arrive through
+    /// one `update` call, so the profile decides which suite key is overwritten.
+    static func key(for json: String) -> String {
+        guard let data = json.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return sharedSnapshotKey }
+        let profile = SharedWidgetLogic.clean(object["profile"] as? String).lowercased()
+        if !profile.isEmpty {
+            return (profile == "self" || profile == "me") ? selfSnapshotKey : sharedSnapshotKey
+        }
+        // Legacy payloads predate `profile`: "Today" was the app's own day.
+        return SharedWidgetLogic.clean(object["heading"] as? String).lowercased() == "today"
+            ? selfSnapshotKey : sharedSnapshotKey
+    }
 
     static var defaults: UserDefaults? {
         UserDefaults(suiteName: groupID)
@@ -110,12 +128,13 @@ enum PlannerWidgetBridge {
         guard isAvailable, !json.isEmpty,
               json.utf8.count <= SharedWidgetLogic.maxSnapshotBytes,
               let defaults = defaults else { return false }
-        defaults.set(json, forKey: snapshotKey)
+        defaults.set(json, forKey: key(for: json))
         return true
     }
 
+    /// Only the shared key is read: a self snapshot has its own home now.
     static func load() -> SharedSnapshot? {
-        guard isAvailable, let json = defaults?.string(forKey: snapshotKey), !json.isEmpty else { return nil }
+        guard isAvailable, let json = defaults?.string(forKey: sharedSnapshotKey), !json.isEmpty else { return nil }
         return decode(json)
     }
 
@@ -201,6 +220,19 @@ enum SharedWidgetLogic {
     static func isEmpty(_ snapshot: SharedSnapshot?) -> Bool {
         guard let snapshot = snapshot else { return true }
         return snapshot.categories.isEmpty && snapshot.notes.isEmpty
+    }
+
+    /// Previews may show sample data only when the App Group is actually open.
+    /// Otherwise the provider must pass nil so the view shows its unavailable state.
+    static func resolvedSnapshot(_ stored: SharedSnapshot?, isPreview: Bool,
+                                 appGroupAvailable: Bool) -> SharedSnapshot? {
+        guard appGroupAvailable else { return nil }
+        return stored ?? (isPreview ? SharedSnapshot.sample : nil)
+    }
+
+    /// An overflow line is useful only when at least one row is actually drawn.
+    static func hasOverflow(total: Int, visible: Int) -> Bool {
+        visible > 0 && total > visible
     }
 
     /// How many category rows fit, leaving room for the header, a note and a "+N more" line.

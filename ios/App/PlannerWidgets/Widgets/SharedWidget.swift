@@ -10,13 +10,19 @@ struct SharedEntry: TimelineEntry {
 
 struct SharedProvider: TimelineProvider {
     func placeholder(in context: Context) -> SharedEntry {
-        SharedEntry(date: Date(), snapshot: SharedSnapshot.sample)
+        let available = PlannerWidgetBridge.isAvailable
+        return SharedEntry(date: Date(),
+                           snapshot: SharedWidgetLogic.resolvedSnapshot(nil, isPreview: true,
+                                                                        appGroupAvailable: available),
+                           appGroupAvailable: available)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SharedEntry) -> Void) {
         let available = PlannerWidgetBridge.isAvailable
         let stored = available ? PlannerWidgetBridge.load() : nil
-        let shown = context.isPreview && stored == nil ? SharedSnapshot.sample : stored
+        // Never let sample data stand in for a suite that cannot be opened.
+        let shown = SharedWidgetLogic.resolvedSnapshot(stored, isPreview: context.isPreview,
+                                                       appGroupAvailable: available)
         completion(SharedEntry(date: Date(), snapshot: shown, appGroupAvailable: available))
     }
 

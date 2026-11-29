@@ -57,7 +57,10 @@ struct SharedWidgetView: View {
         GeometryReader { geometry in
             let height = max(geometry.size.height - inset * 2, 0)
             VStack(alignment: .leading, spacing: spacing) {
-                if let snapshot = snapshot, !SharedWidgetLogic.isEmpty(snapshot) {
+                if !appGroupAvailable {
+                    // A signing problem outranks any cached or sample snapshot.
+                    message
+                } else if let snapshot = snapshot, !SharedWidgetLogic.isEmpty(snapshot) {
                     header(snapshot)
                     categories(snapshot, height: height)
                     notes(snapshot)
@@ -129,7 +132,7 @@ struct SharedWidgetView: View {
             ForEach(0..<visible, id: \.self) { index in
                 categoryRow(snapshot.categories[index])
             }
-            if total > visible {
+            if SharedWidgetLogic.hasOverflow(total: total, visible: visible) {
                 Text("+\(total - visible) more")
                     .font(.system(size: 12))
                     .foregroundColor(palette.faint)

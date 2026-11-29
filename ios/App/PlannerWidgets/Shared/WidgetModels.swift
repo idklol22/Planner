@@ -21,6 +21,30 @@ private func optionalField<T: Decodable, K: CodingKey>(
     do { return try box.decodeIfPresent(type, forKey: key) } catch { return nil }
 }
 
+/// One element that never stalls a list: a broken row is skipped, not allowed to
+/// throw away every good row beside it.
+private struct LooseElement<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws {
+        value = try? T(from: decoder)
+    }
+}
+
+private func decodedList<T: Decodable, K: CodingKey>(
+    _ type: T.Type, _ key: K, from box: KeyedDecodingContainer<K>
+) -> [T] {
+    guard var items = try? box.nestedUnkeyedContainer(forKey: key) else { return [] }
+    var result: [T] = []
+    while !items.isAtEnd {
+        let before = items.currentIndex
+        let element = try? items.decode(LooseElement<T>.self)
+        // If the cursor cannot advance, stop instead of looping on a bad entry.
+        guard items.currentIndex != before else { break }
+        if let value = element?.value { result.append(value) }
+    }
+    return result
+}
+
 struct WidgetData: Codable, Equatable {
     var date: String
     var generatedAt: String
@@ -41,8 +65,8 @@ extension WidgetData {
         generatedAt = decodedField(String.self, CodingKeys.generatedAt, from: box, or: "")
         theme = optionalField(ThemeSpec.self, CodingKeys.theme, from: box)
         calories = decodedField(CalorieSummary.self, CodingKeys.calories, from: box, or: CalorieSummary())
-        categories = decodedField([PlannerSubject].self, CodingKeys.categories, from: box, or: [])
-        tasks = decodedField([TaskItem].self, CodingKeys.tasks, from: box, or: [])
+        categories = decodedList(PlannerSubject.self, CodingKeys.categories, from: box)
+        tasks = decodedList(TaskItem.self, CodingKeys.tasks, from: box)
     }
 }
 
@@ -86,8 +110,21 @@ struct CalorieSummary: Codable, Equatable {
 }
 
 extension CalorieSummary {
+    enum CodingKeys: String, CodingKey {
+        case eaten, goal, lastWidgetEntry, burned, steps
+    }
+
     init() {
         self.init(eaten: 0, goal: nil, lastWidgetEntry: nil, burned: nil, steps: nil)
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        eaten = decodedField(Double.self, CodingKeys.eaten, from: box, or: 0)
+        goal = optionalField(Double.self, CodingKeys.goal, from: box)
+        lastWidgetEntry = optionalField(CalorieEntryRef.self, CodingKeys.lastWidgetEntry, from: box)
+        burned = optionalField(Double.self, CodingKeys.burned, from: box)
+        steps = optionalField(Double.self, CodingKeys.steps, from: box)
     }
 }
 
@@ -95,6 +132,17 @@ struct CalorieEntryRef: Codable, Equatable {
     var id: String
     var kcal: Double
     var at: String
+}
+
+extension CalorieEntryRef {
+    enum CodingKeys: String, CodingKey { case id, kcal, at }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = decodedField(String.self, CodingKeys.id, from: box, or: "")
+        kcal = decodedField(Double.self, CodingKeys.kcal, from: box, or: 0)
+        at = decodedField(String.self, CodingKeys.at, from: box, or: "")
+    }
 }
 
 /// A Planner category ("subject") with its pinned goals.
@@ -106,9 +154,32 @@ struct PlannerSubject: Codable, Equatable {
     var goals: [GoalItem]
 }
 
+extension PlannerSubject {
+    enum CodingKeys: String, CodingKey { case id, name, color, order, goals }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = decodedField(String.self, CodingKeys.id, from: box, or: "")
+        name = decodedField(String.self, CodingKeys.name, from: box, or: "")
+        color = decodedField(String.self, CodingKeys.color, from: box, or: "")
+        order = decodedField(Double.self, CodingKeys.order, from: box, or: 0)
+        goals = decodedList(GoalItem.self, CodingKeys.goals, from: box)
+    }
+}
+
 struct GoalItem: Codable, Equatable {
     var title: String
     var done: Bool
+}
+
+extension GoalItem {
+    enum CodingKeys: String, CodingKey { case title, done }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        title = decodedField(String.self, CodingKeys.title, from: box, or: "")
+        done = decodedField(Bool.self, CodingKeys.done, from: box, or: false)
+    }
 }
 
 struct TaskItem: Codable, Equatable {
@@ -123,6 +194,28 @@ struct TaskItem: Codable, Equatable {
     var order: Double
     var subtasksDone: Int
     var subtasksTotal: Int
+}
+
+extension TaskItem {
+    enum CodingKeys: String, CodingKey {
+        case id, title, date, done, categoryId, seriesId, time, deadline, order,
+             subtasksDone, subtasksTotal
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = decodedField(String.self, CodingKeys.id, from: box, or: "")
+        title = decodedField(String.self, CodingKeys.title, from: box, or: "")
+        date = decodedField(String.self, CodingKeys.date, from: box, or: "")
+        done = decodedField(Bool.self, CodingKeys.done, from: box, or: false)
+        categoryId = optionalField(String.self, CodingKeys.categoryId, from: box)
+        seriesId = optionalField(String.self, CodingKeys.seriesId, from: box)
+        time = optionalField(String.self, CodingKeys.time, from: box)
+        deadline = decodedField(Bool.self, CodingKeys.deadline, from: box, or: false)
+        order = decodedField(Double.self, CodingKeys.order, from: box, or: 0)
+        subtasksDone = decodedField(Int.self, CodingKeys.subtasksDone, from: box, or: 0)
+        subtasksTotal = decodedField(Int.self, CodingKeys.subtasksTotal, from: box, or: 0)
+    }
 }
 
 /// A tap made on a widget, kept until the hub has accepted it.
@@ -148,7 +241,34 @@ struct PendingAction: Codable, Equatable {
     }
 }
 
+extension PendingAction {
+    enum CodingKeys: String, CodingKey {
+        case type, taskId, done, id, kcal, date, at
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        type = decodedField(String.self, CodingKeys.type, from: box, or: "")
+        taskId = optionalField(String.self, CodingKeys.taskId, from: box)
+        done = optionalField(Bool.self, CodingKeys.done, from: box)
+        id = optionalField(String.self, CodingKeys.id, from: box)
+        kcal = optionalField(Int.self, CodingKeys.kcal, from: box)
+        date = optionalField(String.self, CodingKeys.date, from: box)
+        at = decodedField(String.self, CodingKeys.at, from: box, or: "")
+    }
+}
+
 struct HubCredentials: Codable, Equatable {
     var url: String
     var token: String
+}
+
+extension HubCredentials {
+    enum CodingKeys: String, CodingKey { case url, token }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        url = decodedField(String.self, CodingKeys.url, from: box, or: "")
+        token = decodedField(String.self, CodingKeys.token, from: box, or: "")
+    }
 }

@@ -128,6 +128,28 @@ let partialTheme = try? JSONDecoder().decode(ThemeSpec.self, from: Data(#"{"bg":
 check(partialTheme?.bg == "#123456" && partialTheme?.accent == "" && partialTheme?.dark == false,
       "partial theme decodes field by field")
 
+// Nested structs fall back per field too: a broken row never drops its good siblings.
+let nested = try? JSONDecoder().decode(WidgetData.self, from: Data(#"{
+  "calories":{"eaten":1200,"goal":"none","lastWidgetEntry":{"id":7,"kcal":90,"at":5},"burned":true,"steps":8000},
+  "categories":[{"id":"c1","name":"Good","color":7,"order":"x",
+                 "goals":[{"title":"g1","done":"yes"},{"title":7,"done":true}]}, 7,
+                {"id":"c2","name":"Also good","goals":[]}],
+  "tasks":[{"id":"t1","title":"T","date":7,"done":"false","order":2,"subtasksDone":1,"subtasksTotal":"2"}]}"#.utf8))
+check(nested?.calories.eaten == 1200 && nested?.calories.goal == nil && nested?.calories.burned == nil
+      && nested?.calories.steps == 8000, "calorie fields fall back independently")
+check(nested?.calories.lastWidgetEntry?.id == "" && nested?.calories.lastWidgetEntry?.kcal == 90
+      && nested?.calories.lastWidgetEntry?.at == "", "nested calorie entry fields fall back")
+check(nested?.categories.count == 2 && nested?.categories[0].name == "Good"
+      && nested?.categories[0].color == "" && nested?.categories[0].order == 0
+      && nested?.categories[1].name == "Also good", "bad category row is skipped, good rows survive")
+check(nested?.categories[0].goals.count == 2 && nested?.categories[0].goals[0].done == false
+      && nested?.categories[0].goals[1].title == "" && nested?.categories[0].goals[1].done == true,
+      "goal fields fall back per field")
+check(nested?.tasks.count == 1 && nested?.tasks[0].id == "t1" && nested?.tasks[0].title == "T"
+      && nested?.tasks[0].date == "" && nested?.tasks[0].done == false && nested?.tasks[0].order == 2
+      && nested?.tasks[0].subtasksDone == 1 && nested?.tasks[0].subtasksTotal == 0,
+      "task fields fall back per field")
+
 // Shared-day snapshot written by the PlannerWidget bridge.
 let sharedJSON = """
 {"date":"2026-11-27","heading":"Their day",
@@ -164,6 +186,26 @@ let legacySelf = PlannerWidgetBridge.decode(#"{"heading":"Today","categories":[{
 check(legacySelf == nil, "legacy Today heading falls back to self")
 let otherPayload = PlannerWidgetBridge.decode(#"{"heading":"Today","profile":"other","categories":[{"name":"Theirs","done":1,"total":1}]}"#)
 check(otherPayload?.categories.first?.name == "Theirs", "other profile renders regardless of heading")
+
+// Both profiles arrive through one bridge, so each is stored under its own key.
+check(PlannerWidgetBridge.selfSnapshotKey != PlannerWidgetBridge.sharedSnapshotKey,
+      "self and shared snapshots use separate keys")
+check(PlannerWidgetBridge.key(for: #"{"profile":"self","heading":"Their day"}"#) == PlannerWidgetBridge.selfSnapshotKey,
+      "self profile is stored under the self key")
+check(PlannerWidgetBridge.key(for: #"{"profile":"me","heading":"Their day"}"#) == PlannerWidgetBridge.selfSnapshotKey,
+      "me alias is stored under the self key")
+check(PlannerWidgetBridge.key(for: #"{"profile":"other","heading":"Today"}"#) == PlannerWidgetBridge.sharedSnapshotKey,
+      "other profile is stored under the shared key")
+check(PlannerWidgetBridge.key(for: #"{"profile":"her","heading":"Today"}"#) == PlannerWidgetBridge.sharedSnapshotKey,
+      "her alias is stored under the shared key")
+check(PlannerWidgetBridge.key(for: #"{"heading":"Today"}"#) == PlannerWidgetBridge.selfSnapshotKey,
+      "legacy Today heading still routes to self")
+check(PlannerWidgetBridge.key(for: #"{"heading":"Their day"}"#) == PlannerWidgetBridge.sharedSnapshotKey,
+      "legacy Their day heading routes to shared")
+check(PlannerWidgetBridge.key(for: #"{"profile":7,"heading":"Today"}"#) == PlannerWidgetBridge.selfSnapshotKey,
+      "wrong-typed profile falls back to the heading")
+check(PlannerWidgetBridge.key(for: "not json") == PlannerWidgetBridge.sharedSnapshotKey,
+      "unparsable payload cannot invent a self key")
 
 // Oversized payloads are rejected before SwiftUI sees them.
 let hugeNote = String(repeating: "x", count: SharedWidgetLogic.maxSnapshotBytes + 1)
@@ -216,6 +258,19 @@ check(SharedWidgetLogic.visibleRows(total: 3, cap: 4, height: 40, rowHeight: 28,
 check(SharedWidgetLogic.visibleRows(total: 0, cap: 4, height: 134, rowHeight: 28, headerHeight: 22,
                                     noteHeight: 20, moreHeight: 14, spacing: 14) == 0,
       "no data needs no rows")
+check(!SharedWidgetLogic.hasOverflow(total: 4, visible: 0), "no overflow line when no row fits")
+check(!SharedWidgetLogic.hasOverflow(total: 0, visible: 0), "no overflow line when there is no data")
+check(SharedWidgetLogic.hasOverflow(total: 4, visible: 3), "overflow line counts hidden rows")
+
+// Previews never fake a working App Group: without it the unavailable state wins.
+check(SharedWidgetLogic.resolvedSnapshot(nil, isPreview: true, appGroupAvailable: false) == nil,
+      "preview without App Group does not substitute sample data")
+check(SharedWidgetLogic.resolvedSnapshot(nil, isPreview: true, appGroupAvailable: true) == SharedSnapshot.sample,
+      "preview with App Group keeps sample data")
+check(SharedWidgetLogic.resolvedSnapshot(shared, isPreview: true, appGroupAvailable: false) == nil,
+      "a stored snapshot is hidden when the App Group is unavailable")
+check(SharedWidgetLogic.resolvedSnapshot(shared, isPreview: false, appGroupAvailable: true) == shared,
+      "live timeline still reads the shared key")
 
 // Rendered previews at iPhone 15 widget sizes.
 struct Tile: View {
@@ -334,6 +389,10 @@ MainActor.assumeIsolated {
                 SharedWidgetView(snapshot: nil, layout: .small, palette: light)))
             Tile(label: "Shared · no App Group", size: smallSize, palette: dark, content: AnyView(
                 SharedWidgetView(snapshot: nil, layout: .small, palette: dark, appGroupAvailable: false)))
+            Tile(label: "Shared · preview without App Group", size: smallSize, palette: dark, content: AnyView(
+                SharedWidgetView(
+                    snapshot: SharedWidgetLogic.resolvedSnapshot(nil, isPreview: true, appGroupAvailable: false),
+                    layout: .small, palette: dark, appGroupAvailable: false)))
         })
     ]
     let folder = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
