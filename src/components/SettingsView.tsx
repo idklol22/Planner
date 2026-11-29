@@ -180,9 +180,16 @@ export function SettingsView() {
   }
 
   function saveHub() {
-    sync.setConfig({ url: hubUrl, token: hubToken });
+    // A stale "Test connection" failure must not sit over a saved, working hub.
+    setHubResult(null);
+    sync.setConfig({ url: hubUrl.trim(), token: hubToken.trim() });
     notify(hubUrl.trim() && hubToken.trim() ? "Cloud sync saved" : "Cloud sync turned off");
   }
+
+  // A successful background sync clears any earlier failed connection test.
+  useEffect(() => {
+    if (sync.status.lastSyncedAt && !sync.status.error) setHubResult(null);
+  }, [sync.status.lastSyncedAt, sync.status.error]);
 
   const lastSynced = sync.status.lastSyncedAt
     ? new Date(sync.status.lastSyncedAt).toLocaleString()
