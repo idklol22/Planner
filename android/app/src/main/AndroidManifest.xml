@@ -1,14 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!--
+      Backup is off: SharedPreferences(planner_widget) can hold the other
+      person's shared snapshot, which must not be copied into a cloud backup.
+    -->
+
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!--
+          Deliberately no planner:// deep-link intent-filter. The scheme in
+          docs/WIDGET-CONTRACT.md is documented for iOS / Apple Shortcuts and
+          does not state that Android handles those URLs; guessing a mapping
+          would change app behaviour without a contract, so it stays omitted.
+        -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
             android:name=".MainActivity"

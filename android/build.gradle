@@ -27,15 +27,16 @@ allprojects {
     }
 }
 
-// Capacitor 7's generated modules ask for Java 21. This machine builds with
-// JDK 17, so pin every Android module to a level javac 17 can actually emit.
+// Capacitor 7's generated modules ask for Java 21. Pin every Android module to
+// the project-wide compatibility level (variables.gradle) so javac 17 works
+// even after `capacitor update` regenerates its build file.
 allprojects {
     afterEvaluate { project ->
         if (project.plugins.hasPlugin('com.android.application') ||
             project.plugins.hasPlugin('com.android.library')) {
             project.android.compileOptions {
-                sourceCompatibility JavaVersion.VERSION_17
-                targetCompatibility JavaVersion.VERSION_17
+                sourceCompatibility rootProject.ext.javaCompatibility
+                targetCompatibility rootProject.ext.javaCompatibility
             }
         }
     }

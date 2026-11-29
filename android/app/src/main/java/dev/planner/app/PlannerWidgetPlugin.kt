@@ -5,6 +5,8 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
 /**
@@ -33,13 +35,26 @@ class PlannerWidgetPlugin : Plugin() {
             return
         }
 
-        try {
-            val app = context.applicationContext
-            WidgetData.save(app, snapshot)
-            PlannerWidget.refresh(app)
-            call.resolve(JSObject())
+        val app = context.applicationContext
+        // commit() blocks on disk — keep it off the main thread and never
+        // resolve before the snapshot is actually durable.
+        val stored = try {
+            runBlocking(Dispatchers.IO) { WidgetData.save(app, snapshot) }
         } catch (e: Exception) {
             call.reject("could not store snapshot: ${e.message}")
+            return
         }
+        if (!stored) {
+            call.reject("could not store snapshot")
+            return
+        }
+        // A refresh failure does not undo the write and must not be reported
+        // as a storage failure to JS.
+        try {
+            PlannerWidget.refresh(app)
+        } catch (_: Exception) {
+            // No widget placed yet, or the host is unavailable.
+        }
+        call.resolve(JSObject())
     }
 }

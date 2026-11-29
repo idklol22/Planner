@@ -116,6 +116,8 @@ private fun WidgetBody(snapshot: WidgetSnapshot) {
         modifier = GlanceModifier
             .fillMaxSize()
             .clickable(actionStartActivity<MainActivity>())
+            // The whole tile is the tap target; give it a spoken label.
+            .semantics { contentDescription = "Open Planner" }
             .background(ColorProvider(theme.bg))
             .padding(padding),
     ) {
@@ -147,7 +149,10 @@ private fun WidgetBody(snapshot: WidgetSnapshot) {
                 modifier = GlanceModifier
                     .size(if (compact) 6.dp else 8.dp)
                     .background(accent)
-                    .cornerRadius(4.dp),
+                    .cornerRadius(4.dp)
+                    // Purely decorative; an empty description keeps TalkBack
+                    // from announcing an unlabelled coloured square.
+                    .semantics { contentDescription = "" },
             ) {}
         }
 
@@ -242,7 +247,10 @@ private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: B
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .height(if (compact) 3.dp else 4.dp)
-                    .padding(top = 3.dp),
+                    .padding(top = 3.dp)
+                    .semantics {
+                        contentDescription = "Progress: ${category.done} of ${category.total} done"
+                    },
                 color = accent,
                 // An opaque blend keeps the track visible on tinted surfaces
                 // without a platform progress animation.

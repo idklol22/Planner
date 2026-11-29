@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * The home-screen widget renders the *other* person's shared progress.
@@ -128,13 +130,19 @@ object WidgetData {
         }
     }
 
-    fun save(context: Context, raw: String) {
+    /**
+     * Writes synchronously so a bridge push cannot report success when the
+     * snapshot never reached disk. Must be called off the main thread:
+     * [android.content.SharedPreferences.Editor.commit] blocks on storage.
+     * Returns false when the write failed; the caller must reject in that case.
+     */
+    fun save(context: Context, raw: String): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY, raw)
-            .apply()
-    }
+            .commit()
 
-    private fun parse(raw: String): WidgetSnapshot {
+    /** Visible to local JVM tests; parsed input is pure JSON with no Android calls. */
+    internal fun parse(raw: String): WidgetSnapshot {
         val json = JSONObject(raw)
         val theme = parseTheme(json.optJSONObject("theme"))
         val categories = mutableListOf<WidgetCategory>()
@@ -161,26 +169,32 @@ object WidgetData {
             }
         }
 
-        // Older Android builds sent a task list instead of categories.
-        val tasks = json.optJSONArray("tasks")
-        if (tasks != null) {
-            val taskCount = minOf(tasks.length(), MAX_CATEGORIES * 4)
-            var doneCount = 0
-            var total = 0
-            for (i in 0 until taskCount) {
-                val task = tasks.optJSONObject(i) ?: continue
-                total++
-                if (count(task, "done", 0) > 0) {
-                    doneCount++
-                } else {
-                    val title = text(task, "title").take(MAX_NOTE)
-                    val time = text(task, "time").take(16)
-                    if (title.isNotEmpty()) {
-                        notes.add(if (time.isEmpty()) title else "$title · $time")
+        // Older Android builds sent a task list instead of categories. Only
+        // use the fallback when there are no modern rows, otherwise the
+        // synthetic "Tasks" row would steal one of the compact widget slots.
+        if (categories.isEmpty()) {
+            val tasks = json.optJSONArray("tasks")
+            if (tasks != null) {
+                val taskCount = minOf(tasks.length(), MAX_CATEGORIES * 4)
+                var doneCount = 0
+                var total = 0
+                for (i in 0 until taskCount) {
+                    val task = tasks.optJSONObject(i) ?: continue
+                    total++
+                    // JS sends a real JSON boolean; older senders used 0/1.
+                    val done = task.optBoolean("done", false) || count(task, "done", 0) > 0
+                    if (done) {
+                        doneCount++
+                    } else {
+                        val title = text(task, "title").take(MAX_NOTE)
+                        val time = text(task, "time").take(16)
+                        if (title.isNotEmpty()) {
+                            notes.add(if (time.isEmpty()) title else "$title · $time")
+                        }
                     }
                 }
+                if (total > 0) categories.add(0, WidgetCategory("Tasks", doneCount, total))
             }
-            if (total > 0) categories.add(0, WidgetCategory("Tasks", doneCount, total))
         }
 
         return WidgetSnapshot(
@@ -218,6 +232,8 @@ object WidgetData {
     private fun count(obj: JSONObject, key: String, fallback: Int): Int {
         val value = obj.opt(key) ?: return fallback
         val number = when (value) {
+            // JSON serializers emit `done: true/false`, not just 0/1.
+            is Boolean -> if (value) 1.0 else 0.0
             is Number -> {
                 val double = value.toDouble()
                 if (!double.isFinite()) return fallback
@@ -238,6 +254,16 @@ object WidgetData {
         val month = parts[1].toIntOrNull() ?: return ""
         val day = parts[2].takeWhile { it.isDigit() }.toIntOrNull() ?: return ""
         if (year !in 2000..2100 || month !in 1..12 || day !in 1..31) return ""
+        // Lenient parsing silently rolls 2026-02-31 into March; reject it.
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        calendar.isLenient = false
+        try {
+            calendar.clear()
+            calendar.set(year, month - 1, day)
+            calendar.timeInMillis
+        } catch (_: Exception) {
+            return ""
+        }
         return "$year-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
     }
 

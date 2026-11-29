@@ -39,9 +39,11 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     implementation "androidx.glance:glance-appwidget:1.1.1"
-    implementation "androidx.glance:glance-material3:1.1.1"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
     testImplementation "junit:junit:$junitVersion"
+    // The local JVM tests parse JSON with the reference implementation;
+    // android.jar only ships throwing stubs for org.json.
+    testImplementation "org.json:json:20240303"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
@@ -49,15 +51,15 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-// The generated Capacitor file targets Java 21; keep the app on the JDK used
-// by this project's builds.
+// One compatibility level for Java and Kotlin, shared with the root project
+// and the generated Capacitor build file (see variables.gradle).
 android {
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility rootProject.ext.javaCompatibility
+        targetCompatibility rootProject.ext.javaCompatibility
     }
     kotlinOptions {
-        jvmTarget = '17'
+        jvmTarget = rootProject.ext.javaCompatibility.toString()
     }
 }
 

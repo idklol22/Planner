@@ -13,4 +13,8 @@ ext {
     androidxJunitVersion = '1.2.1'
     androidxEspressoCoreVersion = '3.6.1'
     cordovaAndroidVersion = '10.1.1'
+
+    // Single source of truth for every Android module, including the generated
+    // Capacitor build file. This project builds with JDK 17.
+    javaCompatibility = JavaVersion.VERSION_17
 }
