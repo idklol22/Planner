@@ -48,6 +48,22 @@ shared data changes. Counts are clamped to `0...total`, and malformed or missing
 calm empty state rather than an error. Widgets show at most 3 (small), 4 (medium) or 8 (large) categories
 plus a `+N more` line; a note appears on medium and large.
 
+## Display rules
+
+- **Layout** — the view measures the space it is given and shows only the rows that fit, keeping room for
+  the header, the `+N more` line and (on medium/large) the note. The family caps above are ceilings, never
+  a fixed row count, so no family clips its last line.
+- **States** — no snapshot yet shows "Waiting for a shared day" (loading); a decoded but blank snapshot
+  shows "Nothing shared yet". Both use the same centred `WidgetMessageView` as the other widgets.
+- **Text** — names, headings and notes have whitespace collapsed. One visual line uses an ellipsis instead
+  of an unbounded string, while spoken labels get a longer (but still bounded) version. Arrays are capped
+  at 32 categories and 16 notes; a wrong type in one field falls back for that field alone instead of
+  discarding the whole day.
+- **Accessibility** — each category row is one element reading "name, done of total tasks complete", the
+  decorative progress bar is hidden, and the header, note, overflow line and messages carry labels.
+- **Motion** — the progress bar has a short fill transition, disabled when Reduce Motion is on. There is
+  no other animation in the shared widget.
+
 ## Files added / changed
 
 - `App/PlannerWidgetPlugin.swift` — Capacitor bridge (`jsName: "PlannerWidget"`, `update`).

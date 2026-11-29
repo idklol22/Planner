@@ -12,78 +12,136 @@ struct SharedWidgetView: View {
     var palette: WidgetPalette
     var now: Date = Date()
 
-    private let inset: CGFloat = 12
-    private let rowHeight: CGFloat = 36
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var limit: Int {
+    private let inset: CGFloat = 12
+    private let spacing: CGFloat = 2
+    private var headerHeight: CGFloat { 22 }
+    private var rowHeight: CGFloat {
+        switch layout {
+        case .small: return 26
+        case .medium: return 24
+        case .large: return 30
+        }
+    }
+    private var noteHeight: CGFloat {
+        switch layout {
+        case .small: return 0
+        case .medium: return 16
+        case .large: return 30
+        }
+    }
+    private var moreHeight: CGFloat { 14 }
+    /// Conservative allowance for the gaps in the stack, kept out of the pure fit math.
+    private var spacingAllowance: CGFloat {
+        switch layout {
+        case .small: return 12
+        case .medium: return 14
+        case .large: return 24
+        }
+    }
+    private var categoryCap: Int {
         switch layout {
         case .small: return 3
         case .medium: return 4
         case .large: return 8
         }
     }
+    private var showsNote: Bool { layout != .small }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let snapshot = snapshot {
-                header(snapshot)
-                categories(snapshot)
-                notes(snapshot)
-                Spacer(minLength: 0)
-            } else {
-                WidgetMessageView(
-                    title: "Waiting for a shared day",
-                    detail: "Open Planner to send their plan to this widget.",
-                    palette: palette
-                )
+        GeometryReader { geometry in
+            let height = max(geometry.size.height - inset * 2, 0)
+            VStack(alignment: .leading, spacing: spacing) {
+                if let snapshot = snapshot, !SharedWidgetLogic.isEmpty(snapshot) {
+                    header(snapshot)
+                    categories(snapshot, height: height)
+                    notes(snapshot)
+                    Spacer(minLength: 0)
+                } else {
+                    message
+                }
             }
+            .padding(inset)
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .background(palette.bg)
         }
-        .padding(inset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// A missing snapshot is "loading"; a decoded but blank one is a calm empty state.
+    private var message: some View {
+        WidgetMessageView(
+            title: snapshot == nil ? "Waiting for a shared day" : "Nothing shared yet",
+            detail: snapshot == nil
+                ? "Open Planner to send their plan to this widget."
+                : "Their categories and notes will appear here once they are shared.",
+            palette: palette
+        )
     }
 
     private func header(_ snapshot: SharedSnapshot) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(snapshot.heading.isEmpty ? "Shared day" : snapshot.heading)
+        let title = SharedWidgetLogic.display(snapshot.heading, limit: 32)
+        let date = SharedWidgetLogic.dateLabel(snapshot.date, now: now)
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title.isEmpty ? "Shared day" : title)
                 .font(.system(size: layout == .small ? 15 : 17, weight: .semibold))
                 .foregroundColor(palette.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Spacer(minLength: 2)
-            Text(dateLabel(snapshot))
-                .font(.system(size: 12))
-                .foregroundColor(palette.muted)
-                .lineLimit(1)
+            if !date.isEmpty {
+                Text(date)
+                    .font(.system(size: 12))
+                    .foregroundColor(palette.muted)
+                    .lineLimit(1)
+            }
         }
-    }
-
-    private func dateLabel(_ snapshot: SharedSnapshot) -> String {
-        SharedWidgetLogic.dateLabel(snapshot.date, now: now)
+        .frame(height: headerHeight)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
-    private func categories(_ snapshot: SharedSnapshot) -> some View {
-        if snapshot.categories.isEmpty {
+    private func categories(_ snapshot: SharedSnapshot, height: CGFloat) -> some View {
+        let total = snapshot.categories.count
+        if total == 0 {
             Text("No categories shared yet")
                 .font(.system(size: 13))
                 .foregroundColor(palette.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("No categories shared yet")
         } else {
-            ForEach(Array(snapshot.categories.prefix(limit).enumerated()), id: \.offset) { _, category in
-                categoryRow(category)
+            let visible = SharedWidgetLogic.visibleRows(
+                total: total, cap: categoryCap, height: height, rowHeight: rowHeight,
+                headerHeight: headerHeight, noteHeight: hasNote(snapshot) ? noteHeight : 0,
+                moreHeight: moreHeight, spacing: spacingAllowance)
+            ForEach(0..<visible, id: \.self) { index in
+                categoryRow(snapshot.categories[index])
             }
-            if snapshot.categories.count > limit {
-                Text("+\(snapshot.categories.count - limit) more")
+            if total > visible {
+                Text("+\(total - visible) more")
                     .font(.system(size: 12))
                     .foregroundColor(palette.faint)
+                    .frame(height: moreHeight, alignment: .top)
+                    .accessibilityLabel("\(total - visible) more categories")
             }
         }
     }
 
+    private func hasNote(_ snapshot: SharedSnapshot) -> Bool {
+        guard showsNote, let note = snapshot.notes.first else { return false }
+        return !SharedWidgetLogic.clean(note).isEmpty
+    }
+
     private func categoryRow(_ category: SharedCategory) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let progress = CGFloat(SharedWidgetLogic.fraction(category))
+        let visualName = SharedWidgetLogic.display(category.name)
+        let spokenName = SharedWidgetLogic.label(category.name)
+        let name = visualName.isEmpty ? "Untitled" : visualName
+        let unit = category.total == 1 ? "task" : "tasks"
+        let spoken = "\(spokenName.isEmpty ? "Untitled" : spokenName), \(category.done) of \(category.total) \(unit) complete"
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(category.name.isEmpty ? "Untitled" : category.name)
+                Text(name.isEmpty ? "Untitled" : name)
                     .font(.system(size: layout == .small ? 13 : 14))
                     .foregroundColor(palette.text)
                     .lineLimit(1)
@@ -98,22 +156,28 @@ struct SharedWidgetView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(palette.faint.opacity(0.28))
                     Capsule().fill(palette.accent)
-                        .frame(width: geometry.size.width * CGFloat(SharedWidgetLogic.fraction(category)))
+                        .frame(width: geometry.size.width * progress)
+                        .animation(reduceMotion ? nil : Animation.easeInOut(duration: 0.25), value: progress)
                 }
+                .accessibilityHidden(true)
             }
             .frame(height: 4)
         }
         .frame(height: rowHeight)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(spoken)
     }
 
     @ViewBuilder
     private func notes(_ snapshot: SharedSnapshot) -> some View {
-        if layout != .small, let note = snapshot.notes.first, !note.isEmpty {
-            Text(note)
+        if hasNote(snapshot), let note = snapshot.notes.first {
+            Text(SharedWidgetLogic.display(note, limit: 110))
                 .font(.system(size: 12))
                 .foregroundColor(palette.muted)
                 .lineLimit(layout == .large ? 2 : 1)
+                .frame(height: noteHeight, alignment: .top)
                 .padding(.top, 2)
+                .accessibilityLabel("Note: \(SharedWidgetLogic.label(note))")
         }
     }
 }

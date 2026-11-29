@@ -136,6 +136,53 @@ let fixedNow = Calendar.current.date(from: DateComponents(year: 2026, month: 11,
 check(SharedWidgetLogic.dateLabel("2026-11-27", now: fixedNow) == "Today", "shared date label")
 check(SharedWidgetLogic.dateLabel("2026-11-28", now: fixedNow) == "Tomorrow", "shared tomorrow label")
 
+// A partial or wrong-typed bridge payload still renders a calm day, not an error.
+let sparse = PlannerWidgetBridge.decode(#"{"heading":"Only a title"}"#)
+check(sparse != nil, "partial snapshot decodes")
+check(sparse?.date == "" && sparse?.categories.isEmpty == true && sparse?.notes.isEmpty == true,
+      "missing fields fall back")
+let wrongTypes = PlannerWidgetBridge.decode(#"{"date":7,"heading":[],"categories":"none","notes":{},"theme":false}"#)
+check(wrongTypes != nil, "wrong field types do not lose the snapshot")
+check(wrongTypes?.date == "" && wrongTypes?.heading == "" && wrongTypes?.theme == nil,
+      "wrong-typed fields fall back")
+check(wrongTypes?.categories.isEmpty == true && wrongTypes?.notes.isEmpty == true, "wrong-typed arrays fall back")
+
+// Long and messy text is bounded for display without changing the wire model.
+let longName = String(repeating: "Long subject ", count: 40).trimmingCharacters(in: .whitespaces)
+let longNote = String(repeating: "note ", count: 400).trimmingCharacters(in: .whitespaces)
+let messyJSON = """
+{"date":"2026-11-27","heading":"  Their\\n day  ",
+ "categories":[{"name":"  \(longName)  ","done":1,"total":4},{"name":"   ","done":0,"total":0}],
+ "notes":["   ","\(longNote)"]}
+"""
+let messy = PlannerWidgetBridge.decode(messyJSON)
+check(messy?.heading == "Their day", "heading whitespace collapses")
+check(messy?.categories.count == 2 && messy?.categories[1].name.isEmpty == true, "blank name stays empty")
+check(messy?.categories[0].name == longName, "long name retained in the model")
+check(SharedWidgetLogic.display(messy?.categories[0].name).count <= 48, "long name clipped for one line")
+check(messy?.notes == [longNote], "blank notes are dropped")
+check(SharedWidgetLogic.label(messy?.notes.first).count <= 160, "long note clipped for speech")
+check(SharedWidgetLogic.isEmpty(messy) == false, "cleaned snapshot is not empty")
+let themed = PlannerWidgetBridge.decode(#"{"date":"2026-11-27","heading":"H","categories":[],"notes":[],"theme":{"bg":"#ffffff","surface":"#ffffff","text":"#10203f","muted":"#45577d","faint":"#6c7c9e","accent":"#1d5fd6","accentContrast":"#ffffff","dark":false}}"#)
+check(themed?.theme?.dark == false, "optional theme decodes for theme-true rendering")
+
+// Rows follow the space the family gives, leaving room for a note and an overflow line.
+let mediumFit = SharedWidgetLogic.visibleRows(total: 4, cap: 4, height: 134, rowHeight: 24,
+                                               headerHeight: 22, noteHeight: 0, moreHeight: 14, spacing: 14)
+check(mediumFit == 4, "medium fits four rows without a note")
+let tightFit = SharedWidgetLogic.visibleRows(total: 6, cap: 4, height: 134, rowHeight: 24,
+                                              headerHeight: 22, noteHeight: 16, moreHeight: 14, spacing: 14)
+check(tightFit >= 1 && tightFit < 4, "a note and an overflow line shrink the row count")
+let largeFit = SharedWidgetLogic.visibleRows(total: 12, cap: 8, height: 330, rowHeight: 30,
+                                              headerHeight: 22, noteHeight: 30, moreHeight: 14, spacing: 24)
+check(largeFit == 8, "large fits its cap of eight")
+check(SharedWidgetLogic.visibleRows(total: 3, cap: 4, height: 0, rowHeight: 24, headerHeight: 22,
+                                    noteHeight: 16, moreHeight: 14, spacing: 14) == 1,
+      "at least one row when data exists")
+check(SharedWidgetLogic.visibleRows(total: 0, cap: 4, height: 134, rowHeight: 24, headerHeight: 22,
+                                    noteHeight: 16, moreHeight: 14, spacing: 14) == 0,
+      "no data needs no rows")
+
 // Rendered previews at iPhone 15 widget sizes.
 struct Tile: View {
     var label: String
@@ -181,6 +228,10 @@ overGoal.lastWidgetEntry = nil
 var cleared = model(sample, .today)
 cleared.rows = []
 cleared.openCount = 0
+var overloaded = SharedSnapshot.sample
+overloaded.categories = (1...12).map { SharedCategory(name: "Subject \($0)", done: $0 % 4, total: 4) }
+overloaded.notes = ["A longer note that should wrap onto two lines when the widget has room."]
+let blankShared = SharedSnapshot(date: "", heading: "", categories: [], notes: [])
 
 /// GitHub shows only small notices, so each column is its own picture of at most `limit` bytes.
 @MainActor
@@ -231,6 +282,22 @@ MainActor.assumeIsolated {
             Tile(label: "Setup", size: smallSize, palette: dark, content: AnyView(WidgetMessageView(
                 title: "Connect to Planner",
                 detail: "Touch and hold, Edit Widget, then paste the code from Planner › Settings.", palette: dark)))
+        }),
+        AnyView(VStack(alignment: .leading, spacing: 14) {
+            Tile(label: "Shared · small", size: smallSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: SharedSnapshot.sample, layout: .small, palette: dark)))
+            Tile(label: "Shared · medium, long name", size: mediumSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: messy ?? SharedSnapshot.sample, layout: .medium, palette: dark)))
+            Tile(label: "Shared · large", size: largeSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: SharedSnapshot.sample, layout: .large, palette: dark)))
+        }),
+        AnyView(VStack(alignment: .leading, spacing: 14) {
+            Tile(label: "Shared · large, overflow", size: largeSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: overloaded, layout: .large, palette: dark)))
+            Tile(label: "Shared · empty", size: smallSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: blankShared, layout: .small, palette: dark)))
+            Tile(label: "Shared · loading, light", size: smallSize, palette: light, content: AnyView(
+                SharedWidgetView(snapshot: nil, layout: .small, palette: light)))
         })
     ]
     let folder = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."

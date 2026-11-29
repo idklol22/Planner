@@ -25,11 +25,17 @@ struct SharedSnapshot: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        date = try box.decodeIfPresent(String.self, forKey: .date) ?? ""
-        heading = try box.decodeIfPresent(String.self, forKey: .heading) ?? ""
-        categories = try box.decodeIfPresent([SharedCategory].self, forKey: .categories) ?? []
-        notes = try box.decodeIfPresent([String].self, forKey: .notes) ?? []
-        theme = try box.decodeIfPresent(ThemeSpec.self, forKey: .theme)
+        // Decode field by field: one malformed value must not hide the whole day.
+        date = SharedWidgetLogic.clean(try? box.decode(String.self, forKey: .date))
+        heading = SharedWidgetLogic.clean(try? box.decode(String.self, forKey: .heading))
+        let decodedCategories = (try? box.decode([SharedCategory].self, forKey: .categories)) ?? []
+        categories = Array(decodedCategories.prefix(SharedWidgetLogic.maxCategories))
+        let decodedNotes = (try? box.decode([String].self, forKey: .notes)) ?? []
+        notes = decodedNotes.prefix(SharedWidgetLogic.maxNotes).compactMap { raw in
+            let text = SharedWidgetLogic.clean(raw)
+            return text.isEmpty ? nil : text
+        }
+        theme = try? box.decode(ThemeSpec.self, forKey: .theme)
     }
 }
 
@@ -53,9 +59,9 @@ struct SharedCategory: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        let name = try box.decodeIfPresent(String.self, forKey: .name) ?? ""
-        let done = try box.decodeIfPresent(Int.self, forKey: .done) ?? 0
-        let total = try box.decodeIfPresent(Int.self, forKey: .total) ?? 0
+        let name = SharedWidgetLogic.clean(try? box.decode(String.self, forKey: .name))
+        let done = (try? box.decode(Int.self, forKey: .done)) ?? 0
+        let total = (try? box.decode(Int.self, forKey: .total)) ?? 0
         self.init(name: name, done: done, total: total)
     }
 }
@@ -89,6 +95,31 @@ enum PlannerWidgetBridge {
 }
 
 enum SharedWidgetLogic {
+    /// Bridge payloads are untrusted: keep their size bounded before they reach SwiftUI.
+    static let maxCategories = 32
+    static let maxNotes = 16
+
+    /// Collapses whitespace so a name made only of spacing is treated as empty.
+    static func clean(_ text: String?) -> String {
+        guard let text else { return "" }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    /// One visual line, with an ellipsis instead of an unbounded string.
+    static func display(_ text: String?, limit: Int = 48) -> String {
+        let cleaned = clean(text)
+        guard cleaned.count > limit else { return cleaned }
+        return String(cleaned.prefix(max(limit - 1, 0))) + "…"
+    }
+
+    /// Spoken labels may be a little longer, but never repeat a pathological note.
+    static func label(_ text: String?, limit: Int = 160) -> String {
+        display(text, limit: limit)
+    }
+
     /// A shared day is usually today; fall back to the raw text for other formats.
     static func dateLabel(_ date: String, now: Date = Date()) -> String {
         guard !date.isEmpty, WidgetLogic.parseDay(date) != nil else { return date }
@@ -96,12 +127,31 @@ enum SharedWidgetLogic {
     }
 
     static func fraction(_ category: SharedCategory) -> Double {
-        category.total > 0 ? Double(category.done) / Double(category.total) : 0
+        guard category.total > 0 else { return 0 }
+        return min(max(Double(category.done) / Double(category.total), 0), 1)
     }
 
     static func isEmpty(_ snapshot: SharedSnapshot?) -> Bool {
         guard let snapshot = snapshot else { return true }
         return snapshot.categories.isEmpty && snapshot.notes.isEmpty
+    }
+
+    /// How many category rows fit, leaving room for the header, a note and a "+N more" line.
+    /// Never more than `cap`, never more than `total`, and at least one when there is data.
+    /// `spacing` is a conservative allowance for the gaps in the enclosing stack.
+    static func visibleRows(total: Int, cap: Int, height: CGFloat, rowHeight: CGFloat,
+                            headerHeight: CGFloat, noteHeight: CGFloat, moreHeight: CGFloat,
+                            spacing: CGFloat) -> Int {
+        guard total > 0 else { return 0 }
+        func fitting(reserved: CGFloat) -> Int {
+            max(Int((height - headerHeight - reserved - spacing) / rowHeight), 1)
+        }
+        var shown = min(cap, fitting(reserved: noteHeight))
+        if shown < total {
+            // The overflow line only appears once some rows are hidden; reserve it then.
+            shown = min(cap, fitting(reserved: noteHeight + moreHeight))
+        }
+        return max(1, min(shown, total))
     }
 }
 
