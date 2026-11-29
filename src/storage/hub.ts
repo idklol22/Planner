@@ -337,8 +337,8 @@ export class HubClient {
   /** Read-only snapshot of the other person's tasks, goals, categories and
    *  notes. The server filters private categories; this client never writes
    *  into their data. */
-  sharedView(profile: SharedProfile): Promise<SharedViewData> {
-    return this.request<SharedViewData>(`/shared?profile=${encodeURIComponent(profile)}`);
+  sharedView(profile: SharedProfile, signal?: AbortSignal): Promise<SharedViewData> {
+    return this.request<SharedViewData>(`/shared?profile=${encodeURIComponent(profile)}`, { signal });
   }
 
   /** Leave a note on another person's shared view. The hub takes the author
