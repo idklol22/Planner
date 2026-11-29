@@ -3,6 +3,7 @@
  *  checked the same way as sheet-ui.test.ts: against the shipped source. */
 
 import { describe, expect, it } from "vitest";
+import { profileLabel } from "./ProfileSwitcher";
 
 async function source(path: string): Promise<string> {
   const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
@@ -13,6 +14,7 @@ const switcher = () => source("./ProfileSwitcher.tsx");
 const shared = () => source("./SharedView.tsx");
 const shell = () => source("./AppShell.tsx");
 const day = () => source("./DayView.tsx");
+const settings = () => source("./SettingsView.tsx");
 
 describe("profile circles", () => {
   it("are one tab stop with arrow, Home and End selection", async () => {
@@ -25,13 +27,16 @@ describe("profile circles", () => {
     }
     expect(s).toContain("event.preventDefault();");
     expect(s).toContain("event.stopPropagation();"); // keep the day's arrow shortcuts from firing too
-    expect(s).toContain("onChange(profile);");
-    expect(s).toContain("circles.current[next]?.focus();");
+    expect(s).toContain("onChange(SHARED_PROFILES[next]);");
     expect(s).toContain("aria-pressed={active}");
-    expect(s).toContain('aria-label={`View ${LABELS[profile]} profile`}');
+    expect(s).toContain('aria-label={`View ${label} profile`}');
   });
 
-  it("use the theme's focus ring and motion token", async () => {
+  it("names the circles relative to the device and uses the theme token", async () => {
+    expect(profileLabel("me", "me")).toBe("self");
+    expect(profileLabel("her", "me")).toBe("other");
+    expect(profileLabel("her", "her")).toBe("self");
+    expect(profileLabel("me", "her")).toBe("other");
     const s = await switcher();
     expect(s).toContain("ui-press");
     expect(s).toContain("transition-colors");
@@ -39,6 +44,14 @@ describe("profile circles", () => {
     expect(s).toContain("focus-visible:ring-2 focus-visible:ring-accent");
     expect(s).toContain("data-profile-circle");
     expect(s).toContain("data-profile-switcher");
+    expect(s).not.toContain('const LABELS: Record<SharedProfile, string>');
+  });
+
+  it("gives every circle a 44px tap target and never focuses the outgoing one", async () => {
+    const s = await switcher();
+    expect(s).toContain("h-11 min-h-11 w-11 min-w-11");
+    expect(s).not.toContain("circles.current[next]?.focus();");
+    expect(s).toContain("post-commit effect");
   });
 });
 
@@ -61,39 +74,43 @@ describe("switching profiles", () => {
     for (const key of ["n", "t", "ArrowLeft", "ArrowRight"]) {
       expect(s).toContain(`e.key === "${key}"`);
     }
-    expect(s).toContain('profile !== "me"');
-    expect(s).toContain('profile === "me" ? (');
-    expect(s).toContain("<SharedView profile={profile} onProfile={switchProfile} />");
+    expect(s).toContain('profile !== self');
+    expect(s).toContain("profile === other ? (");
+    expect(s).toContain("<SharedView");
 
     const v = await day();
-    expect(v).toContain("<ProfileSwitcher value={profile} onChange={onProfile} />");
+    expect(v).toContain("<ProfileSwitcher value={profile} self={self} onChange={onProfile} />");
     expect(v).toContain("focus-visible:ring-2 focus-visible:ring-accent");
   });
 });
 
 describe("shared view states", () => {
-  it("shows a themed skeleton while loading and only claims emptiness on a real empty snapshot", async () => {
+  it("shows a themed skeleton only on the first load and refreshes inline", async () => {
     const s = await shared();
     expect(s).toContain('const pulse = prefersReducedMotion() ? "" : "animate-pulse";');
     expect(s).toContain("function SharedSkeleton(");
+    expect(s).toContain("{loading ? (");
     expect(s).toContain("<SharedSkeleton pulse={pulse} />");
     expect(s).toContain("bg-[var(--hover)]");
     expect(s).toContain('aria-hidden="true"');
-    expect(s).toContain("aria-busy={loading}");
-    expect(s).toContain('"Loading her planner…"');
-    expect(s).toContain("loading ? (");
-    expect(s).toContain("error || !configured ? null : isEmpty ? (");
+    expect(s).toContain("aria-busy={busy}");
+    expect(s).toContain('"Loading their planner…"');
+    expect(s).toContain("refreshing && (");
+    expect(s).toContain("Refreshing…");
+    // A refresh never replaces the tree: only `loading` shows the skeleton.
+    expect(s).toContain("const [refreshing, setRefreshing] = useState(false);");
+    expect(s).toContain("if (loadedOnce.current) setRefreshing(true);");
     expect(s).toContain("Nothing shared yet");
   });
 
   it("names an unreachable hub, with a retry, instead of a silent empty view", async () => {
     const s = await shared();
     expect(s).toContain('role="alert"');
-    expect(s).toContain("Couldn't reach her planner. {error}");
+    expect(s).toContain("Couldn't reach their planner. {error}");
     expect(s).toContain("Unavailable");
     expect(s).toContain("Try again");
     expect(s).toContain("setError(friendlyHubError(cause));");
-    expect(s).toContain("Connect a hub in Settings to see her planner and leave notes.");
+    expect(s).toContain("Connect a hub in Settings to see the other planner and leave notes.");
   });
 
   it("keeps chips, task groups and notes usable on a narrow screen", async () => {
@@ -107,13 +124,15 @@ describe("shared view states", () => {
     expect(s).toContain("whitespace-pre-wrap break-words");
   });
 
-  it("stays read only: marks, never edit/complete/drag controls for their data", async () => {
+  it("stays read only and uses contrast-safe row dividers", async () => {
     const s = await shared();
     expect(s).toContain("Read only");
     expect(s.match(/<TaskMark/g) ?? []).toHaveLength(2); // tasks and goals
     for (const forbidden of ['type="checkbox"', "draggable", "onDrag", "useStore", "actions."]) {
       expect(s).not.toContain(forbidden);
     }
+    expect(s.match(/border-b border-line-2/g) ?? []).toHaveLength(5); // error + skeleton + tasks + goals + notes
+    expect(s).not.toContain("border-b border-line ");
   });
 });
 
@@ -127,11 +146,11 @@ describe("shared note composer wiring", () => {
     expect(s).not.toContain("FormEvent");
   });
 
-  it("passes the viewed profile, draft, saving and error through, without changing the hub call", async () => {
+  it("passes the derived other profile, draft, saving and error through", async () => {
     const s = await shared();
-    // SharedView is mounted for "her"; passing the prop keeps the composer label
-    // in step with the profile the note is addressed to.
-    expect(s).toContain("target={profile}");
+    expect(s).toContain("const other = otherProfile(self);");
+    expect(s).toContain("target={other}");
+    expect(s).toContain("self={self}");
     for (const prop of [
       "value={draft}",
       "onSubmit={addNote}",
@@ -141,7 +160,7 @@ describe("shared note composer wiring", () => {
     ]) {
       expect(s).toContain(prop);
     }
-    expect(s).toContain("await client.addSharedNote(profile, text);");
+    expect(s).toContain("await client.addSharedNote(other, text);");
     expect(s).toContain("setNoteError(message);");
     expect(s).toContain("setNoteError(null);");
     expect(s).toContain("disabledReason=");
@@ -158,7 +177,7 @@ describe("round-1 audit guards", () => {
     expect(s).toContain("return () => sequencer.abortAll();");
     expect(s).toContain("setError(null);"); // no stale error without a hub
     expect(s).toContain("const [fresh, setFresh] = useState(false);");
-    expect(s).toContain("loading || !fresh || error");
+    expect(s).toContain("busy || !fresh || error");
     expect(s).toContain("shouldClearDraft(draftRef.current, text)");
     expect(s).toContain('notify("Note added", "success");');
     expect(s).toContain('notify("Note added but couldn\'t refresh", "info");');
@@ -178,11 +197,11 @@ describe("round-1 audit guards", () => {
 
   it("re-pushes the self widget when the day changes", async () => {
     const s = await shell();
-    expect(s).toContain("import { useTodayTick } from \"./shared/todayTick\";");
+    expect(s).toContain('import { useTodayTick } from "./shared/todayTick";');
     expect(s).toContain("const today = useTodayTick();");
     expect(s).toContain("pushWidgetSnapshot(selfWidgetSnapshot(data, today));");
-    expect(s).toContain("[widgetTasks, data.categories, profile, today]");
-    expect(s).toContain("import { hasOpenPopup } from \"./shared/popup\";");
+    expect(s).toContain("[widgetTasks, data.categories, profile, self, today]");
+    expect(s).toContain('import { hasOpenPopup } from "./shared/popup";');
     expect(s).toContain("if (hasOpenPopup()) return;");
   });
 
@@ -199,7 +218,69 @@ describe("round-1 audit guards", () => {
 
   it("ignores modified arrow keys on the profile circles", async () => {
     const s = await switcher();
-    expect(s).toContain("import { isPlainProfileKey } from \"./shared/profileKeys\";");
+    expect(s).toContain('import { isPlainProfileKey } from "./shared/profileKeys";');
     expect(s).toContain("if (!isPlainProfileKey(event)) return;");
+  });
+});
+
+describe("round-2 cross-profile audit", () => {
+  it("exposes an explicit device-owner setting with token ownership copy", async () => {
+    const s = await settings();
+    expect(s).toContain("This device is");
+    expect(s).toContain("aria-label=\"This device is\"");
+    expect(s).toContain("SHARED_PROFILES.map((profile)");
+    expect(s).toContain("sync.setCurrentProfile(profile)");
+    expect(s).toContain("const self = sync.currentProfile();");
+    expect(s).toContain("Current: {self}");
+    expect(s).toContain("Ownership follows the device token");
+    expect(s).toContain("no data is cleared");
+    expect(s).toContain("device profile and Hub URL/token");
+  });
+
+  it("derives self/other everywhere instead of hardcoding me/her", async () => {
+    const shellSource = await shell();
+    expect(shellSource).toContain('import { useSync } from "../state/sync";');
+    expect(shellSource).toContain("const self = sync.currentProfile();");
+    expect(shellSource).toContain("const other = otherProfile(self);");
+    expect(shellSource).toContain("useState<SharedProfile>(() => self)");
+    expect(shellSource).toContain("setProfile(self);");
+    expect(shellSource).not.toContain('useState<SharedProfile>("me")');
+
+    const sharedSource = await shared();
+    expect(sharedSource).toContain("sharedView(other, request.signal)");
+    expect(sharedSource).toContain("sharedNotesFor(data.notes, other)");
+    expect(sharedSource).toContain("sharedWidgetSnapshot(data, other, date)");
+    expect(sharedSource).toContain("disabled={busy}");
+  });
+
+  it("keeps the note draft in the shell so a profile swap never clears it", async () => {
+    const shellSource = await shell();
+    expect(shellSource).toContain('const [noteDraft, setNoteDraft] = useState("");');
+    expect(shellSource).toContain("draft={noteDraft}");
+    expect(shellSource).toContain("onDraft={setNoteDraft}");
+    const sharedSource = await shared();
+    expect(sharedSource).toContain("draft: string;");
+    expect(sharedSource).toContain("onDraft: (value: string) => void;");
+    expect(sharedSource).toContain("if (shouldClearDraft(draftRef.current, text)) onDraft(\"\");");
+    expect(sharedSource).not.toContain("const [draft, setDraft] = useState");
+  });
+
+  it("focuses a menu page's Back button and restores the trigger on close", async () => {
+    const shellSource = await shell();
+    expect(shellSource).toContain("const backRef = useRef<HTMLButtonElement>(null);");
+    expect(shellSource).toContain("backRef.current?.focus();");
+    expect(shellSource).toContain("ref={backRef}");
+    expect(shellSource).toContain("const menuTrigger = useRef<HTMLElement | null>(null);");
+    expect(shellSource).toContain("menuTrigger.current = active instanceof HTMLElement ? active : null;");
+    expect(shellSource).toContain("trigger.focus();");
+    expect(shellSource).toContain("onOpenPage={openPage}");
+    expect(shellSource).toContain("onManageCategories={() => openPage(\"categories\")}");
+  });
+
+  it("rolls the day view at midnight without overriding manual navigation", async () => {
+    const shellSource = await shell();
+    expect(shellSource).toContain("rollSelectedOnMidnight } from \"./shared/sharedGuards\"");
+    expect(shellSource).toContain("const previousToday = useRef(today);");
+    expect(shellSource).toContain("rollSelectedOnMidnight(old, today, current)");
   });
 });

@@ -1,18 +1,26 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { startScene } from "./scenes";
+import { useReducedMotion } from "../lib/motion";
+import { startScene, type SceneHandle } from "./scenes";
 import { useThemeState } from "./store";
 import { THEMES } from "./themes";
 
 /** The fixed canvas behind the app for scene themes. Renders nothing for the others (and for high contrast). */
 export function Scene() {
   const { theme, animation, fx } = useThemeState();
+  const reduced = useReducedMotion();
   const kind = !fx || theme === "contrast" ? undefined : THEMES[theme].scene;
   const ref = useRef<HTMLCanvasElement>(null);
+  const handleRef = useRef<SceneHandle | null>(null);
   useEffect(() => {
     const cv = ref.current;
     if (!cv || !kind) return;
+    // `animation` is the user's setting; the OS setting is applied through
+    // setReduced so a change while the app is open stops/restarts the rAF loop
+    // without tearing down the canvas.
     const handle = startScene(kind, cv, { animate: animation });
+    handleRef.current = handle;
+    handle.setReduced(reduced);
     let timer = 0;
     const onResize = () => {
       clearTimeout(timer);
@@ -23,8 +31,13 @@ export function Scene() {
       clearTimeout(timer);
       window.removeEventListener("resize", onResize);
       handle.stop();
+      if (handleRef.current === handle) handleRef.current = null;
     };
+    // `reduced` is handled by the effect below, not by rebuilding the scene.
   }, [kind, animation]);
+  useEffect(() => {
+    handleRef.current?.setReduced(reduced);
+  }, [reduced]);
   if (!kind) return null;
   // Portalled to <body> so it sits behind #root (z-index 1) rather than inside its stacking context.
   return createPortal(

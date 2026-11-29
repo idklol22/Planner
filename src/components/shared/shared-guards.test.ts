@@ -5,6 +5,7 @@ import { privacyViewLabel } from "./PrivacyToggle";
 import {
   createRequestSequencer,
   friendlyHubError,
+  rollSelectedOnMidnight,
   rolledDate,
   shouldClearDraft,
   validSharedFilter,
@@ -77,6 +78,14 @@ describe("midnight rollover", () => {
     expect(rolledDate(true, "2026-11-29", "2026-11-30")).toBe("2026-11-30");
     expect(rolledDate(false, "2026-12-05", "2026-11-30")).toBe("2026-12-05");
   });
+
+  it("rolls the selected day only when it still points at the old today", () => {
+    const oldToday = "2026-11-29";
+    const today = "2026-11-30";
+    expect(rollSelectedOnMidnight(oldToday, today, oldToday)).toBe(today);
+    expect(rollSelectedOnMidnight(oldToday, today, "2026-12-05")).toBe("2026-12-05");
+    expect(rollSelectedOnMidnight(oldToday, today, today)).toBe(today);
+  });
 });
 
 describe("profile arrow keys", () => {
@@ -91,8 +100,11 @@ describe("profile arrow keys", () => {
 });
 
 describe("privacy target copy", () => {
-  it("names the target profile's view instead of hardcoding her", () => {
-    expect(privacyViewLabel("her")).toBe("her view");
-    expect(privacyViewLabel("me")).toBe("my view");
+  it("names the view relative to the device owner instead of hardcoding her", () => {
+    expect(privacyViewLabel("me", "me")).toBe("my view");
+    expect(privacyViewLabel("her", "me")).toBe("their view");
+    // On a "her" device the labels flip with the owner.
+    expect(privacyViewLabel("her", "her")).toBe("my view");
+    expect(privacyViewLabel("me", "her")).toBe("their view");
   });
 });

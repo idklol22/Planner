@@ -1,11 +1,11 @@
 import { useId } from "react";
 import type { SharedProfile } from "../../shared/model";
 
-/** Plain-language name of the view the copy is talking about. The other
- *  profile is `"her"` from this device's point of view; a switch rendered for
- *  the `"me"` profile talks about "my view" instead. */
-export function privacyViewLabel(target: SharedProfile): string {
-  return target === "her" ? "her view" : "my view";
+/** Plain-language name of the view the copy is talking about. Nothing is
+ *  hardcoded to "her": the device owner is the person reading this switch, so
+ *  their own profile is "my view" and the paired one is "their view". */
+export function privacyViewLabel(target: SharedProfile, self: SharedProfile): string {
+  return target === self ? "my view" : "their view";
 }
 
 /** The category privacy switch.
@@ -19,17 +19,20 @@ export function PrivacyToggle({
   name,
   shared,
   onChange,
-  target = "her",
+  target,
+  self,
 }: {
   name: string;
   shared: boolean;
   onChange: (shared: boolean) => void;
-  /** Profile whose view is described in the hint; defaults to the other person. */
-  target?: SharedProfile;
+  /** Profile whose view is described in the hint. */
+  target: SharedProfile;
+  /** Device owner, so the hint can say "my" / "their" instead of a fixed name. */
+  self: SharedProfile;
 }) {
   const hintId = useId();
   const state = shared ? "Shared" : "Private";
-  const view = privacyViewLabel(target);
+  const view = privacyViewLabel(target, self);
 
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">

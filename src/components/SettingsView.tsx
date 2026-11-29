@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Cloud, EyeOff, Link2, Palette, PlugZap, Power, RefreshCw, Target } from "lucide-react";
 import { defaultData } from "../domain/model";
+import { SHARED_PROFILES } from "../shared/model";
 import { isTauri, storage } from "../storage";
 import { clearPlannerLocalData } from "../storage/reset";
 import {
@@ -45,8 +46,8 @@ function ResetAll() {
         <div role="alertdialog" aria-label="Reset all data" className="space-y-2">
           <p className="text-xs leading-relaxed text-muted">
             This deletes every task, category, goal, habit, calorie entry and note on this device, plus the sync outbox,
-            sync cursor, cloud mirror, LetCode progress and hand-off state. Theme and Hub URL/token are kept. Type RESET
-            to confirm.
+            sync cursor, cloud mirror, LetCode progress and hand-off state. Theme, device profile and Hub URL/token
+            are kept. Type RESET to confirm.
           </p>
           <div className="flex gap-2">
             <Input aria-label="Type RESET to confirm" value={word} onChange={(e) => setWord(e.target.value)} placeholder="RESET" />
@@ -167,6 +168,7 @@ export function SettingsView() {
     data.settings.dailyProteinGoal === undefined ? "" : String(data.settings.dailyProteinGoal),
   );
   const harnessState = harnessStatus(sync.configured, harnessLink(sync.mirror.subjects));
+  const self = sync.currentProfile();
 
   async function testHub() {
     setHubTesting(true);
@@ -212,6 +214,41 @@ export function SettingsView() {
             <p className="mt-0.5 text-[12px] text-muted">{harnessState}</p>
           </div>
         </div>
+      </Panel>
+
+      <Panel className="page-block">
+        <div className="mb-4 flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+            <Power size={18} />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-ink">This device is</h3>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Choose whose device this is. Ownership follows the device token below, so this must
+              match that token's profile — otherwise this device discards its own rows as the other
+              person's. Changing it only switches which planner is yours; no data is cleared.
+            </p>
+          </div>
+        </div>
+        <div role="group" aria-label="This device is" className="flex flex-wrap gap-2">
+          {SHARED_PROFILES.map((profile) => (
+            <Button
+              key={profile}
+              variant={profile === self ? "primary" : "secondary"}
+              aria-pressed={profile === self}
+              onClick={() => {
+                if (profile === self) return;
+                sync.setCurrentProfile(profile);
+                notify(`This device is ${profile}`, "success");
+              }}
+            >
+              {profile}
+            </Button>
+          ))}
+        </div>
+        <p role="status" className="mt-2 text-[11.5px] text-muted">
+          Current: {self}
+        </p>
       </Panel>
 
       <Panel className="page-block">

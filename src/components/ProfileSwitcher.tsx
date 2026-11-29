@@ -1,24 +1,34 @@
-import { useRef, type KeyboardEvent } from "react";
+import { type KeyboardEvent } from "react";
 import { SHARED_PROFILES, type SharedProfile } from "../shared/model";
 import { isPlainProfileKey } from "./shared/profileKeys";
 
-const LETTERS: Record<SharedProfile, string> = { me: "M", her: "H" };
-const LABELS: Record<SharedProfile, string> = { me: "me", her: "her" };
+/** Names follow the device, not the fixed "me"/"her" literals: whichever
+ *  profile owns this device is "self", the paired one is "other". */
+export function profileLabel(profile: SharedProfile, self: SharedProfile): string {
+  return profile === self ? "self" : "other";
+}
 
-/** Two small circles in the app header. Selecting "her" swaps the day view for
- *  a read-only snapshot of the other person's planner; "me" returns to normal.
- *  The pair is one tab stop: arrows move between the circles and select them. */
+function profileLetter(profile: SharedProfile, self: SharedProfile): string {
+  return profile === self ? "S" : "O";
+}
+
+/** Two small circles in the app header. Selecting "other" swaps the day view for
+ *  a read-only snapshot of the paired planner; "self" returns to normal.
+ *  The pair is one tab stop: arrows move between the circles and select them.
+ *  Focus after a swap is restored by AppShell's post-commit effect, never here:
+ *  focusing the outgoing circle would put focus on a node about to unmount. */
 export function ProfileSwitcher({
   value,
+  self,
   onChange,
   className = "",
 }: {
   value: SharedProfile;
+  /** Device owner; decides which circle reads "self" and which reads "other". */
+  self: SharedProfile;
   onChange: (profile: SharedProfile) => void;
   className?: string;
 }) {
-  const circles = useRef<(HTMLButtonElement | null)[]>([]);
-
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     // Alt/Meta/Ctrl/Shift + arrow is a browser/OS shortcut, not a profile move.
     if (!isPlainProfileKey(event)) return;
@@ -45,9 +55,7 @@ export function ProfileSwitcher({
     // Selecting with an arrow must not also move the day underneath the header.
     event.preventDefault();
     event.stopPropagation();
-    const profile = SHARED_PROFILES[next];
-    onChange(profile);
-    circles.current[next]?.focus();
+    onChange(SHARED_PROFILES[next]);
   }
 
   return (
@@ -58,26 +66,24 @@ export function ProfileSwitcher({
       onKeyDown={onKeyDown}
       className={`flex shrink-0 items-center gap-1 ${className}`}
     >
-      {SHARED_PROFILES.map((profile, index) => {
+      {SHARED_PROFILES.map((profile) => {
         const active = profile === value;
+        const label = profileLabel(profile, self);
         return (
           <button
             key={profile}
-            ref={(node) => {
-              circles.current[index] = node;
-            }}
             type="button"
             onClick={() => onChange(profile)}
             tabIndex={active ? 0 : -1}
             data-profile-circle
-            aria-label={`View ${LABELS[profile]} profile`}
+            aria-label={`View ${label} profile`}
             aria-pressed={active}
-            title={`View ${LABELS[profile]} profile`}
-            className={`ui-press flex h-7 w-7 items-center justify-center rounded-full border text-[11px] font-semibold transition-colors duration-[var(--motion-fast)] focus-visible:ring-2 focus-visible:ring-accent ${
-              active ? "border-accent text-accent" : "border-line text-faint hover:text-muted"
+            title={`View ${label} profile`}
+            className={`ui-press flex h-11 min-h-11 w-11 min-w-11 items-center justify-center rounded-full border text-[11px] font-semibold transition-colors duration-[var(--motion-fast)] focus-visible:ring-2 focus-visible:ring-accent ${
+              active ? "border-accent text-accent" : "border-line-2 text-faint hover:text-muted"
             }`}
           >
-            {LETTERS[profile]}
+            {profileLetter(profile, self)}
           </button>
         );
       })}

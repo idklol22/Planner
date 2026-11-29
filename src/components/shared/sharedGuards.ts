@@ -74,3 +74,10 @@ export function shouldClearDraft(current: string, submitted: string): boolean {
 export function rolledDate(following: boolean, date: ISODate, today: ISODate): ISODate {
   return following ? today : date;
 }
+
+/** The app shell owns the selected day. When the ticking date changes, roll it
+ *  forward only if it still points at the old today — a date the user navigated
+ *  to must survive the midnight boundary untouched. */
+export function rollSelectedOnMidnight(oldToday: ISODate, today: ISODate, selected: ISODate): ISODate {
+  return selected === oldToday ? today : selected;
+}

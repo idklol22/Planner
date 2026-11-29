@@ -3,9 +3,10 @@ import { ChevronLeft } from "lucide-react";
 import { addDays, todayISO, type ISODate } from "../domain/dates";
 import { MOTION_MS, prefersReducedMotion, usePresence } from "../lib/motion";
 import { useNavCommand } from "../state/deeplink";
-import type { SharedProfile } from "../shared/model";
+import { otherProfile, type SharedProfile } from "../shared/model";
 import { selfWidgetSnapshot } from "../shared/widget";
 import { useStore } from "../state/store";
+import { useSync } from "../state/sync";
 import { useThemeState } from "../theme/store";
 import { ArchiveView } from "./ArchiveView";
 import { CategoriesView } from "./CategoriesView";
@@ -15,6 +16,7 @@ import { HabitsView } from "./HabitsView";
 import { SettingsView } from "./SettingsView";
 import { SharedView } from "./SharedView";
 import { hasOpenPopup } from "./shared/popup";
+import { rollSelectedOnMidnight } from "./shared/sharedGuards";
 import { useTodayTick } from "./shared/todayTick";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { useEdgeBackSwipe } from "./pageSwipe";
@@ -65,6 +67,12 @@ function MenuPageView({
   onBack: () => void;
   bind: ReturnType<typeof useEdgeBackSwipe>["bind"];
 }) {
+  const backRef = useRef<HTMLButtonElement>(null);
+  // The page covers the app, so move focus to its Back button as it opens.
+  // AppShell puts focus back on the trigger once the page has closed.
+  useEffect(() => {
+    backRef.current?.focus();
+  }, [page]);
   return (
     <div
       {...bind}
@@ -76,6 +84,7 @@ function MenuPageView({
       <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col overscroll-contain">
         <header className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-[calc(16px+var(--safe-top))] md:px-5">
           <button
+            ref={backRef}
             onClick={onBack}
             aria-label="Back"
             className="ui-press flex h-11 w-11 items-center justify-center text-muted transition-colors hover:text-ink"
@@ -105,19 +114,33 @@ function MenuPageView({
 export function AppShell() {
   const today = useTodayTick();
   const { ready, data } = useStore();
+  const sync = useSync();
   useThemeState(); // re-render the tree when the theme changes: category colours are re-lit per theme
+
+  // Ownership is a device property from Settings, not a hardcoded "me". The
+  // view toggles between that profile and the paired one.
+  const self = sync.currentProfile();
+  const other = otherProfile(self);
+  const [profile, setProfile] = useState<SharedProfile>(() => self);
+  // A note half-typed before a profile swap must survive the view swap.
+  const [noteDraft, setNoteDraft] = useState("");
+
+  // If the device owner changes in Settings, return to that profile's day.
+  useEffect(() => {
+    setProfile(self);
+  }, [self]);
 
   // Keep the native home-screen widget in sync with today's top-level tasks.
   // While the other profile is on screen SharedView owns the snapshot instead.
   const widgetTasks = data.tasks;
-  const [profile, setProfile] = useState<SharedProfile>("me");
 
   // A swap replaces the whole view, so replay the theme's short fade on the new
   // tree. Reduced motion (JS check plus the global CSS rule) keeps it instant.
   const profileFade = prefersReducedMotion() ? "" : "animate-fade";
 
-  // The two circles live in the header of whichever view is mounted. Keep keyboard
-  // focus on the active one when that header is replaced by the other view's.
+  // The two circles live in the header of whichever view is mounted. Let the
+  // post-commit effect move focus to the new active circle; never focus the
+  // outgoing one here, since that node is about to be unmounted.
   const focusProfileCircle = useRef(false);
   const switchProfile = useCallback((next: SharedProfile) => {
     focusProfileCircle.current = true;
@@ -130,14 +153,26 @@ export function AppShell() {
   }, [profile]);
 
   useEffect(() => {
-    if (profile !== "me") return;
+    if (profile !== self) return;
     // `today` is a dependency: without it a midnight tick leaves yesterday's
     // tasks on the native widget until some other edit happens.
     pushWidgetSnapshot(selfWidgetSnapshot(data, today));
     // Categories carry the names used by the snapshot's counts.
-  }, [widgetTasks, data.categories, profile, today]);
+  }, [widgetTasks, data.categories, profile, self, today]);
+
   const onTask = useOnTaskRoute();
   const [selected, setSelected] = useState<ISODate>(todayISO());
+
+  // Midnight rollover: an untouched "today" follows the ticking date; a date
+  // the user navigated to is left exactly where they put it.
+  const previousToday = useRef(today);
+  useEffect(() => {
+    const old = previousToday.current;
+    if (old === today) return;
+    previousToday.current = today;
+    setSelected((current) => rollSelectedOnMidnight(old, today, current));
+  }, [today]);
+
   const [page, setPage] = useState<MenuPage | null>(null);
   const [shownPage, setShownPage] = useState<MenuPage | null>(null);
   const [addSignal, setAddSignal] = useState(0);
@@ -147,7 +182,21 @@ export function AppShell() {
   // Keep the last page mounted until its pop-out animation has finished.
   const presence = usePresence(!!page, MOTION_MS.base);
   if (page && page !== shownPage) setShownPage(page);
+  const menuTrigger = useRef<HTMLElement | null>(null);
+  const openPage = useCallback((next: MenuPage) => {
+    const active = document.activeElement;
+    menuTrigger.current = active instanceof HTMLElement ? active : null;
+    setPage(next);
+  }, []);
   const back = useCallback(() => setPage(null), []);
+  // Return focus to whatever opened the page, after the DOM has committed.
+  useEffect(() => {
+    if (page) return;
+    const trigger = menuTrigger.current;
+    if (!trigger) return;
+    menuTrigger.current = null;
+    trigger.focus();
+  }, [page]);
   const edge = useEdgeBackSwipe({ enabled: presence.mounted && !presence.closing, onBack: back });
 
   // planner://today and planner://calories: show today and leave any menu page.
@@ -168,7 +217,7 @@ export function AppShell() {
         if (page && !document.querySelector('[role="dialog"]')) setPage(null);
         return;
       }
-      if (page || onTask || profile !== "me" || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (page || onTask || profile !== self || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "n") {
         e.preventDefault();
         setAddSignal((s) => s + 1);
@@ -182,7 +231,7 @@ export function AppShell() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [page, onTask, profile]);
+  }, [page, onTask, profile, self]);
 
   if (!ready) {
     return (
@@ -208,19 +257,25 @@ export function AppShell() {
           key={profile}
           className={`mx-auto flex min-h-full w-full max-w-[560px] flex-col lg:max-w-[1200px] ${profileFade}`}
         >
-          {profile === "me" ? (
+          {profile === other ? (
+            <SharedView
+              self={self}
+              draft={noteDraft}
+              onDraft={setNoteDraft}
+              onProfile={switchProfile}
+            />
+          ) : (
             <DayView
               selected={selected}
               onSelect={setSelected}
               addSignal={addSignal}
-              onOpenPage={setPage}
-              onManageCategories={() => setPage("categories")}
+              onOpenPage={openPage}
+              onManageCategories={() => openPage("categories")}
               active={!page && !onTask}
               profile={profile}
+              self={self}
               onProfile={switchProfile}
             />
-          ) : (
-            <SharedView profile={profile} onProfile={switchProfile} />
           )}
         </div>
       </main>

@@ -13,7 +13,7 @@ import { mirrorSubjects } from "../sync/mirror-view";
 import { catColor } from "../theme/store";
 import { Collapse } from "./Collapse";
 import { useListExit } from "./listExit";
-import { isSharedCategory } from "../shared/model";
+import { isSharedCategory, otherProfile } from "../shared/model";
 import { resolveInlineSave } from "./inlineSave";
 import { PrivacyToggle } from "./shared/PrivacyToggle";
 import { Button } from "./ui";
@@ -51,6 +51,7 @@ function CategoryRow({
   subjects: HarnessSubject[];
 }) {
   const { actions } = useStore();
+  const sync = useSync();
   const [name, setName] = useState(cat.name);
   const blocked = useRef(false);
   const [swipe, setSwipe] = useState<SwipeState>(REST);
@@ -305,6 +306,8 @@ function CategoryRow({
             name={cat.name}
             shared={isSharedCategory(cat)}
             onChange={(shared) => actions.updateCategory(cat.id, { shared })}
+            self={sync.currentProfile()}
+            target={otherProfile(sync.currentProfile())}
           />
 
           <div>

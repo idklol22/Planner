@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { canSubmitSharedNote, SHARED_NOTE_MAX, sharedNoteLength } from "./NoteComposer";
+import {
+  canSubmitSharedNote,
+  SHARED_NOTE_INPUT_MAX,
+  SHARED_NOTE_MAX,
+  sharedNoteLength,
+} from "./NoteComposer";
 
 async function source(path: string): Promise<string> {
   const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
@@ -24,14 +29,18 @@ describe("category privacy toggle", () => {
     expect(toggle).toContain("visible in ${view}.");
     expect(toggle).toContain("hidden from ${view}.");
     expect(toggle).toContain("export function privacyViewLabel(");
-    expect(toggle).toContain("target?: SharedProfile;");
+    expect(toggle).toContain("target: SharedProfile, self: SharedProfile");
+    expect(toggle).toContain("target === self");
+    expect(toggle).not.toContain('"her view"');
   });
 
-  it("uses the shared default and the shared component in the category editor", async () => {
+  it("uses the shared component in the category editor with derived profiles", async () => {
     const categories = await source("../CategoriesView.tsx");
     expect(categories).toContain('import { PrivacyToggle } from "./shared/PrivacyToggle";');
     expect(categories).toContain("<PrivacyToggle");
     expect(categories).toContain("shared={isSharedCategory(cat)}");
+    expect(categories).toContain("self={sync.currentProfile()}");
+    expect(categories).toContain("target={otherProfile(sync.currentProfile())}");
     expect(categories).not.toContain("aria-label={`Share ${cat.name}`}");
   });
 
@@ -43,9 +52,23 @@ describe("category privacy toggle", () => {
 });
 
 describe("shared note draft", () => {
-  it("counts characters and matches the hub's 20,000 cap", () => {
+  it("counts Unicode code points and matches the hub's 20,000-code-point cap", () => {
     expect(SHARED_NOTE_MAX).toBe(20_000);
     expect(sharedNoteLength("abc")).toBe(3);
+    const emoji = "\u{1F600}";
+    // Two UTF-16 units, but one code point — exactly what the hub counts.
+    expect(emoji.length).toBe(2);
+    expect(sharedNoteLength(emoji)).toBe(1);
+    expect(sharedNoteLength(emoji.repeat(SHARED_NOTE_MAX))).toBe(SHARED_NOTE_MAX);
+    expect(canSubmitSharedNote(emoji.repeat(SHARED_NOTE_MAX), { saving: false })).toBe(true);
+    expect(sharedNoteLength(emoji.repeat(SHARED_NOTE_MAX + 1))).toBe(SHARED_NOTE_MAX + 1);
+    expect(canSubmitSharedNote(emoji.repeat(SHARED_NOTE_MAX + 1), { saving: false })).toBe(false);
+  });
+
+  it("leaves room in the input for a surrogate pair per code point", () => {
+    expect(SHARED_NOTE_INPUT_MAX).toBe(SHARED_NOTE_MAX * 2);
+    // The input bound never truncates a valid all-emoji note at the cap.
+    expect("\u{1F600}".repeat(SHARED_NOTE_MAX).length).toBeLessThanOrEqual(SHARED_NOTE_INPUT_MAX);
   });
 
   it("blocks empty, over-limit, saving and unavailable drafts", () => {
@@ -60,7 +83,8 @@ describe("shared note draft", () => {
   it("shows the count, loading and error states in the composer", async () => {
     const composer = await source("./NoteComposer.tsx");
     expect(composer).toContain("export const SHARED_NOTE_MAX = 20_000");
-    expect(composer).toContain("maxLength={limit}");
+    expect(composer).toContain("Array.from(text).length");
+    expect(composer).toContain("maxLength={SHARED_NOTE_INPUT_MAX}");
     expect(composer).toContain("{count}/{limit}");
     // The counter is visible, but it must not announce on every keystroke.
     expect(composer).not.toContain('aria-live="polite"');
@@ -70,5 +94,9 @@ describe("shared note draft", () => {
     expect(composer).toContain("disabled={!ready}");
     expect(composer).toContain('saving ? "Adding…" : "Add"');
     expect(composer).toContain('role="alert"');
+    // The underline is the contrast-safe strong border token.
+    expect(composer).toContain("border-b border-line-2");
+    // Copy follows the device rather than a hardcoded profile name.
+    expect(composer).toContain("target === self");
   });
 });

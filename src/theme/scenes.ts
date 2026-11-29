@@ -7,6 +7,8 @@ import type { SceneKind } from "./themes";
 export interface SceneHandle {
   stop(): void;
   resize(): void;
+  /** React to an OS reduced-motion change while the scene is mounted. */
+  setReduced(reduced: boolean): void;
 }
 
 export interface SceneOptions {
@@ -15,14 +17,24 @@ export interface SceneOptions {
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function loop(draw: (dt: number) => void, fps: number, animate: boolean): { stop(): void } {
-  if (!animate || reducedMotion()) return { stop() {} };
+/** One decision for both the initial frame and later OS setting changes. */
+export function sceneAnimated(animate: boolean, reduced: boolean): boolean {
+  return animate && !reduced;
+}
+
+interface LoopHandle {
+  stop(): void;
+  setReduced(reduced: boolean): void;
+}
+
+function loop(draw: (dt: number) => void, fps: number, animate: boolean): LoopHandle {
   let raf = 0;
   let last = 0;
   let dead = false;
+  let running = sceneAnimated(animate, reducedMotion());
   const tick = (t: number) => {
     raf = 0;
-    if (dead || document.hidden) return;
+    if (dead || !running || document.hidden) return;
     if (t - last >= 1000 / fps) {
       draw(Math.min(0.2, last ? (t - last) / 1000 : 0.05));
       last = t;
@@ -30,15 +42,33 @@ function loop(draw: (dt: number) => void, fps: number, animate: boolean): { stop
     raf = requestAnimationFrame(tick);
   };
   const kick = () => {
-    if (!raf && !dead && !document.hidden) raf = requestAnimationFrame(tick);
+    if (running && !raf && !dead && !document.hidden) raf = requestAnimationFrame(tick);
+  };
+  const pause = () => {
+    running = false;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    // Leave one clean static frame behind instead of a half-drawn animation.
+    draw(0);
   };
   document.addEventListener("visibilitychange", kick);
-  kick();
+  if (running) kick();
   return {
     stop() {
       dead = true;
+      running = false;
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", kick);
+    },
+    setReduced(reduced: boolean) {
+      if (dead || !animate) return;
+      if (reduced) {
+        pause();
+      } else if (!running) {
+        running = true;
+        last = 0;
+        kick();
+      }
     },
   };
 }
@@ -101,7 +131,7 @@ function particles(cv: HTMLCanvasElement, opts: SceneOptions): SceneHandle {
   };
   resize();
   const l = loop(step, 30, opts.animate);
-  return { stop: l.stop, resize };
+  return { stop: l.stop, resize, setReduced: l.setReduced };
 }
 
 // ── Nimbus: dithered halftone cumulus over a night sky ──────────────────────────────────────────
@@ -209,7 +239,7 @@ function clouds(cv: HTMLCanvasElement, opts: SceneOptions): SceneHandle {
     t += dt * 0.05;
     frame();
   }, 8, opts.animate);
-  return { stop: l.stop, resize };
+  return { stop: l.stop, resize, setReduced: l.setReduced };
 }
 
 // ── Uzumaki: faint hand-drawn spirals and wind streaks, drawn once ─────────────────────────────
@@ -304,6 +334,8 @@ function uzumaki(cv: HTMLCanvasElement): SceneHandle {
       clearTimeout(timer);
       timer = window.setTimeout(draw, 300);
     },
+    // A hand-drawn still: there is no rAF loop to stop or restart.
+    setReduced() {},
   };
 }
 

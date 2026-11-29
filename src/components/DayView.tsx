@@ -151,24 +151,40 @@ function CategoryHeader({
   const menuShown = usePresence(menu, MOTION_MS.fast);
   const nameButton = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
-  const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0 });
+  const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0, above: false });
   // Escape closes this menu before the shell can close a whole page.
   useEscapeCloses(menu, () => setMenu(false));
 
   // The popover is portalled to <body>: the header keeps a swipe transform and
   // the sheet blurs, either of which would re-anchor a fixed child on iOS.
+  // Re-measure on scroll/resize so it stays glued to the header, and flip above
+  // it when the viewport has no room below (the TaskRow menu does the same).
   useLayoutEffect(() => {
     if (!menu) return;
-    const rect = nameButton.current?.getBoundingClientRect();
-    const el = popover.current;
-    if (!rect || !el) return;
-    const width = el.offsetWidth;
-    const gap = 4;
-    const edge = 8;
-    setPopoverPos({
-      top: rect.bottom + gap,
-      left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)),
-    });
+    const place = () => {
+      const rect = nameButton.current?.getBoundingClientRect();
+      const el = popover.current;
+      if (!rect || !el) return;
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      const gap = 4;
+      const edge = 8;
+      const below = rect.bottom + gap;
+      const above = rect.top - gap - height;
+      const flip = below + height + edge > window.innerHeight && above >= edge;
+      setPopoverPos({
+        top: flip ? above : below,
+        left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)),
+        above: flip,
+      });
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
   }, [menu]);
 
   const [swipe, setSwipe] = useState<SwipeState>(SWIPE_REST);
@@ -355,9 +371,9 @@ function CategoryHeader({
               role="menu"
               data-popup-open="true"
               style={{ top: popoverPos.top, left: popoverPos.left }}
-              className={`day-pop fixed z-20 w-48 origin-top-left border border-line bg-[var(--pop)] py-1 ${
-                menuShown.closing ? "closing" : ""
-              }`}
+              className={`day-pop fixed z-20 w-48 border border-line bg-[var(--pop)] py-1 ${
+                popoverPos.above ? "origin-bottom-left" : "origin-top-left"
+              } ${menuShown.closing ? "closing" : ""}`}
             >
               <button
                 role="menuitem"
@@ -538,6 +554,7 @@ export function DayView({
   onManageCategories,
   active = true,
   profile,
+  self,
   onProfile,
 }: {
   selected: ISODate;
@@ -549,6 +566,8 @@ export function DayView({
   active?: boolean;
   /** Profile circles live in this header; the shared view renders its own. */
   profile?: SharedProfile;
+  /** Device owner, so the circles read "self"/"other" on either device. */
+  self?: SharedProfile;
   onProfile?: (profile: SharedProfile) => void;
 }) {
   const { data, actions } = useStore();
@@ -566,6 +585,20 @@ export function DayView({
   const [mode, setMode] = useState<CalendarMode>(() =>
     typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)").matches ? "month" : "week",
   );
+  // Follow viewport changes (resize, rotation, desktop window snapping) the
+  // same way the initial media query does, with both listener APIs covered.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(min-width: 1024px)");
+    const update = () => setMode(query.matches ? "month" : "week");
+    update();
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", update);
+      return () => query.removeEventListener("change", update);
+    }
+    query.addListener(update);
+    return () => query.removeListener(update);
+  }, []);
   const [editor, setEditor] = useState<EditorState>(null);
   const editorKey = useRef(0);
   const [shownEditor, setShownEditor] = useState<EditorState>(null);
@@ -742,7 +775,9 @@ export function DayView({
               <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-faint">{rel}</div>
             </div>
             <div className="relative flex shrink-0 items-center gap-2 lg:fixed lg:right-6 lg:top-5 lg:z-30">
-              {profile && onProfile && <ProfileSwitcher value={profile} onChange={onProfile} />}
+              {profile && self && onProfile && (
+                <ProfileSwitcher value={profile} self={self} onChange={onProfile} />
+              )}
               {selected !== today && (
                 <button
                   onClick={() => onSelect(today)}

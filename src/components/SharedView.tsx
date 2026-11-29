@@ -7,6 +7,7 @@ import {
   groupSharedTasks,
   isSharedCategory,
   normalizeSharedView,
+  otherProfile,
   sharedGoalLabel,
   sharedNotesFor,
   tasksForSharedDate,
@@ -30,8 +31,16 @@ import { useTodayTick } from "./shared/todayTick";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { TaskMark } from "./TaskMark";
 
+/** HubClient.sharedView currently takes only a profile; the optional signal is
+ *  honoured by cancel-aware clients, while the sequencer drops stale responses
+ *  for everyone. Keep the call site ready for the abortable client. */
+type SharedViewClient = {
+  sharedView(profile: SharedProfile, signal?: AbortSignal): Promise<SharedViewData>;
+};
+
 /** Flat, theme-coloured placeholders. No bespoke shimmer keyframes: the app's
- *  global reduced-motion rule already governs the one pulse we reuse. */
+ *  global reduced-motion rule already governs the one pulse we reuse. Only the
+ *  very first load shows this — a refresh keeps the real tree mounted. */
 function SharedSkeleton({ pulse }: { pulse: string }) {
   const bar = `rounded-full bg-[var(--hover)] ${pulse}`.trim();
   return (
@@ -45,7 +54,7 @@ function SharedSkeleton({ pulse }: { pulse: string }) {
         <div key={group} className="mb-6">
           <span className={`mb-2 block h-3 w-24 ${bar}`} />
           {[0, 1].map((row) => (
-            <div key={row} className="flex items-center gap-2.5 border-b border-line py-3">
+            <div key={row} className="flex items-center gap-2.5 border-b border-line-2 py-3">
               <span className={`h-4 w-4 shrink-0 ${bar}`} />
               <span className={`h-3 flex-1 ${bar}`} />
             </div>
@@ -56,24 +65,33 @@ function SharedSkeleton({ pulse }: { pulse: string }) {
   );
 }
 
-/** Read-only window onto the other person's planner. The only write it offers
+/** Read-only window onto the paired profile's planner. The only write it offers
  *  is a note addressed to them; tasks and goals are never editable here. */
 export function SharedView({
-  profile,
+  self,
+  draft,
+  onDraft,
   onProfile,
 }: {
-  profile: SharedProfile;
+  /** Device owner, from useSync().currentProfile(). */
+  self: SharedProfile;
+  /** Draft lives in the shell so switching views never clears a half-written note. */
+  draft: string;
+  onDraft: (value: string) => void;
   onProfile: (profile: SharedProfile) => void;
 }) {
   const { client, configured } = useSync();
   const notify = useToast();
   const today = useTodayTick();
+  const other = otherProfile(self);
   const [date, setDate] = useState<ISODate>(() => todayISO());
   const [data, setData] = useState<SharedViewData>(emptySharedView);
+  /** `loading` is only for the first snapshot; `refreshing` never unmounts the tree. */
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const loadedOnce = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Only a successfully loaded snapshot is safe to push to the widget. */
@@ -82,6 +100,7 @@ export function SharedView({
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const followToday = useRef(true);
+  const busy = loading || refreshing;
   const pulse = prefersReducedMotion() ? "" : "animate-pulse";
 
   // A midnight tick rolls an untouched view forward, but never overrides a
@@ -102,19 +121,22 @@ export function SharedView({
     if (!client || !configured) {
       // A cleared/removed hub leaves no stale error behind.
       setLoading(false);
+      setRefreshing(false);
       setError(null);
       setNoteError(null);
       setFresh(false);
       return false;
     }
-    setLoading(true);
+    if (loadedOnce.current) setRefreshing(true);
+    else setLoading(true);
     try {
-      const view = normalizeSharedView(await client.sharedView(profile));
+      const view = normalizeSharedView(await (client as SharedViewClient).sharedView(other, request.signal));
       if (request.isStale()) return false;
       setData(view);
       setFilter((current) => validSharedFilter(current, view.categories));
       setError(null);
       setFresh(true);
+      loadedOnce.current = true;
       return true;
     } catch (cause) {
       if (request.isStale()) return false;
@@ -122,9 +144,12 @@ export function SharedView({
       setError(friendlyHubError(cause));
       return false;
     } finally {
-      if (!request.isStale()) setLoading(false);
+      if (!request.isStale()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [client, configured, profile, sequencer]);
+  }, [client, configured, other, sequencer]);
 
   useEffect(() => {
     void load();
@@ -151,11 +176,11 @@ export function SharedView({
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id)),
     [data.goals, data.categories],
   );
-  const notes = useMemo(() => sharedNotesFor(data.notes, profile), [data.notes, profile]);
+  const notes = useMemo(() => sharedNotesFor(data.notes, other), [data.notes, other]);
   const openCount = dayTasks.filter((task) => !task.done).length;
   const doneCount = dayTasks.length - openCount;
   const isEmpty =
-    !loading &&
+    !busy &&
     !error &&
     configured &&
     data.tasks.length === 0 &&
@@ -167,18 +192,18 @@ export function SharedView({
   // Never push stale or failed data over the bridge: an errored load leaves the
   // last good widget state alone.
   useEffect(() => {
-    if (loading || !fresh || error || !configured || !client) return;
-    pushWidgetSnapshot(sharedWidgetSnapshot(data, profile, date));
-  }, [data, profile, date, loading, fresh, error, configured, client]);
+    if (busy || !fresh || error || !configured || !client) return;
+    pushWidgetSnapshot(sharedWidgetSnapshot(data, other, date));
+  }, [data, other, date, busy, fresh, error, configured, client]);
 
   async function addNote(text: string) {
     if (!client || saving) return;
     setSaving(true);
     setNoteError(null);
     try {
-      await client.addSharedNote(profile, text);
+      await client.addSharedNote(other, text);
       // A draft edited while the request was in flight is the user's newer text.
-      if (shouldClearDraft(draftRef.current, text)) setDraft("");
+      if (shouldClearDraft(draftRef.current, text)) onDraft("");
       if (await load()) {
         notify("Note added", "success");
       } else {
@@ -209,12 +234,13 @@ export function SharedView({
               </div>
             </div>
             <div className="relative flex shrink-0 items-center gap-2 lg:fixed lg:right-6 lg:top-5 lg:z-30">
-              <ProfileSwitcher value={profile} onChange={onProfile} />
+              <ProfileSwitcher value={other} self={self} onChange={onProfile} />
               <button
                 onClick={() => void load()}
+                disabled={busy}
                 aria-label="Refresh shared view"
                 title="Refresh"
-                className="day-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                className="day-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
               >
                 <RefreshCw size={18} />
               </button>
@@ -248,26 +274,27 @@ export function SharedView({
 
       <div className="sheet mt-2 flex-1">
         <div
-          aria-busy={loading}
+          aria-busy={busy}
           className="mx-auto w-full max-w-[560px] px-3 pb-[max(24px,var(--safe-bottom))] pt-3 md:px-6 lg:max-w-[1200px] lg:px-8"
         >
           {!configured && (
             <p role="status" className="page-block mb-4 text-[12px] text-muted">
-              Connect a hub in Settings to see her planner and leave notes.
+              Connect a hub in Settings to see the other planner and leave notes.
             </p>
           )}
           {error && (
             <div
               role="alert"
-              className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-1 pb-3"
+              className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-2 px-1 pb-3"
             >
               <AlertCircle size={16} aria-hidden className="shrink-0 text-rose" />
               <span className="min-w-0 flex-1 text-[12px] leading-snug text-rose">
-                Couldn't reach her planner. {error}
+                Couldn't reach their planner. {error}
               </span>
               <button
                 onClick={() => void load()}
-                className="ui-press min-h-11 shrink-0 px-1 text-[12px] font-semibold text-accent focus-visible:ring-2 focus-visible:ring-accent"
+                disabled={busy}
+                className="ui-press min-h-11 shrink-0 px-1 text-[12px] font-semibold text-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
               >
                 Try again
               </button>
@@ -277,13 +304,20 @@ export function SharedView({
           <div className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
             <span role="status" aria-live="polite" className="text-[12px] text-muted">
               {loading
-                ? "Loading her planner…"
+                ? "Loading their planner…"
                 : error
                   ? "Unavailable"
                   : dayTasks.length === 0
                     ? "No tasks"
                     : `${openCount} open · ${doneCount} done`}
             </span>
+            {/* A refresh only adds this quiet inline hint: the existing tasks,
+                notes and composer stay mounted, so focus and caret survive. */}
+            {refreshing && (
+              <span className={`inline-flex items-center gap-1 text-[11px] text-faint ${pulse}`}>
+                <RefreshCw size={11} aria-hidden /> Refreshing…
+              </span>
+            )}
             <span className="text-[11px] uppercase tracking-wider text-faint">Read only</span>
           </div>
 
@@ -293,7 +327,7 @@ export function SharedView({
             <div className="page-block rounded-xl border border-line px-4 py-6 text-center">
               <p className="text-[14px] font-semibold text-ink">Nothing shared yet</p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted">
-                When {profile === "her" ? "she" : "you"} share tasks, goals and notes, they'll appear here.
+                When they share tasks, goals and notes, they'll appear here.
               </p>
             </div>
           ) : (
@@ -357,7 +391,7 @@ export function SharedView({
                       {section.tasks.map((task) => (
                         <div
                           key={task.id}
-                          className="flex min-h-11 items-center gap-2.5 border-b border-line px-1"
+                          className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"
                         >
                           <span className="flex h-11 w-6 shrink-0 items-center justify-center">
                             <TaskMark done={Boolean(task.done)} size={18} />
@@ -389,7 +423,7 @@ export function SharedView({
                   goals.map((goal) => (
                     <div
                       key={goal.id}
-                      className="flex min-h-11 items-center gap-2.5 border-b border-line px-1"
+                      className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"
                     >
                       <span className="flex h-11 w-6 shrink-0 items-center justify-center">
                         <TaskMark done={Boolean(goal.achievedAt)} size={18} />
@@ -414,7 +448,7 @@ export function SharedView({
                   <p className="px-1 py-3 text-[13px] text-muted">No notes yet. Leave one below.</p>
                 ) : (
                   notes.map((note) => (
-                    <div key={note.id} className="border-b border-line px-1 py-2.5">
+                    <div key={note.id} className="border-b border-line-2 px-1 py-2.5">
                       <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
                         {note.text}
                       </div>
@@ -424,10 +458,11 @@ export function SharedView({
                 )}
                 {/* Only write in this read-only view: a note, through the shared composer. */}
                 <NoteComposer
-                  target={profile}
+                  target={other}
+                  self={self}
                   value={draft}
                   onChange={(value) => {
-                    setDraft(value);
+                    onDraft(value);
                     setNoteError(null);
                   }}
                   onSubmit={addNote}

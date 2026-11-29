@@ -71,6 +71,29 @@ describe("a plus on every category, no docked bar or composer", () => {
     expect(view).toContain("createPortal(");
     expect(view).toContain("day-pop fixed z-20");
   });
+
+  it("keeps that popover anchored on scroll/resize and flips it above when cramped", async () => {
+    const view = await source("./DayView.tsx");
+    expect(view).toContain('window.addEventListener("scroll", place, true)');
+    expect(view).toContain('window.addEventListener("resize", place)');
+    expect(view).toContain('window.removeEventListener("scroll", place, true)');
+    expect(view).toContain('window.removeEventListener("resize", place)');
+    expect(view).toContain("const height = el.offsetHeight;");
+    expect(view).toContain("below + height + edge > window.innerHeight");
+    expect(view).toContain("above >= edge");
+    expect(view).toContain('popoverPos.above ? "origin-bottom-left" : "origin-top-left"');
+  });
+
+  it("follows viewport changes for the calendar week/month mode", async () => {
+    const view = await source("./DayView.tsx");
+    expect(view).toContain('window.matchMedia?.("(min-width: 1024px)").matches');
+    expect(view).toContain('window.matchMedia("(min-width: 1024px)")');
+    expect(view).toContain('query.addEventListener("change", update)');
+    expect(view).toContain("query.removeEventListener(\"change\", update)");
+    expect(view).toContain("query.addListener(update)");
+    expect(view).toContain("query.removeListener(update)");
+    expect(view).toContain('setMode(query.matches ? "month" : "week")');
+  });
 });
 
 describe("the inline field", () => {
