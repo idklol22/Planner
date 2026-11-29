@@ -203,6 +203,26 @@ export interface HubOp {
 export interface Device {
   id: string;
   role: string;
+  /** Which person's data this device owns: "me" or "her". */
+  profile?: string | null;
+}
+
+/** A note left on another person's shared view; never edits their tasks. */
+export interface SharedNote {
+  id: string;
+  author: string;
+  target: string;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
+
+export interface SharedView {
+  tasks: TaskRow[];
+  goals: GoalRow[];
+  categories: CategoryRow[];
+  notes: SharedNote[];
 }
 
 export interface SyncChange {
@@ -277,7 +297,10 @@ export interface CommandInput {
 /** All persistence operations the router needs. */
 export interface HubStore {
   findDeviceByTokenHash(hash: string): Promise<Device | null>;
-  upsertRows(ops: HubOp[]): Promise<UpsertResult>;
+  upsertRows(ops: HubOp[], profile?: string): Promise<UpsertResult>;
+  /** Read-only snapshot of another profile's tasks/goals plus notes left for them. */
+  sharedView(profile: string): Promise<SharedView>;
+  addSharedNote(note: SharedNote): Promise<void>;
   changesSince(seq: number, limit: number): Promise<SyncResult>;
   insertEvent(event: EventInput): Promise<EventResult>;
   eventsSince(since: number | string, limit: number): Promise<EventsResult>;

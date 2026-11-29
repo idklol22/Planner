@@ -14,6 +14,7 @@ import type {
   HubOp,
   HubStore,
   MealRow,
+  SharedNote,
   SyncRow,
   SyncTable,
   TaskRow,
@@ -227,6 +228,14 @@ export function canWriteTable(role: string | null, table: string): boolean {
   return true;
 }
 
+function isProfile(value: unknown): value is "me" | "her" {
+  return value === "me" || value === "her";
+}
+
+function otherProfile(profile: string): "me" | "her" {
+  return profile === "her" ? "me" : "her";
+}
+
 function corsHeaders(request: Request, env: HubConfig): Headers {
   const headers = new Headers();
   const origin = request.headers.get("Origin");
@@ -320,10 +329,13 @@ async function applyWidgetAction(store: HubStore, raw: unknown): Promise<Respons
       return json({ ok: true });
     }
     const updatedAt = nextUpdatedAt(String(task.updatedAt), action.at);
+    // A widget action edits an existing task; keep its owner rather than
+    // reassigning the row to the acting device's profile.
+    const owner = (task as unknown as { profile?: unknown }).profile;
     await store.upsertRows([{
       table: "task",
       row: { ...task, done: action.done, completedAt, updatedAt } as unknown as SyncRow,
-    }]);
+    }], isProfile(owner) ? owner : "me");
     return json({ ok: true });
   }
 
@@ -544,6 +556,7 @@ export async function handle(
           response = error("unauthorized", 401);
         } else {
           const role = device.role ?? "user";
+          const profile = isProfile(device.profile) ? device.profile : "me";
           const isWidgetView = request.method === "GET" && path === "/widget";
           const isWidgetAction = request.method === "POST" && path === "/widget/action";
 
@@ -590,8 +603,40 @@ export async function handle(
               }
               ops.push({ table: op.table, row: pushed as unknown as SyncRow });
             }
-            const { applied, cursor } = await store.upsertRows(ops);
+            const { applied, cursor } = await store.upsertRows(ops, profile);
             response = json({ applied, cursor });
+          } else if (request.method === "GET" && path === "/shared") {
+            if (role !== "user") throw new HttpError("user role required", 403);
+            const target = url.searchParams.get("profile");
+            if (!isProfile(target)) throw new HttpError("profile must be 'me' or 'her'", 400);
+            response = json(await store.sharedView(target));
+          } else if (request.method === "POST" && path === "/shared/notes") {
+            if (role !== "user") throw new HttpError("user role required", 403);
+            const raw = await readJson(request);
+            if (!isRecord(raw)) throw new HttpError("expected a JSON object", 400);
+            const body = normalize(raw);
+            if (typeof body.text !== "string" || body.text.trim() === "") {
+              throw new HttpError("note text required", 400);
+            }
+            if (body.text.length > MAX_TEXT_CHARS) {
+              throw new HttpError(`note text must be at most ${MAX_TEXT_CHARS} characters`, 400);
+            }
+            // Accept the target as `target` or `profile`; default to the other
+            // person. The author always comes from the authenticated device.
+            const requested = body.target ?? body.profile ?? otherProfile(profile);
+            if (!isProfile(requested)) throw new HttpError("target must be 'me' or 'her'", 400);
+            const now = new Date().toISOString();
+            const note: SharedNote = {
+              id: crypto.randomUUID(),
+              author: profile,
+              target: requested,
+              text: body.text,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+            };
+            await store.addSharedNote(note);
+            response = json(note, 201);
           } else if (request.method === "GET" && path === "/sync") {
             const rawSince = url.searchParams.get("since");
             const since = Math.max(0, Number.parseInt(rawSince ?? "0", 10) || 0);

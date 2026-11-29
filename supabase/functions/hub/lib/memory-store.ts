@@ -15,9 +15,12 @@ import type {
   HealthRow,
   FileObject,
   FileStore,
+  GoalRow,
   HubOp,
   HubStore,
   MealRow,
+  SharedNote,
+  SharedView,
   SyncChange,
   SyncResult,
   SyncRow,
@@ -70,17 +73,21 @@ export class MemoryStore implements HubStore {
   private commandOrder = new Map<string, number>();
   private commandSeq = 0;
   private widgetProfile: WidgetProfile | null = null;
+  private sharedNotes: SharedNote[] = [];
 
   async findDeviceByTokenHash(hash: string): Promise<Device | null> {
     const device = this.devices.get(hash);
     if (!device || device.revokedAt) return null;
-    return { id: device.id, role: device.role };
+    return { id: device.id, role: device.role, profile: device.profile ?? "me" };
   }
 
-  async upsertRows(ops: HubOp[]): Promise<UpsertResult> {
+  async upsertRows(ops: HubOp[], profile = "me"): Promise<UpsertResult> {
     const applied: SyncChange[] = [];
     for (const op of ops) {
-      const row = normalize(op.row as unknown as Record<string, unknown>);
+      const incoming = normalize(op.row as unknown as Record<string, unknown>);
+      const row = op.table === "task" || op.table === "goal" || op.table === "category"
+        ? { ...incoming, profile }
+        : incoming;
       const id = String(row.id);
       const updatedAt = String(row.updatedAt);
       let table = this.rows.get(op.table);
@@ -104,6 +111,60 @@ export class MemoryStore implements HubStore {
       applied.push({ table: op.table, row: stored as unknown as SyncChange["row"] });
     }
     return { applied: applied.length, cursor: this.seq, rows: applied };
+  }
+
+  async sharedView(profile: string): Promise<SharedView> {
+    const allCategories = [...(this.rows.get("category")?.values() ?? [])];
+    const isPrivate = (row: Record<string, unknown>): boolean =>
+      row.shared === false || row.shared === 0;
+    const live = (row: Record<string, unknown>): boolean =>
+      row.deletedAt === null || row.deletedAt === undefined;
+    const owned = (row: Record<string, unknown>): boolean =>
+      (row.profile ?? "me") === profile;
+
+    const categories = allCategories
+      .filter((row) => owned(row) && live(row) && !row.archived && !isPrivate(row))
+      .sort((a, b) => Number(a.order) - Number(b.order) || String(a.id).localeCompare(String(b.id)))
+      .map((row) => ({ ...row }) as unknown as CategoryRow);
+    const categoryIds = categories.map((c) => c.id);
+    // Uncategorized tasks may contain private notes: hide them if any private
+    // category exists, matching the Postgres store's rule.
+    const includeUncategorized = !allCategories.some(
+      (row) => owned(row) && live(row) && isPrivate(row),
+    );
+
+    const tasks = [...(this.rows.get("task")?.values() ?? [])]
+      .filter((row) => owned(row) && live(row))
+      .filter((row) =>
+        row.categoryId === null || row.categoryId === undefined
+          ? includeUncategorized
+          : categoryIds.includes(String(row.categoryId))
+      )
+      .sort((a, b) =>
+        String(a.date).localeCompare(String(b.date)) ||
+        Number(a.order) - Number(b.order) ||
+        String(a.id).localeCompare(String(b.id))
+      )
+      .map((row) => ({ ...row }) as unknown as TaskRow);
+
+    const goals = [...(this.rows.get("goal")?.values() ?? [])]
+      .filter((row) => owned(row) && live(row))
+      .filter((row) =>
+        row.scopeCategoryId === null || row.scopeCategoryId === undefined
+          ? true
+          : categoryIds.includes(String(row.scopeCategoryId))
+      )
+      .map((row) => ({ ...row }) as unknown as GoalRow);
+
+    const notes = this.sharedNotes
+      .filter((note) => note.target === profile && !note.deletedAt)
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+      .map((note) => ({ ...note }));
+    return { categories, tasks, goals, notes };
+  }
+
+  async addSharedNote(note: SharedNote): Promise<void> {
+    this.sharedNotes.push({ ...note });
   }
 
   async changesSince(since: number, limit: number): Promise<SyncResult> {
@@ -318,7 +379,7 @@ export class MemoryStore implements HubStore {
 
   async seedDevice(
     token: string,
-    options: { name?: string; revoked?: boolean; role?: string } = {},
+    options: { name?: string; revoked?: boolean; role?: string; profile?: string } = {},
   ): Promise<string> {
     const id = `dev_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
@@ -326,6 +387,7 @@ export class MemoryStore implements HubStore {
     this.devices.set(tokenHash, {
       id,
       role: options.role ?? "user",
+      profile: options.profile ?? "me",
       tokenHash,
       revokedAt: options.revoked ? now : null,
     });

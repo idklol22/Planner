@@ -51,7 +51,7 @@ export async function call(
 export function seedDevice(
   ctx: TestContext,
   token: string,
-  options: { name?: string; revoked?: boolean; role?: string } = {},
+  options: { name?: string; revoked?: boolean; role?: string; profile?: string } = {},
 ): Promise<string> {
   return ctx.store.seedDevice(token, options);
 }

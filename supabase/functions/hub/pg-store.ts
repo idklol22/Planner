@@ -3,8 +3,9 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   ByteRange, CategoryRow, CommandInput, CommandRow, CommandStatus, Device, EventInput, EventResult,
-  EventsResult, FileMeta, FileObject, FileStore, HealthRow, HubOp, HubStore, MealRow, SyncChange,
-  SyncResult, SyncRow, SyncTable, TaskRow, UpsertResult, WidgetProfile,
+  EventsResult, FileMeta, FileObject, FileStore, GoalRow, HealthRow, HubOp, HubStore, MealRow,
+  SharedNote, SharedView, SyncChange, SyncResult, SyncRow, SyncTable, TaskRow, UpsertResult,
+  WidgetProfile,
 } from "./lib/db.ts";
 import { redactCommandPayload, shouldRedactCommand } from "./lib/command-payload.ts";
 import { compareUpdatedAt, normalize } from "./lib/logic.ts";
@@ -17,9 +18,9 @@ export function createServiceClient(url: string, key: string): SupabaseClient {
 type Kind = "s" | "n" | "b" | "j";
 // [camelCase API field, snake_case column, kind]; b = boolean stored as 0/1, j = jsonb
 const COLUMNS: Record<SyncTable, Array<[string, string, Kind]>> = {
-  category: [["id","id","s"],["name","name","s"],["color","color","s"],["icon","icon","s"],["order","order","n"],["linkedSubjectId","linked_subject_id","s"],["archived","archived","b"],["createdAt","created_at","s"],["updatedAt","updated_at","s"],["deletedAt","deleted_at","s"]],
-  task: [["id","id","s"],["title","title","s"],["date","date","s"],["categoryId","category_id","s"],["parentId","parent_id","s"],["seriesId","series_id","s"],["order","order","n"],["done","done","b"],["completedAt","completed_at","s"],["time","time","s"],["durationMin","duration_min","n"],["rrule","rrule","s"],["deadline","deadline","b"],["kind","kind","s"],["note","note_json","j"],["createdAt","created_at","s"],["updatedAt","updated_at","s"],["deletedAt","deleted_at","s"],["archivedAt","archived_at","s"]],
-  goal: [["id","id","s"],["period","period","s"],["metric","metric","s"],["target","target","n"],["scopeCategoryId","scope_category_id","s"],["updatedAt","updated_at","s"],["deletedAt","deleted_at","s"]],
+  category: [["id","id","s"],["name","name","s"],["color","color","s"],["icon","icon","s"],["order","order","n"],["linkedSubjectId","linked_subject_id","s"],["archived","archived","b"],["profile","profile","s"],["shared","shared","b"],["createdAt","created_at","s"],["updatedAt","updated_at","s"],["deletedAt","deleted_at","s"]],
+  task: [["id","id","s"],["title","title","s"],["date","date","s"],["categoryId","category_id","s"],["parentId","parent_id","s"],["seriesId","series_id","s"],["order","order","n"],["done","done","b"],["completedAt","completed_at","s"],["time","time","s"],["durationMin","duration_min","n"],["rrule","rrule","s"],["deadline","deadline","b"],["kind","kind","s"],["note","note_json","j"],["profile","profile","s"],["createdAt","created_at","s"],["updatedAt","updated_at","s"],["deletedAt","deleted_at","s"],["archivedAt","archived_at","s"]],
+  goal: [["id","id","s"],["period","period","s"],["metric","metric","s"],["target","target","n"],["scopeCategoryId","scope_category_id","s"],["profile","profile","s"],["updatedAt","updated_at","s"],["deletedAt","deleted_at","s"]],
   message: [["id","id","s"],["subjectId","subject_id","s"],["topicId","topic_id","s"],["sender","sender","s"],["text","text","s"],["attachments","attachments_json","j"],["createdAt","created_at","s"],["updatedAt","updated_at","s"],["deliveredAt","delivered_at","s"],["deletedAt","deleted_at","s"]],
   meal: [["id","id","s"],["date","date","s"],["slot","slot","s"],["label","label","s"],["kcal","kcal","n"],["protein","protein","n"],["updatedAt","updated_at","s"],["deletedAt","deleted_at","s"],["createdAt","created_at","s"]],
   health: [["id","id","s"],["date","date","s"],["activeKcal","active_kcal","n"],["steps","steps","n"],["exerciseMin","exercise_min","n"],["distanceKm","distance_km","n"],["sleepHours","sleep_hours","n"],["restingHr","resting_hr","n"],["workouts","workouts_json","j"],["source","source","s"],["updatedAt","updated_at","s"],["deletedAt","deleted_at","s"]],
@@ -63,20 +64,34 @@ function commandRow(r: Record<string, unknown>): CommandRow {
   };
 }
 
+function sharedNoteRow(r: Record<string, unknown>): SharedNote {
+  return {
+    id: String(r.id), author: String(r.author), target: String(r.target), text: String(r.text),
+    createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+    deletedAt: r.deleted_at === null || r.deleted_at === undefined ? null : String(r.deleted_at),
+  };
+}
+
 export class PgStore implements HubStore {
   constructor(private db: SupabaseClient) {}
 
   async findDeviceByTokenHash(hash: string): Promise<Device | null> {
-    const { data, error } = await this.db.from("device").select("id, role")
+    const { data, error } = await this.db.from("device").select("id, role, profile")
       .eq("token_hash", hash).is("revoked_at", null).maybeSingle();
     fail(error, "device lookup");
-    return data ? { id: data.id, role: data.role } : null;
+    return data ? { id: data.id, role: data.role, profile: (data.profile as string | null) ?? "me" } : null;
   }
 
-  async upsertRows(ops: HubOp[]): Promise<UpsertResult> {
+  async upsertRows(ops: HubOp[], profile = "me"): Promise<UpsertResult> {
     const rows: SyncChange[] = [];
     for (const op of ops) {
-      const row = normalize(op.row as unknown as Record<string, unknown>);
+      const incoming = normalize(op.row as unknown as Record<string, unknown>);
+      // Ownership is decided by the authenticated device, never by the client
+      // row: a "her" device cannot write into "me" (or vice versa) by spoofing
+      // the field. Other tables have no owner column and are left untouched.
+      const row = op.table === "task" || op.table === "goal" || op.table === "category"
+        ? { ...incoming, profile }
+        : incoming;
       const id = String(row.id);
       const updatedAt = String(row.updatedAt);
       // Health needs the whole stored row so a partial push can merge onto it.
@@ -100,6 +115,77 @@ export class PgStore implements HubStore {
       rows.push({ table: op.table, row: writeRow as unknown as SyncChange["row"] });
     }
     return { applied: rows.length, cursor: await this.maxSeq(), rows };
+  }
+
+  /** Read-only snapshot of `profile`'s data for the other person's view. */
+  async sharedView(profile: string): Promise<SharedView> {
+    const { data: categoryRows, error: catError } = await this.db.from("category")
+      .select("*").eq("profile", profile).eq("shared", 1)
+      .is("deleted_at", null).eq("archived", 0)
+      .order("order").order("id");
+    fail(catError, "shared categories");
+    const categories = (categoryRows ?? []).map((r) =>
+      fromDb("category", r) as unknown as CategoryRow
+    );
+    const categoryIds = categories.map((c) => String(c.id));
+
+    // Uncategorized tasks would leak private notes when a private category
+    // exists, so only surface them when every category is shared.
+    const { data: privateRows, error: privateError } = await this.db.from("category")
+      .select("id").eq("profile", profile).eq("shared", 0)
+      .is("deleted_at", null).limit(1);
+    fail(privateError, "private categories");
+    const includeUncategorized = (privateRows ?? []).length === 0;
+
+    let taskRows: Record<string, unknown>[] = [];
+    if (categoryIds.length > 0) {
+      const { data, error } = await this.db.from("task").select("*")
+        .eq("profile", profile).is("deleted_at", null).in("category_id", categoryIds);
+      fail(error, "shared tasks");
+      taskRows = data ?? [];
+    }
+    if (includeUncategorized) {
+      const { data, error } = await this.db.from("task").select("*")
+        .eq("profile", profile).is("deleted_at", null).is("category_id", null);
+      fail(error, "uncategorized tasks");
+      taskRows = [...taskRows, ...(data ?? [])];
+    }
+
+    let scopedGoals: Record<string, unknown>[] = [];
+    if (categoryIds.length > 0) {
+      const { data, error } = await this.db.from("goal").select("*")
+        .eq("profile", profile).is("deleted_at", null).in("scope_category_id", categoryIds);
+      fail(error, "shared goals");
+      scopedGoals = data ?? [];
+    }
+    const { data: generalGoals, error: goalError } = await this.db.from("goal").select("*")
+      .eq("profile", profile).is("deleted_at", null).is("scope_category_id", null);
+    fail(goalError, "general goals");
+    const { data: noteRows, error: noteError } = await this.db.from("shared_note").select("*")
+      .eq("target", profile).is("deleted_at", null).order("updated_at");
+    fail(noteError, "shared notes");
+
+    taskRows.sort((a, b) =>
+      String(a.date).localeCompare(String(b.date)) ||
+      Number(a.order) - Number(b.order) ||
+      String(a.id).localeCompare(String(b.id))
+    );
+    return {
+      categories,
+      tasks: taskRows.map((r) => fromDb("task", r) as unknown as TaskRow),
+      goals: [...scopedGoals, ...(generalGoals ?? [])]
+        .map((r) => fromDb("goal", r) as unknown as GoalRow),
+      notes: (noteRows ?? []).map((r) => sharedNoteRow(r)),
+    };
+  }
+
+  async addSharedNote(note: SharedNote): Promise<void> {
+    const { error } = await this.db.from("shared_note").insert({
+      id: note.id, author: note.author, target: note.target, text: note.text,
+      created_at: note.createdAt, updated_at: note.updatedAt,
+      deleted_at: note.deletedAt ?? null,
+    });
+    fail(error, "add shared note");
   }
 
   private async maxSeq(): Promise<number> {
