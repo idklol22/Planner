@@ -74,7 +74,8 @@ export const emptySharedView = (): SharedViewData => ({
 });
 
 /** A missing or malformed field is a local problem, never a reason to reject
- *  the whole snapshot. Records without an id are dropped. */
+ *  the whole snapshot. Records without an id are dropped; the pure helpers below
+ *  tolerate absent sort keys too. */
 export function normalizeSharedView(value: unknown): SharedViewData {
   const raw = value && typeof value === "object" ? (value as Partial<SharedViewData>) : {};
   const records = <T extends { id: string }>(field: unknown): T[] =>
@@ -115,11 +116,15 @@ export function sharedGoalLabel(goal: SharedGoal): string {
     : metric;
 }
 
-/** Live tasks on one date, in the order they were authored. */
+/** Live tasks on one date, in the order they were authored.
+ *  Never sorts the caller's array: `.filter` already made a copy. */
 export function tasksForSharedDate(tasks: SharedTask[], date: string): SharedTask[] {
   return tasks
     .filter((task) => !task.deletedAt && !task.archivedAt && task.date === date)
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        (a.order ?? 0) - (b.order ?? 0) || String(a.id).localeCompare(String(b.id)),
+    );
 }
 
 export interface SharedTaskSection {
@@ -128,8 +133,10 @@ export interface SharedTaskSection {
 }
 
 /** Group the day's tasks by category, keeping the category order and putting
- *  uncategorised tasks last. Empty sections are omitted but remain addressable
- *  through the category chips in the UI. */
+ *  uncategorised tasks last. A task whose `categoryId` is not in `categories`
+ *  (a hidden or deleted category) is treated as uncategorised, never as a new
+ *  section. Empty sections are omitted but remain addressable through the
+ *  category chips in the UI. */
 export function groupSharedTasks(
   tasks: SharedTask[],
   categories: SharedCategory[],
@@ -153,9 +160,10 @@ export function groupSharedTasks(
 }
 
 /** Notes addressed to the profile being viewed, oldest first so a newly added
- *  note appears at the bottom next to the input. */
+ *  note appears at the bottom next to the input. A snapshot that is missing a
+ *  timestamp is still renderable: it sorts first instead of throwing. */
 export function sharedNotesFor(notes: SharedNote[], target: SharedProfile): SharedNote[] {
   return notes
     .filter((note) => !note.deletedAt && note.target === target)
-    .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    .sort((a, b) => String(a.updatedAt ?? "").localeCompare(String(b.updatedAt ?? "")));
 }

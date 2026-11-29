@@ -99,13 +99,20 @@ Canonical **shared-snapshot shape** pushed by the app bridge and parsed by both 
 ```
 { "date": "YYYY-MM-DD",
   "heading": "Their day",
+  "tasks": [],
   "categories": [ { "name": "Mathematics", "done": 3, "total": 5 }, ... ],
   "notes": ["Question 4 is the one to check."],
   "theme": { ... } | null }
 ```
 
-`done` is clamped to `total`, and `total` is never negative. This is the shape the two
-Capacitor platforms must agree on; the audit below checks that agreement.
+`tasks` is the legacy row list: the self snapshot fills it, the shared snapshot sends an empty
+array so an old parser cannot show yesterday's self tasks. `done` is clamped to `total`, and
+`total` is never negative. `theme` is **optional** in this
+bridge snapshot: the app currently omits it and native widgets use their bundled Wabi palette.
+When present it uses the same role-token subset as the hub profile (Android reads
+`bg`/`surface`/`text`/`muted`/`accent`/`dark`; iOS decodes a full `ThemeSpec`) — see
+`docs/THEME-TOKENS.md`. The other fields are the shape the two Capacitor platforms must agree on;
+the audit below checks that agreement.
 
 ## Verification
 
@@ -119,7 +126,10 @@ node tests-shared/profile-sharing-audit.mjs --report-only  # always exit 0
 
 It checks that both Capacitor platforms have widget sources, that they parse the same snapshot
 shape, that `category.shared` defaults to true, and that no route can write another profile's
-data. Fix any FAIL before shipping; a FAIL is a contract drift, not a test flake.
+data. Native parsers may carry extra legacy aliases; only the canonical fields are required, so a
+harmless extra key never fails the audit. Fix any FAIL before shipping; a FAIL is a contract
+drift, not a test flake. The extraction helpers are covered by
+`tests-shared/profile-sharing-audit.test.mjs` (`node --test tests-shared/`).
 
 ## Web client (shared across iOS, Android and desktop)
 

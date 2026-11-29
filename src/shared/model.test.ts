@@ -83,6 +83,21 @@ describe("shared task grouping", () => {
     expect(sections.map((s) => s.category?.id ?? null)).toEqual(["one", "two", null]);
     expect(sections[2].tasks.map((t) => t.id)).toEqual(["3"]);
   });
+
+  it("puts a task from a hidden category into Inbox instead of a new section", () => {
+    const sections = groupSharedTasks(
+      [task("hidden", "d", { categoryId: "private" }), task("loose", "d")],
+      [category("one", "One")],
+    );
+    expect(sections.map((s) => s.category?.id ?? null)).toEqual([null]);
+    expect(sections[0].tasks.map((t) => t.id)).toEqual(["hidden", "loose"]);
+  });
+
+  it("does not mutate the caller's task array", () => {
+    const tasks = [task("b", "d", { order: 2 }), task("a", "d", { order: 1 })];
+    tasksForSharedDate(tasks, "d");
+    expect(tasks.map((t) => t.id)).toEqual(["b", "a"]);
+  });
 });
 
 describe("notes", () => {
@@ -95,6 +110,14 @@ describe("notes", () => {
     ];
     notes[3].deletedAt = "2026-11-29T11:00:00Z";
     expect(sharedNotesFor(notes, "her").map((n) => n.text)).toEqual(["first", "second"]);
+  });
+
+  it("renders a note without a timestamp instead of throwing", () => {
+    const notes = [
+      { ...note("late", "her", "dated", "2026-11-29T10:00:00Z") },
+      { ...note("early", "her", "undated", ""), updatedAt: undefined as unknown as string },
+    ];
+    expect(sharedNotesFor(notes, "her").map((n) => n.text)).toEqual(["undated", "dated"]);
   });
 });
 

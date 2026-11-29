@@ -4,9 +4,17 @@
  *  still render `tasks`, while the shared view adds `categories` (done/total)
  *  and `notes`. Both are included in every snapshot so neither bridge has to
  *  change: the self view keeps its task rows, the other view supplies the
- *  counts and note texts the shared widget shows. */
+ *  counts and note texts the shared widget shows.
+ *
+ *  The shape below is the canonical bridge contract (see docs/SHARING.md):
+ *  `date`, `heading`, `tasks`, `categories`, `notes`. `theme` is an optional
+ *  native extension that these builders omit, so both platforms fall back to
+ *  their bundled palette. Native parsers tolerate extra keys, so adding a field
+ *  here is safe; removing or renaming one is not.
+ */
 
 import { todayISO } from "../domain/dates";
+import { activeCategories } from "../domain/tasks";
 import type { AppData } from "../domain/model";
 import {
   groupSharedTasks,
@@ -15,6 +23,13 @@ import {
   type SharedProfile,
   type SharedViewData,
 } from "./model";
+
+/** A row for the legacy task-list parser. Empty `time` means "no time". */
+export interface WidgetTaskRow {
+  title: string;
+  time: string;
+  done: boolean;
+}
 
 export interface WidgetCategoryCount {
   name: string;
@@ -26,12 +41,20 @@ export interface WidgetSnapshot {
   date: string;
   heading: string;
   /** Kept for the existing task-row widget parser. */
-  tasks: Array<{ title: string; time: string; done: boolean }>;
+  tasks: WidgetTaskRow[];
   categories: WidgetCategoryCount[];
   notes: string[];
 }
 
-function countFromGroups(groups: Array<{ name: string; tasks: Array<{ done?: boolean }> }>) {
+interface CountGroup {
+  name: string;
+  tasks: Array<{ done?: boolean }>;
+}
+
+/** Turn ordered groups into the count rows both platforms render. An empty
+ *  group never reaches the bridge, so the widget cannot show a 0/0 progress
+ *  bar. */
+function countFromGroups(groups: CountGroup[]): WidgetCategoryCount[] {
   return groups
     .filter((group) => group.tasks.length > 0)
     .map((group) => ({
@@ -42,7 +65,11 @@ function countFromGroups(groups: Array<{ name: string; tasks: Array<{ done?: boo
 }
 
 /** Today's top-level tasks as they were pushed before profile sharing, plus
- *  the category counts the newer widget reads. */
+ *  the category counts the newer widget reads.
+ *
+ *  Counts follow the day view: active categories in `order`, tasks whose
+ *  category is missing or not active in "Inbox", last. This keeps both
+ *  snapshots in the same order as `groupSharedTasks`. */
 export function selfWidgetSnapshot(data: AppData, date: string = todayISO()): WidgetSnapshot {
   const live = data.tasks
     .filter(
@@ -50,15 +77,21 @@ export function selfWidgetSnapshot(data: AppData, date: string = todayISO()): Wi
         task.date === date && !task.deletedAt && !task.archivedAt && !task.parentId,
     )
     .sort((a, b) => a.order - b.order);
-  const categories = new Map(data.categories.map((category) => [category.id, category.name]));
-  const groups = new Map<string, { name: string; tasks: typeof live }>();
+  const categories = activeCategories(data.categories);
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  const groups = new Map<string, CountGroup>();
   for (const task of live) {
-    const id = task.categoryId ?? "";
-    const name = id ? (categories.get(id) ?? "Inbox") : "Inbox";
-    const group = groups.get(id) ?? { name, tasks: [] };
+    const category = task.categoryId ? byId.get(task.categoryId) : undefined;
+    // Unknown categories are hidden ones from the day view's perspective;
+    // their tasks still belong on the widget, under "Inbox".
+    const key = category?.id ?? "";
+    const group = groups.get(key) ?? { name: category?.name ?? "Inbox", tasks: [] };
     group.tasks.push(task);
-    groups.set(id, group);
+    groups.set(key, group);
   }
+  const ordered = categories.map((category) => groups.get(category.id)).filter((g): g is CountGroup => Boolean(g));
+  const loose = groups.get("");
+  if (loose) ordered.push(loose);
   return {
     date,
     heading: "Today",
@@ -67,7 +100,7 @@ export function selfWidgetSnapshot(data: AppData, date: string = todayISO()): Wi
       time: task.time ?? "",
       done: task.done,
     })),
-    categories: countFromGroups([...groups.values()]),
+    categories: countFromGroups(ordered),
     notes: [],
   };
 }

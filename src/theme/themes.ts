@@ -31,6 +31,23 @@ export interface ThemeTokens {
   flower: string;
 }
 
+/** The subset of semantic roles copied into widget payloads. The keys are the
+ *  JSON field names of `WidgetProfile.theme` / the iOS `ThemeSpec`; the values
+ *  are `ThemeTokens` roles. Android's shared widget reads only
+ *  bg/surface/text/muted/accent plus `dark`. Keep in sync with the app's widget
+ *  builder and docs/THEME-TOKENS.md. */
+export const WIDGET_THEME_TOKENS = {
+  bg: "bg",
+  surface: "surface",
+  text: "text",
+  muted: "textMuted",
+  faint: "textFaint",
+  accent: "accent",
+  accentContrast: "accentContrast",
+} as const satisfies Record<string, keyof ThemeTokens>;
+
+export type WidgetThemeField = keyof typeof WIDGET_THEME_TOKENS;
+
 export type SceneKind = "particles" | "smoke" | "clouds" | "uzumaki";
 
 export interface ThemeDef {

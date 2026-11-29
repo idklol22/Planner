@@ -33,6 +33,12 @@ Body (max 100 KB):
    goals: [{ id: string, categoryId: string, title: string, done: boolean, order: number }]  (max 500) }`
 Stored as is in `widget_profile`. Answers `{"ok": true}`.
 
+The theme's eight fields are the app's semantic role tokens, not arbitrary colours: `muted` is
+`textMuted`, `faint` is `textFaint`, and `dark` comes from `ThemeDef.dark`. The full mapping, which
+tokens each platform reads, and the contrast guarantees are in `docs/THEME-TOKENS.md`. A native
+parser must tolerate a missing `theme` (iOS hub widgets fall back to their bundled palette), and
+must not require a field the app does not send.
+
 ## GET /widget?date=YYYY-MM-DD   (roles `widget` and `user`; 400 without a valid date)
 Built live from the database:
 ```
