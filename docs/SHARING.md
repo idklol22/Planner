@@ -1,0 +1,122 @@
+# Two-person sharing (profiles, privacy, notes, widgets)
+
+Planner keeps **one hub and one database**, with two device profiles: `me` and `her`.
+A profile is stamped on the **device** row, so ownership is decided by the token, never by the
+client. Sync writes to `task`, `goal` and `category` are stamped with the authenticated device's
+profile; a device cannot write into the other person's data by sending a `profile` field.
+
+Migration of record: `supabase/migrations/20261130000001_profile_sharing.sql`
+(apply with `npm run sb:deploy`; do not paste it into a live project by hand).
+
+## Profiles and device tokens
+
+- `device.profile` is `text`; a null/missing value is treated as `me`, so **all existing tokens keep
+  working as "me"**. There is no need to re-register old devices.
+- Each person can have several devices (phone, laptop, widget). Create one token per device.
+- Roles: `user` (full app, required for `/shared` and notes), `harness` (Learn Harness),
+  `widget` (home-screen widget tokens only; every other route answers 403).
+- Tokens are shown **once**. Only their SHA-256 hash is stored. Revoke with
+  `update device set revoked_at = now() where id = '<id>';`.
+
+Existing helper (unchanged, defaults to `me`):
+
+```
+node scripts/supabase-new-device.mjs "<name>"          # role user
+node scripts/supabase-new-device.mjs "<name>" --role harness
+```
+
+New helper for the second person and for extra devices:
+
+```
+node scripts/new-profile-device.mjs "me Mac"   --profile me
+node scripts/new-profile-device.mjs "me iPhone" --profile me --role user
+node scripts/new-profile-device.mjs "her Mac"   --profile her
+node scripts/new-profile-device.mjs "her iPhone" --profile her
+node scripts/new-profile-device.mjs "her Android" --profile her
+```
+
+Each call prints a fresh token and one `insert into device (...)` line. Run that line in the
+Supabase SQL editor, then paste the base URL + matching token into Planner's Settings.
+The script never reads existing tokens or `.env` files, so it cannot leak an existing secret.
+`--role widget` is available for widget-only tokens; a `widget` token cannot read `/shared`.
+
+## Category privacy (shared by default)
+
+- `category.shared` is `integer not null default 1` (the hub stores booleans as `0`/`1`):
+  **every category is shared by default**. `1` = shared, `0` = private.
+- Setting a category's `shared` to `0` hides that category and its tasks from the other person's
+  read-only view. Goals scoped to a hidden category are hidden too.
+- Uncategorized tasks are surfaced only when the viewed profile has **no private categories** at
+  all; otherwise a private note could leak through a category-less task.
+- Deleted and archived categories/tasks are never exposed.
+
+## Read-only cross view
+
+```
+GET /shared?profile=her      # or ?profile=me
+Authorization: Bearer <user-role token>
+```
+
+Returns `{ tasks, goals, categories, notes }` — a snapshot of the **target** profile's shared
+categories, their tasks/goals, plus notes left for that profile. Requires role `user`; widget
+tokens get 403. `profile` must be exactly `me` or `her` (400 otherwise).
+
+This route is **read-only**. There is no `POST /shared` and no route that upserts another
+profile's tasks, goals or categories. The only cross-profile write is a note (below).
+
+## Notes
+
+```
+POST /shared/notes
+Authorization: Bearer <user-role token>
+{ "text": "Question 4 is the one to check.", "target": "her" }
+```
+
+- `author` always comes from the authenticated device; the client cannot spoof it.
+- `target` (or the alias `profile`) defaults to the **other** profile. Notes live in
+  `shared_note` and never edit the other person's tasks/goals/categories.
+- `text` is required, trimmed-non-empty, and capped at 20,000 characters.
+- Notes appear in the `notes` array of `GET /shared?profile=<target>` and in the shared widget.
+
+## Both widgets
+
+**Android** — a compact home-screen widget. The web app pushes a JSON snapshot through the
+Capacitor bridge `PlannerWidget.update({ snapshot })` (`src/plugins/planner-widget.ts`); native
+code stores it in `SharedPreferences(planner_widget)` under key `snapshot` and renders the top
+tasks. Sources: `android/app/src/main/java/dev/planner/app/{WidgetData,PlannerWidget,
+PlannerWidgetReceiver,PlannerWidgetPlugin}.kt` and `res/xml/planner_widget_info.xml`.
+The bridge rejects payloads over 32 KB.
+
+**iOS** — two kinds of widget:
+- Hub-backed Tasks and Calories widgets read `GET /widget` (see `docs/WIDGET-CONTRACT.md`).
+- A shared widget reads the **same bridge snapshot** as Android from the App Group
+  `group.dev.planner.app`, key `planner.shared.snapshot.v1`. Sources:
+  `ios/App/PlannerWidgets/Shared/SharedSnapshot.swift`, `Views/SharedWidgetView.swift`,
+  `Widgets/SharedWidget.swift`, plus `ios/App/App/PlannerWidgetPlugin.swift` in the app target.
+
+Canonical **shared-snapshot shape** pushed by the app bridge and parsed by both platforms:
+
+```
+{ "date": "YYYY-MM-DD",
+  "heading": "Their day",
+  "categories": [ { "name": "Mathematics", "done": 3, "total": 5 }, ... ],
+  "notes": ["Question 4 is the one to check."],
+  "theme": { ... } | null }
+```
+
+`done` is clamped to `total`, and `total` is never negative. This is the shape the two
+Capacitor platforms must agree on; the audit below checks that agreement.
+
+## Verification
+
+No deployment or live Supabase access is needed for the audit:
+
+```
+node tests-shared/profile-sharing-audit.mjs          # human-readable report, exit 1 on failures
+node tests-shared/profile-sharing-audit.mjs --json   # machine-readable
+node tests-shared/profile-sharing-audit.mjs --report-only  # always exit 0
+```
+
+It checks that both Capacitor platforms have widget sources, that they parse the same snapshot
+shape, that `category.shared` defaults to true, and that no route can write another profile's
+data. Fix any FAIL before shipping; a FAIL is a contract drift, not a test flake.
