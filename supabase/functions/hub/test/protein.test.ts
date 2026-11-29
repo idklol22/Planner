@@ -4,6 +4,7 @@ import { call, newContext, seedDevice } from "./helpers";
 
 // pg-store.ts is Deno-only: the virtual module keeps its column map under test
 // without adding a package (same pattern as pg-store.test.ts).
+// @ts-expect-error vitest supports virtual-mock options at runtime; its types omit the third argument.
 vi.mock("@supabase/supabase-js", () => ({ createClient: vi.fn(() => ({})) }), { virtual: true });
 import { PgStore } from "../pg-store";
 

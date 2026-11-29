@@ -5,8 +5,11 @@ A profile is stamped on the **device** row, so ownership is decided by the token
 client. Sync writes to `task`, `goal` and `category` are stamped with the authenticated device's
 profile; a device cannot write into the other person's data by sending a `profile` field.
 
-Migration of record: `supabase/migrations/20261130000001_profile_sharing.sql`
-(apply with `npm run sb:deploy`; do not paste it into a live project by hand).
+Migrations of record: `supabase/migrations/20261130000001_profile_sharing.sql` and
+`supabase/migrations/20261201000001_widget_profile_scope.sql`
+(apply with `npm run sb:deploy`; do not paste them into a live project by hand). The second
+migration gives each person their own `widget_profile` row and adds CHECK constraints for
+`profile in ('me','her')` and `shared in (0,1)`; see `supabase/DEPLOY.md` for the live record.
 
 ## Live hub target
 
@@ -61,6 +64,9 @@ The script never reads existing tokens or `.env` files, so it cannot leak an exi
   all; otherwise a private note could leak through a category-less task.
 - Deleted and archived categories/tasks are never exposed: the hub filters `task.archived_at IS NULL`
   from both shared task queries and ignores archived categories in the private-category probe.
+- The hub's widget list (`listWidgetCategories(profile)`) applies the same two filters — owner
+  **and** `shared = 1` — so one person's private categories never appear in the other person's
+  widget. A legacy category with no `shared` value is treated as shared (the DB default).
 
 ## Ownership of sync rows
 
@@ -69,6 +75,11 @@ The script never reads existing tokens or `.env` files, so it cannot leak an exi
 - For `task`, `goal` and `category`, an existing row keeps its owner: if the stored owner is another
   valid profile, the whole operation is rejected with **403** (no partial write, no change log
   entry). Legacy rows with a null owner count as `me`.
+- Ownership is pre-validated for **all** ops before any write: both stores read and check every op
+  first, then apply the batch. A multi-op push whose last row belongs to the other person leaves
+  neither the earlier rows nor their change log entries behind.
+- `ownerProfile()` normalises missing/invalid owners to `me` in code for legacy rows, while new
+  writes are constrained in Postgres to exactly `me` or `her`.
 - The static audit enumerates every `upsertRows()` call site and rejects any call that does not pass
   the device profile, or that writes a row fetched by ID without an ownership comparison.
 
@@ -120,10 +131,12 @@ The bridge rejects payloads over 32 KB.
 
 **iOS** — two kinds of widget:
 - Hub-backed Tasks and Calories widgets read `GET /widget` (see `docs/WIDGET-CONTRACT.md`).
-  Widget routes are profile-scoped: `GET /widget` lists only the token owner's tasks,
-  `POST /widget/action` refuses to change a task owned by another profile (404), and
+  Widget routes are profile-scoped: `GET /widget` lists only the token owner's tasks and shared
+  categories, and reads that owner's `widget_profile` row; `PUT /widget/profile` writes only that
+  owner's row. `POST /widget/action` refuses to change a task owned by another profile (404), and
   `POST /widget/token` stamps the new widget device with the requesting profile without revoking
-  the other person's widget.
+  the other person's widget. Neither person's theme, calorie goal or private categories can reach
+  the other's widget.
 - A shared widget reads the **same bridge snapshot** as Android from the App Group
   `group.dev.planner.app`, key `planner.shared.snapshot.v1`. Sources:
   `ios/App/PlannerWidgets/Shared/SharedSnapshot.swift`, `Views/SharedWidgetView.swift`,
@@ -180,12 +193,14 @@ node tests-shared/profile-sharing-audit.mjs --report-only  # always exit 0
 ```
 
 It checks that both Capacitor platforms have widget sources, that they parse the same snapshot
-shape, that `category.shared` defaults to true, that no route can write another profile's data,
-that every `upsertRows()` call passes the device profile, that fetched rows get an ownership check,
-that both stores filter archived and cross-profile rows, and that notes are trimmed and counted in
-code points. Native parsers may carry extra legacy aliases; only the canonical fields are required,
-so a harmless extra key never fails the audit. Fix any FAIL before shipping; a FAIL is a contract
-drift, not a test flake. The extraction helpers are covered by
+shape (including the required top-level `profile` key), that `category.shared` defaults to true,
+that no route can write another profile's data, that every `upsertRows()` call passes the device
+profile, that fetched rows get an ownership check, that batch ownership is validated before any
+write, that both stores filter archived and cross-profile rows (including widget tasks, categories
+and profiles), that invalid owners are constrained in the database, and that notes are trimmed and
+counted in code points. Native parsers may carry extra legacy aliases; only the canonical fields
+are required, so a harmless extra key never fails the audit. Fix any FAIL before shipping; a FAIL
+is a contract drift, not a test flake. The extraction helpers are covered by
 `tests-shared/profile-sharing-audit.test.mjs` (`node --test tests-shared/`); the runtime behaviour
 is covered by `npm run test:sb`.
 

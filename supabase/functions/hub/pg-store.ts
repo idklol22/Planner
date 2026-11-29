@@ -7,7 +7,7 @@ import type {
   SharedNote, SharedView, SyncChange, SyncResult, SyncRow, SyncTable, TaskRow, UpsertResult,
   WidgetProfile,
 } from "./lib/db.ts";
-import { ownerProfile, OwnershipError } from "./lib/db.ts";
+import { isOwnedTable, ownerProfile, OwnershipError } from "./lib/db.ts";
 import { redactCommandPayload, shouldRedactCommand } from "./lib/command-payload.ts";
 import { compareUpdatedAt, normalize } from "./lib/logic.ts";
 import { mergeHealthPush, type HealthPushRow } from "./lib/widget.ts";
@@ -84,34 +84,45 @@ export class PgStore implements HubStore {
   }
 
   async upsertRows(ops: HubOp[], profile = "me"): Promise<UpsertResult> {
-    const rows: SyncChange[] = [];
+    const owner = ownerProfile(profile);
+    // Pass 1: read and authorise EVERY op before the first write. A batch that
+    // contains one foreign owned row is rejected whole — no earlier row and no
+    // change log entry is left behind.
+    const prepared: Array<{
+      op: HubOp;
+      row: Record<string, unknown>;
+      id: string;
+      updatedAt: string;
+      existing: Record<string, unknown> | null;
+    }> = [];
     for (const op of ops) {
       const incoming = normalize(op.row as unknown as Record<string, unknown>);
       // Ownership is decided by the authenticated device, never by the client
       // row: a "her" device cannot write into "me" (or vice versa) by spoofing
       // the field. Other tables have no owner column and are left untouched.
-      const owned = op.table === "task" || op.table === "goal" || op.table === "category";
-      const row = owned ? { ...incoming, profile: ownerProfile(profile) } : incoming;
+      const row = isOwnedTable(op.table) ? { ...incoming, profile: owner } : incoming;
       const id = String(row.id);
       const updatedAt = String(row.updatedAt);
-      // Health needs the whole stored row so a partial push can merge onto it.
-      // Owned tables need the stored profile to reject a cross-profile rewrite.
+      // Health needs the whole stored row so a partial push can merge onto it;
+      // owned tables need the stored profile to reject a cross-profile rewrite.
       const { data: existing, error: e1 } = await this.db.from(op.table)
-        .select(op.table === "health" ? "*" : owned ? "updated_at, profile" : "updated_at")
-        .eq("id", id).maybeSingle();
+        .select("*").eq("id", id).maybeSingle();
       fail(e1, `read ${op.table}`);
-      if (owned && existing) {
-        const storedOwner = ownerProfile((existing as Record<string, unknown>).profile);
-        if (storedOwner !== ownerProfile(profile)) {
-          throw new OwnershipError(`${op.table} ${id} belongs to another profile`);
-        }
+      if (isOwnedTable(op.table) && existing && ownerProfile(existing.profile) !== owner) {
+        throw new OwnershipError(`${op.table} ${id} belongs to another profile`);
       }
+      prepared.push({ op, row, id, updatedAt, existing: existing as Record<string, unknown> | null });
+    }
+
+    // Pass 2: the whole batch has been authorised, so apply it.
+    const rows: SyncChange[] = [];
+    for (const { op, row, id, updatedAt, existing } of prepared) {
       if (existing && compareUpdatedAt(updatedAt, existing.updated_at) < 0) continue;
       // Do the read-merge-write here (not in the router) so the freshest stored
       // row is used at write time and concurrent pushes stay last-write-wins.
       const writeRow = op.table === "health"
         ? (mergeHealthPush(
-            existing ? fromDb("health", existing as Record<string, unknown>) as unknown as HealthRow : null,
+            existing ? fromDb("health", existing) as unknown as HealthRow : null,
             row as unknown as HealthPushRow,
           ) as unknown as Record<string, unknown>)
         : row;
@@ -363,8 +374,11 @@ export class PgStore implements HubStore {
     return out.slice(0, 1000);
   }
 
-  async listWidgetCategories(): Promise<CategoryRow[]> {
+  async listWidgetCategories(profile = "me"): Promise<CategoryRow[]> {
+    // Only the token owner's shared categories may reach the widget; private
+    // rows (shared = 0) stay invisible even though they belong to the same user.
     const { data, error } = await this.db.from("category").select("*")
+      .eq("profile", ownerProfile(profile)).eq("shared", 1)
       .is("deleted_at", null).eq("archived", 0)
       .order("order").order("id");
     fail(error, "widget categories");
@@ -378,22 +392,27 @@ export class PgStore implements HubStore {
     return (data ?? []).map((r) => fromDb("meal", r) as unknown as MealRow);
   }
 
-  async getWidgetProfile(): Promise<WidgetProfile | null> {
+  async getWidgetProfile(profile = "me"): Promise<WidgetProfile | null> {
+    const owner = ownerProfile(profile);
     const { data, error } = await this.db.from("widget_profile")
-      .select("id, data_json, updated_at").eq("id", "default").maybeSingle();
+      .select("id, profile, data_json, updated_at")
+      .eq("id", "default").eq("profile", owner).maybeSingle();
     fail(error, "widget profile");
     return data
       ? {
           id: String(data.id),
+          profile: owner,
           data: (data.data_json ?? {}) as Record<string, unknown>,
           updatedAt: String(data.updated_at),
         }
       : null;
   }
 
-  async putWidgetProfile(data: Record<string, unknown>): Promise<void> {
+  async putWidgetProfile(profile: string, data: Record<string, unknown>): Promise<void> {
+    const owner = ownerProfile(profile);
     const { error } = await this.db.from("widget_profile").upsert({
       id: "default",
+      profile: owner,
       data_json: data,
       updated_at: new Date().toISOString(),
     });

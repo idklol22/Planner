@@ -772,8 +772,8 @@ export async function handle(
 
             const tasks = await store.listWidgetTasks(date as string, profile);
             const [widgetProfile, categories, meals, health] = await Promise.all([
-              store.getWidgetProfile(),
-              store.listWidgetCategories(),
+              store.getWidgetProfile(profile),
+              store.listWidgetCategories(profile),
               store.listWidgetMeals(date as string),
               store.getSyncRow("health", `health_${date}`),
             ]);
@@ -813,7 +813,7 @@ export async function handle(
             }
             const validated = validateWidgetProfile(body);
             if (!validated.ok) throw new HttpError("profile: " + validated.error, 400);
-            await store.putWidgetProfile(validated.data);
+            await store.putWidgetProfile(profile, validated.data);
             response = json({ ok: true });
           } else {
             response = error("not found", 404);

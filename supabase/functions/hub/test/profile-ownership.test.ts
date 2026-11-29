@@ -169,6 +169,114 @@ describe("widget reads and actions are scoped to the device profile", () => {
   });
 });
 
+describe("widget preferences and categories are profile-scoped", () => {
+  const ctx = newContext();
+  const ME = "scope-me";
+  const HER = "scope-her";
+  interface WidgetView {
+    theme: Record<string, unknown> | null;
+    calories: { goal: number | null };
+    categories: Array<{ id: string }>;
+  }
+  const theme = (bg: string) => ({
+    bg,
+    surface: "#111111",
+    text: "#ffffff",
+    muted: "#aaaaaa",
+    faint: "#666666",
+    accent: "#00ff00",
+    accentContrast: "#000000",
+    dark: true,
+  });
+  const prefs = (goal: number, bg: string) => ({
+    calorieGoal: goal,
+    theme: theme(bg),
+    goals: [{ id: "g1", categoryId: "me-shared", title: "Goal", done: false, order: 0 }],
+  });
+
+  beforeAll(async () => {
+    await seedDevice(ctx, ME, { profile: "me" });
+    await seedDevice(ctx, HER, { profile: "her" });
+    expect((await call(ctx, "/widget/profile", {
+      method: "PUT", token: ME, body: prefs(1500, "#111111"),
+    })).status).toBe(200);
+    expect((await call(ctx, "/widget/profile", {
+      method: "PUT", token: HER, body: prefs(2500, "#222222"),
+    })).status).toBe(200);
+    await push(ctx, ME, "category", category("me-shared", T1, { shared: true }));
+    await push(ctx, ME, "category", category("me-private", T1, { shared: false }));
+    await push(ctx, HER, "category", category("her-shared", T2, { shared: true }));
+  });
+
+  async function view(token: string): Promise<WidgetView> {
+    const response = await call(ctx, `/widget?date=${DATE}`, { token });
+    expect(response.status).toBe(200);
+    return (await response.json()) as WidgetView;
+  }
+
+  it("reads only the requesting owner's widget profile", async () => {
+    expect((await view(ME)).calories.goal).toBe(1500);
+    expect((await view(HER)).calories.goal).toBe(2500);
+    expect((await view(ME)).theme?.bg).toBe("#111111");
+    expect((await view(HER)).theme?.bg).toBe("#222222");
+  });
+
+  it("does the same for widget-only tokens", async () => {
+    const meToken = ((await (await call(ctx, "/widget/token", { method: "POST", token: ME })).json()) as { token: string }).token;
+    const herToken = ((await (await call(ctx, "/widget/token", { method: "POST", token: HER })).json()) as { token: string }).token;
+    expect((await view(meToken)).calories.goal).toBe(1500);
+    expect((await view(herToken)).calories.goal).toBe(2500);
+  });
+
+  it("lists only the requesting owner's shared categories", async () => {
+    expect((await view(ME)).categories.map((entry) => entry.id)).toEqual(["me-shared"]);
+    expect((await view(HER)).categories.map((entry) => entry.id)).toEqual(["her-shared"]);
+  });
+
+  it("a PUT with a spoofed owner field cannot overwrite another profile's preferences", async () => {
+    expect((await call(ctx, "/widget/profile", {
+      method: "PUT",
+      token: HER,
+      body: { ...prefs(9999, "#ff0000"), profile: "me" },
+    })).status).toBe(200);
+    expect((await view(ME)).calories.goal).toBe(1500);
+    expect((await view(HER)).calories.goal).toBe(9999);
+  });
+});
+
+describe("multi-op /ops batches are atomic on ownership rejection", () => {
+  const ctx = newContext();
+  const ME = "batch-me";
+  const HER = "batch-her";
+
+  beforeAll(async () => {
+    await seedDevice(ctx, ME, { profile: "me" });
+    await seedDevice(ctx, HER, { profile: "her" });
+    await push(ctx, ME, "task", task("foreign-task", T1));
+  });
+
+  it("leaves neither earlier rows nor change log entries behind", async () => {
+    const response = await call(ctx, "/ops", {
+      method: "POST",
+      token: HER,
+      body: {
+        ops: [
+          { table: "meal", row: meal("batch-meal", T3) },
+          { table: "task", row: task("batch-own", T3) },
+          { table: "task", row: task("foreign-task", T3) },
+        ],
+      },
+    });
+    expect(response.status).toBe(403);
+    expect(ctx.store.getRow("meal", "batch-meal")).toBeUndefined();
+    expect(ctx.store.getRow("task", "batch-own")).toBeUndefined();
+    expect(ctx.store.getChangeLog("meal", "batch-meal")).toHaveLength(0);
+    expect(ctx.store.getChangeLog("task", "batch-own")).toHaveLength(0);
+    expect(ctx.store.getRow("task", "foreign-task")).toMatchObject({ profile: "me", updatedAt: T1 });
+    expect(ctx.store.getChangeLog("task", "foreign-task")).toHaveLength(1);
+  });
+});
+
 describe("/sync is profile-scoped", () => {
   const ctx = newContext();
   const ME = "sync-owner-me";

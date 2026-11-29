@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 // pg-store.ts is Deno-only and @supabase/supabase-js is not installed in this
 // workspace. A virtual module keeps the Postgres store's completion path under
 // test without adding a package or deploying anything.
+// @ts-expect-error vitest supports virtual-mock options at runtime; its types omit the third argument.
 vi.mock("@supabase/supabase-js", () => ({ createClient: vi.fn(() => ({})) }), { virtual: true });
 
 import { PgStore } from "../pg-store";
@@ -400,5 +401,122 @@ describe("PgStore.completeCommand", () => {
 
     expect(patch()).toMatchObject({ status: "done" });
     expect(patch()).not.toHaveProperty("payload_json");
+  });
+});
+
+describe("PgStore batch atomicity", () => {
+  type Row = Record<string, unknown>;
+
+  it("writes nothing when a later op belongs to another profile", async () => {
+    const UPDATED = "2026-12-01T00:00:00.000Z";
+    let currentId = "";
+    const upserts: Row[] = [];
+    const logInserts: Row[] = [];
+    const builder = {
+      select: vi.fn(() => builder),
+      eq: vi.fn((column: string, value: unknown) => {
+        if (column === "id") currentId = String(value);
+        return builder;
+      }),
+      maybeSingle: vi.fn(async () => currentId === "foreign"
+        ? { data: { id: "foreign", updated_at: UPDATED, profile: "me" }, error: null }
+        : { data: null, error: null }),
+      upsert: vi.fn(async (row: Row) => {
+        upserts.push(row);
+        return { error: null };
+      }),
+      insert: vi.fn(async (row: Row) => {
+        logInserts.push(row);
+        return { error: null };
+      }),
+      order: vi.fn(() => builder),
+      limit: vi.fn(async () => ({ data: [], error: null })),
+    };
+
+    await expect(storeFor({ from: vi.fn(() => builder) }).upsertRows([
+      { table: "task", row: { id: "own", updatedAt: UPDATED } as never },
+      { table: "meal", row: { id: "meal", updatedAt: UPDATED } as never },
+      { table: "task", row: { id: "foreign", updatedAt: UPDATED } as never },
+    ], "her")).rejects.toThrow(/another profile/);
+    expect(upserts).toHaveLength(0);
+    expect(logInserts).toHaveLength(0);
+  });
+});
+
+describe("PgStore widget scoping", () => {
+  type Row = Record<string, unknown>;
+  type Filter = [string, unknown];
+  const UPDATED = "2026-12-01T00:00:00.000Z";
+
+  function widgetClient(rows: Record<string, Row[]>) {
+    const calls: Array<{ table: string; filters: Filter[] }> = [];
+    const upserts: Row[] = [];
+    const client = {
+      from: vi.fn((table: string) => {
+        const filters: Filter[] = [];
+        const matches = (row: Row) => filters.every(([column, value]) =>
+          value === null ? row[column] === null || row[column] === undefined : row[column] === value,
+        );
+        const builder: Record<string, unknown> = {
+          select: () => builder,
+          eq: (column: string, value: unknown) => {
+            filters.push([column, value]);
+            return builder;
+          },
+          is: (column: string, value: unknown) => {
+            filters.push([column, value]);
+            return builder;
+          },
+          order: () => builder,
+          maybeSingle: async () => {
+            calls.push({ table, filters: [...filters] });
+            return { data: (rows[table] ?? []).find(matches) ?? null, error: null };
+          },
+          then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => {
+            calls.push({ table, filters: [...filters] });
+            return Promise.resolve({
+              data: (rows[table] ?? []).filter(matches),
+              error: null,
+            }).then(resolve, reject);
+          },
+          upsert: async (row: Row) => {
+            upserts.push(row);
+            return { error: null };
+          },
+        };
+        return builder;
+      }),
+    };
+    return { client, calls, upserts };
+  }
+
+  it("lists only the owner's shared widget categories", async () => {
+    const { client, calls } = widgetClient({
+      category: [
+        { id: "me-shared", profile: "me", shared: 1, archived: 0, deleted_at: null, order: 0 },
+        { id: "me-private", profile: "me", shared: 0, archived: 0, deleted_at: null, order: 1 },
+        { id: "her-shared", profile: "her", shared: 1, archived: 0, deleted_at: null, order: 2 },
+      ],
+    });
+    const categories = await storeFor(client).listWidgetCategories("me");
+    expect(categories.map((c) => c.id)).toEqual(["me-shared"]);
+    expect(calls[0].table).toBe("category");
+    expect(calls[0].filters).toEqual(expect.arrayContaining([
+      ["profile", "me"], ["shared", 1], ["archived", 0],
+    ]));
+  });
+
+  it("reads and writes only the owner's widget profile row", async () => {
+    const { client, calls, upserts } = widgetClient({
+      widget_profile: [{ id: "default", profile: "me", data_json: { calorieGoal: 1500 }, updated_at: UPDATED }],
+    });
+    const store = storeFor(client);
+    expect(await store.getWidgetProfile("me")).toMatchObject({ profile: "me", data: { calorieGoal: 1500 } });
+    expect(await store.getWidgetProfile("her")).toBeNull();
+    expect(calls.map((call) => call.filters.find(([column]) => column === "profile")?.[1]))
+      .toEqual(["me", "her"]);
+    await store.putWidgetProfile("her", { calorieGoal: 2500 });
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0]).toMatchObject({ id: "default", profile: "her", data_json: { calorieGoal: 2500 } });
   });
 });

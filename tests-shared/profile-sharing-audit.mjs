@@ -5,7 +5,7 @@
 //
 // The helpers are exported so tests-shared/profile-sharing-audit.test.mjs can
 // prove they do not report harmless differences as FAILs.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,6 +16,7 @@ export const ROOT = resolve(dirname(SCRIPT), "..");
 export const REQUIRED_SNAPSHOT_KEYS = [
   "date",
   "heading",
+  "profile",
   "categories",
   "name",
   "done",
@@ -101,17 +102,17 @@ function splitArgs(text) {
   return parts;
 }
 
-/** Every `store.upsertRows(...)` call site, with its top-level arguments.
- *  The static audit must enumerate all of them, not just the /ops route. */
-export function upsertCallSites(logic) {
+/** Every `store.<method>(...)` call site, with its top-level arguments.
+ *  The static audit must enumerate all call sites, not just the /ops route. */
+export function callSites(source, method) {
   const sites = [];
-  const re = /store\.upsertRows\(/g;
-  for (const match of logic.matchAll(re)) {
+  const re = new RegExp(`store\\.${method}\\(`, "g");
+  for (const match of source.matchAll(re)) {
     let depth = 1;
     let quote = null;
     let i = match.index + match[0].length;
-    while (i < logic.length && depth > 0) {
-      const ch = logic[i];
+    while (i < source.length && depth > 0) {
+      const ch = source[i];
       if (quote) {
         if (ch === "\\") i += 2;
         else {
@@ -126,10 +127,114 @@ export function upsertCallSites(logic) {
       i += 1;
     }
     const end = depth === 0 ? i - 1 : i;
-    const args = splitArgs(logic.slice(match.index + match[0].length, end)).map((a) => a.trim());
+    const args = splitArgs(source.slice(match.index + match[0].length, end)).map((a) => a.trim());
     sites.push({ at: match.index, args, second: args[1] ?? null });
   }
   return sites;
+}
+
+export const upsertCallSites = (logic) => callSites(logic, "upsertRows");
+
+/** Body of an `async name(...)` class method, up to the next class method. */
+export function methodBody(src, name) {
+  const at = src.indexOf(`async ${name}(`);
+  if (at < 0) return "";
+  const next = src.indexOf("\n  async ", at + 1);
+  return src.slice(at, next < 0 ? at + 4000 : next);
+}
+
+/** A batch is atomic only if every ownership check runs before the first write
+ *  or change-log entry. Both stores must prepare/validate all ops first. */
+export function auditBatchAtomicity(src, name = "store") {
+  const body = methodBody(src, "upsertRows");
+  const failures = [];
+  if (!body) return { ok: false, failures: [`${name}: upsertRows() not found`] };
+  const checks = [...body.matchAll(/throw new OwnershipError/g)].map((m) => m.index);
+  const writeRes = [/\.upsert\(/g, /\.insert\(\s*\{\s*table_name/g, /table\.set\(/g, /changeLog\.push\(/g];
+  const writes = writeRes.flatMap((re) => [...body.matchAll(re)].map((m) => m.index));
+  const lastCheck = checks.length ? Math.max(...checks) : -1;
+  const firstWrite = writes.length ? Math.min(...writes) : Infinity;
+  if (!checks.length) failures.push(`${name}: no ownership rejection in upsertRows()`);
+  if (lastCheck > firstWrite) {
+    failures.push(`${name}: an ownership rejection can follow a write (batch is not atomic)`);
+  }
+  if (!/for \(const op of ops\)/.test(body)) {
+    failures.push(`${name}: no pre-validation pass over all ops before writing`);
+  }
+  return {
+    ok: failures.length === 0,
+    failures,
+    detail: failures.length ? failures.join("; ") : `${name}: all ops validated before the first write`,
+  };
+}
+
+/** Store-side scoping: owner rejection, /sync, widget tasks/categories/profile. */
+export function auditStoreScoping(pg, mem) {
+  const failures = [];
+  for (const [name, src] of [["pg", pg], ["memory", mem]]) {
+    if (!/OwnershipError/.test(src)) failures.push(`${name}: no ownership rejection`);
+    if (!/changesSince\([\s\S]{0,3000}ownerProfile\(profile\)/.test(src)) {
+      failures.push(`${name}: /sync does not filter owned rows by profile`);
+    }
+    if (!/listWidgetTasks\([\s\S]{0,600}ownerProfile\(profile\)/.test(src)) {
+      failures.push(`${name}: widget tasks are not scoped to the profile`);
+    }
+    if (!/replaceWidgetDevice\([^)]*profile/.test(src)) {
+      failures.push(`${name}: widget device is not stamped with the profile`);
+    }
+    const cats = methodBody(src, "listWidgetCategories");
+    const get = methodBody(src, "getWidgetProfile");
+    const put = methodBody(src, "putWidgetProfile");
+    if (!cats || !/ownerProfile\(profile\)/.test(cats)) {
+      failures.push(`${name}: widget categories are not filtered by the device profile`);
+    }
+    if (name === "pg") {
+      if (!/\.eq\("shared",\s*1\)/.test(cats)) {
+        failures.push(`${name}: widget categories are not filtered to shared = 1`);
+      }
+      if (!/\.eq\("profile",\s*owner\)/.test(get)) {
+        failures.push(`${name}: widget profile read is not scoped to the owner`);
+      }
+      if (!/profile:\s*owner/.test(put)) {
+        failures.push(`${name}: widget profile write is not stamped with the owner`);
+      }
+    } else {
+      if (!/shared === 1/.test(cats)) {
+        failures.push(`${name}: widget categories are not filtered to shared = 1`);
+      }
+      if (!/widgetProfiles\.get\(ownerProfile\(profile\)\)/.test(get)) {
+        failures.push(`${name}: widget profile read is not scoped to the owner`);
+      }
+      if (!/widgetProfiles\.set\(owner/.test(put)) {
+        failures.push(`${name}: widget profile write is not stamped with the owner`);
+      }
+    }
+  }
+  return {
+    ok: failures.length === 0,
+    failures,
+    detail: failures.length ? failures.join("; ") : "pg and memory stores scope owner, sync and every widget read/write",
+  };
+}
+
+/** Canonical owner/privacy values must also be enforced by Postgres. */
+export function auditDbConstraints(sqlSources) {
+  const sql = sqlSources.join("\n");
+  const failures = [];
+  if (!/check\s*\(\s*profile\s+in\s*\(\s*'me'\s*,\s*'her'\s*\)\s*\)/i.test(sql)) {
+    failures.push("no DB CHECK constraint for profile in ('me','her')");
+  }
+  if (!/check\s*\(\s*shared\s+in\s*\(\s*0\s*,\s*1\s*\)\s*\)/i.test(sql)) {
+    failures.push("no DB CHECK constraint for shared in (0,1)");
+  }
+  if (!/information_schema\.columns[\s\S]{0,400}data_type\s*=\s*'boolean'/i.test(sql)) {
+    failures.push("no guarded boolean-to-integer conversion for category.shared");
+  }
+  return {
+    ok: failures.length === 0,
+    failures,
+    detail: failures.length ? failures.join("; ") : "DB CHECKs for owner/shared + guarded boolean conversion",
+  };
 }
 
 /** Static check of the hub routes: /shared is a read, notes are the only
@@ -186,8 +291,37 @@ export function auditRoutes(logic) {
   if (logic.includes("/widget/token") && !/replaceWidgetDevice\([^;]*,\s*profile\s*\)/.test(logic)) {
     failures.push("widget device creation is not scoped to the device profile");
   }
-  if (logic.includes("/widget?") && !/listWidgetTasks\([^)]*,\s*profile\s*\)/.test(logic)) {
-    failures.push("widget task list is not scoped to the device profile");
+  // Enumerate the widget routes instead of looking for a literal "/widget?"
+  // (the real router sees a pathname without the query string). Routes are
+  // matched both by exact paths and by the router's isWidgetView/isWidgetAction
+  // variables, so a new variable-based route cannot slip past the audit.
+  const widgetRoutes = [
+    { method: "GET", path: "/widget" },
+    { method: "POST", path: "/widget/action" },
+    { method: "POST", path: "/widget/token" },
+    { method: "PUT", path: "/widget/profile" },
+  ];
+  for (const route of widgetRoutes) {
+    if (!routes.some((r) => r.method === route.method && r.path === route.path)) {
+      failures.push(`widget route ${route.method} ${route.path} missing`);
+    }
+  }
+  const extraWidgetRoutes = routes.filter(
+    (r) => r.path.startsWith("/widget/") && !widgetRoutes.some((w) => w.method === r.method && w.path === r.path),
+  );
+  if (extraWidgetRoutes.length) {
+    failures.push(`unexpected widget route(s): ${extraWidgetRoutes.map((r) => `${r.method} ${r.path}`).join(", ")}`);
+  }
+  // Every call to a profile-scoped widget store method must pass the device
+  // profile, regardless of which route (exact or variable) contains it.
+  for (const method of [
+    "getWidgetProfile", "listWidgetCategories", "listWidgetTasks", "putWidgetProfile", "replaceWidgetDevice",
+  ]) {
+    for (const site of callSites(logic, method)) {
+      if (!/\bprofile\b/.test(site.args.join(" "))) {
+        failures.push(`store.${method}() at offset ${site.at} is not scoped to the device profile`);
+      }
+    }
   }
   if (logic.includes('path === "/sync"') && !/changesSince\([^)]*,\s*profile\s*\)/.test(logic)) {
     failures.push("/sync is not scoped to the device profile");
@@ -292,26 +426,31 @@ export function runAudit(root = ROOT) {
     auditRoutes(read("supabase/functions/hub/lib/logic.ts", root) ?? ""),
   );
 
-  check("Both stores reject cross-profile rewrites and scope sync/widget rows", () => {
-    const pg = read("supabase/functions/hub/pg-store.ts", root) ?? "";
-    const mem = read("supabase/functions/hub/lib/memory-store.ts", root) ?? "";
+  const pgSrc = read("supabase/functions/hub/pg-store.ts", root) ?? "";
+  const memSrc = read("supabase/functions/hub/lib/memory-store.ts", root) ?? "";
+
+  check("Both stores reject cross-profile rewrites and scope sync/widget rows", () =>
+    auditStoreScoping(pgSrc, memSrc),
+  );
+
+  check("Multi-op /ops rejects foreign rows before any write", () => {
     const failures = [];
-    for (const [name, src] of [["pg", pg], ["memory", mem]]) {
-      if (!/OwnershipError/.test(src)) failures.push(`${name}: no ownership rejection`);
-      if (!/changesSince\([\s\S]{0,3000}ownerProfile\(profile\)/.test(src)) {
-        failures.push(`${name}: /sync does not filter owned rows by profile`);
-      }
-      if (!/listWidgetTasks\([\s\S]{0,600}ownerProfile\(profile\)/.test(src)) {
-        failures.push(`${name}: widget tasks are not scoped to the profile`);
-      }
-      if (!/replaceWidgetDevice\([^)]*profile/.test(src)) {
-        failures.push(`${name}: widget device is not stamped with the profile`);
-      }
+    for (const [name, src] of [["pg", pgSrc], ["memory", memSrc]]) {
+      const result = auditBatchAtomicity(src, name);
+      if (!result.ok) failures.push(...result.failures);
     }
     return {
       ok: failures.length === 0,
-      detail: failures.length ? failures.join("; ") : "pg and memory stores enforce owner, sync and widget scoping",
+      detail: failures.length ? failures.join("; ") : "both stores pre-validate the whole batch before writing",
     };
+  });
+
+  check("Database constraints reject invalid owner and privacy values", () => {
+    const dir = join(root, "supabase/migrations");
+    const sqls = existsSync(dir)
+      ? readdirSync(dir).filter((f) => f.endsWith(".sql")).map((f) => readFileSync(join(dir, f), "utf8"))
+      : [];
+    return auditDbConstraints(sqls);
   });
 
   check("Shared views exclude archived tasks and archived private categories", () => {

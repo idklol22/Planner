@@ -5,9 +5,13 @@ import { test } from "node:test";
 import {
   REQUIRED_SNAPSHOT_KEYS,
   ROOT,
+  auditBatchAtomicity,
+  auditDbConstraints,
   auditRoutes,
+  auditStoreScoping,
   jsonKeysFromKotlin,
   jsonKeysFromSwift,
+  methodBody,
   runAudit,
   sliceRouteBody,
   upsertCallSites,
@@ -25,7 +29,7 @@ const KOTLIN = `
 
 const SWIFT = `
 struct SharedSnapshot: Codable {
-  enum CodingKeys: String, CodingKey { case date, heading, categories, notes, theme }
+  enum CodingKeys: String, CodingKey { case date, heading, profile, categories, notes, theme }
   enum Unrelated { case bogus, spurious }
   func decode(_ box: KeyedDecodingContainer<CodingKeys>) {
     let name = try? box.decode(String.self, forKey: .name)
@@ -38,6 +42,8 @@ struct SharedSnapshot: Codable {
 
 const LOGIC = `
   const profile = isProfile(device.profile) ? device.profile : "me";
+  const isWidgetView = request.method === "GET" && path === "/widget";
+  const isWidgetAction = request.method === "POST" && path === "/widget/action";
   await store.upsertRows([{ table: "task", row: { ...task, target: "row field" } }], profile);
   if (request.method === "POST" && path === "/ops") {
     const { applied, cursor } = await store.upsertRows(ops, profile);
@@ -51,15 +57,19 @@ const LOGIC = `
     await store.addSharedNote(note);
   } else if (request.method === "GET" && path === "/sync") {
     response = json(await store.changesSince(since, PAGE_SIZE, profile));
-  } else if (request.method === "GET" && path === "/widget?date=today") {
+  } else if (isWidgetView) {
     const tasks = await store.listWidgetTasks(date, profile);
-  } else if (request.method === "POST" && path === "/widget/token") {
-    await store.replaceWidgetDevice(hash, profile);
-  } else if (request.method === "POST" && path === "/widget/action") {
+    const widgetProfile = await store.getWidgetProfile(profile);
+    const categories = await store.listWidgetCategories(profile);
+  } else if (isWidgetAction) {
     const found = await store.getSyncRow("task", action.taskId);
     const owner = found.profile ?? "me";
     if (owner !== profile) throw new HttpError("task not found", 404);
     response = await applyWidgetAction(store, body, profile);
+  } else if (request.method === "POST" && path === "/widget/token") {
+    await store.replaceWidgetDevice(hash, profile);
+  } else if (request.method === "PUT" && path === "/widget/profile") {
+    await store.putWidgetProfile(profile, validated.data);
   }
 `;
 
@@ -142,7 +152,7 @@ test("route audit rejects widget and sync routes that drop the device profile", 
   const cases = [
     ["applyWidgetAction(store, body, profile)", "applyWidgetAction(store, body)", /widget actions do not receive/],
     ["replaceWidgetDevice(hash, profile)", "replaceWidgetDevice(hash)", /widget device creation is not scoped/],
-    ["listWidgetTasks(date, profile)", "listWidgetTasks(date)", /widget task list is not scoped/],
+    ["listWidgetTasks(date, profile)", "listWidgetTasks(date)", /listWidgetTasks\(\) at offset .* is not scoped/],
     ["changesSince(since, PAGE_SIZE, profile)", "changesSince(since, PAGE_SIZE)", /\/sync is not scoped/],
   ];
   for (const [from, to, expected] of cases) {
@@ -161,8 +171,124 @@ test("route audit rejects note text that is stored untrimmed or counted as UTF-1
   assert.match(utf16.detail, /code points/);
 });
 
+test("route audit rejects widget routes that drop profile scoping", () => {
+  const cases = [
+    ["getWidgetProfile(profile)", "getWidgetProfile()", /getWidgetProfile\(\) at offset .* is not scoped/],
+    ["listWidgetCategories(profile)", "listWidgetCategories()", /listWidgetCategories\(\) at offset .* is not scoped/],
+    ["putWidgetProfile(profile, validated.data)", "putWidgetProfile(validated.data)", /putWidgetProfile\(\) at offset .* is not scoped/],
+    ["replaceWidgetDevice(hash, profile)", "replaceWidgetDevice(hash)", /replaceWidgetDevice\(\) at offset .* is not scoped/],
+  ];
+  for (const [from, to, expected] of cases) {
+    const result = auditRoutes(LOGIC.replace(from, to));
+    assert.equal(result.ok, false, from);
+    assert.match(result.detail, expected);
+  }
+  const missingRoute = auditRoutes(LOGIC.replace('path === "/widget/profile"', 'path === "/widget/settings"'));
+  assert.equal(missingRoute.ok, false);
+  assert.match(missingRoute.detail, /widget route PUT \/widget\/profile missing/);
+});
+
+const ATOMIC_STORE = `
+export class Store {
+  async upsertRows(ops, profile = "me") {
+    for (const op of ops) {
+      const existing = this.rows.get(op.table)?.get(op.row.id);
+      if (isOwnedTable(op.table) && existing && ownerProfile(existing.profile) !== owner) {
+        throw new OwnershipError("foreign row");
+      }
+      prepared.push(op);
+    }
+    for (const op of prepared) {
+      table.set(op.row.id, op.row);
+      this.changeLog.push(op.row);
+    }
+  }
+  async other() {}
+}
+`;
+
+test("batch atomicity accepts validate-then-write and rejects write-then-check", () => {
+  const ok = auditBatchAtomicity(ATOMIC_STORE, "memory");
+  assert.equal(ok.ok, true, ok.detail);
+  const broken = ATOMIC_STORE.replace(
+    "      table.set(op.row.id, op.row);",
+    `      table.set(op.row.id, op.row);\n      throw new OwnershipError("too late");`,
+  );
+  const result = auditBatchAtomicity(broken, "memory");
+  assert.equal(result.ok, false);
+  assert.match(result.detail, /batch is not atomic/);
+  assert.equal(auditBatchAtomicity("class X {}", "empty").ok, false);
+});
+
+test("store audit rejects unscoped widget profile and categories", () => {
+  const pg = `
+  async listWidgetCategories(profile = "me") {
+    return this.db.from("category").select("*").eq("shared", 1);
+  }
+  async getWidgetProfile(profile = "me") {
+    return this.db.from("widget_profile").select("*").eq("id", "default").maybeSingle();
+  }
+  async putWidgetProfile(profile, data) {
+    return this.db.from("widget_profile").upsert({ id: "default", data_json: data });
+  }
+  async listWidgetTasks(date, profile = "me") {
+    return this.db.from("task").eq("profile", ownerProfile(profile));
+  }
+  `;
+  const mem = `
+  async listWidgetCategories(profile = "me") {
+    return rows.filter((row) => row.shared === 1);
+  }
+  async getWidgetProfile(profile = "me") {
+    return this.widgetProfile;
+  }
+  async putWidgetProfile(profile, data) {
+    this.widgetProfile = { data };
+  }
+  async listWidgetTasks(date, profile = "me") {
+    return rows.filter((row) => ownerProfile(row.profile) === ownerProfile(profile));
+  }
+  `;
+  const result = auditStoreScoping(pg, mem);
+  assert.equal(result.ok, false);
+  for (const expected of [
+    /pg: widget categories are not filtered by the device profile/,
+    /pg: widget profile read is not scoped to the owner/,
+    /pg: widget profile write is not stamped with the owner/,
+    /memory: widget categories are not filtered by the device profile/,
+    /memory: widget profile read is not scoped to the owner/,
+    /memory: widget profile write is not stamped with the owner/,
+  ]) {
+    assert.match(result.detail, expected);
+  }
+});
+
+test("DB constraint audit requires both canonical checks and the guarded conversion", () => {
+  const sql = `
+    select 1 from information_schema.columns
+    where data_type = 'boolean';
+    check (profile in ('me', 'her')),
+    check (shared in (0,1))
+  `;
+  assert.equal(auditDbConstraints([sql]).ok, true);
+  assert.match(auditDbConstraints([sql.replace("'her'", "'other'")]).detail, /no DB CHECK constraint for profile/);
+  assert.match(auditDbConstraints([sql.replace("shared in (0,1)", "shared in (0,2)")]).detail, /no DB CHECK constraint for shared/);
+  assert.match(auditDbConstraints([sql.replace("data_type = 'boolean'", "data_type = 'text'")]).detail, /boolean-to-integer conversion/);
+});
+
+test("methodBody extracts a single class method", () => {
+  const body = methodBody(ATOMIC_STORE, "upsertRows");
+  assert.ok(body.includes("for (const op of ops)"));
+  assert.ok(!body.includes("async other()"));
+  assert.equal(methodBody(ATOMIC_STORE, "missing"), "");
+});
+
+test("snapshot contract requires the top-level profile discriminator", () => {
+  assert.ok(REQUIRED_SNAPSHOT_KEYS.includes("profile"));
+});
+
 test("full audit passes against this repository", () => {
   const results = runAudit(ROOT);
-  assert.ok(results.length >= 6);
+  assert.ok(results.length >= 10);
   for (const r of results) assert.equal(r.ok, true, `${r.name}: ${r.detail}`);
 });

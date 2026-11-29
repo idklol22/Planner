@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { call, newContext, seedDevice, sha256Hex, type TestContext } from "./helpers";
+import { call, newContext, seedDevice, sha256Hex, type CallOptions, type TestContext } from "./helpers";
 import { validateHealthRow, validateWidgetAction } from "../lib/widget";
 
 const DATE = "2026-11-27";
@@ -162,7 +162,7 @@ describe("widget device roles", () => {
   });
 
   it("gives 403 on every other authenticated route", async () => {
-    const cases: Array<[string, Parameters<typeof call>[1], Parameters<typeof call>[2]?]> = [
+    const cases: Array<[string, CallOptions]> = [
       ["/ops", { method: "POST", body: { ops: [] } }],
       ["/sync", {}],
       [`/files/${"a".repeat(64)}`, {}],
@@ -312,8 +312,8 @@ describe("GET /widget", () => {
           { table: "task", row: task("t-future-done", { date: "2026-11-28", done: true }) },
           { table: "task", row: task("t-deleted", { deletedAt: UPDATED }) },
           { table: "task", row: task("t-archived", { archivedAt: UPDATED }) },
-        ]),
-      ).status,
+        ])
+      ).status
     ).toBe(200);
   });
 

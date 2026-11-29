@@ -29,7 +29,7 @@ import type {
   UpsertResult,
   WidgetProfile,
 } from "./db.ts";
-import { ownerProfile, OwnershipError } from "./db.ts";
+import { isOwnedTable, ownerProfile, OwnershipError } from "./db.ts";
 import { redactCommandPayload, shouldRedactCommand } from "./command-payload.ts";
 import { compareUpdatedAt, normalize, sha256Hex } from "./logic.ts";
 import { mergeHealthPush, type HealthPushRow } from "./widget.ts";
@@ -73,7 +73,8 @@ export class MemoryStore implements HubStore {
   private commands = new Map<string, CommandRow>();
   private commandOrder = new Map<string, number>();
   private commandSeq = 0;
-  private widgetProfile: WidgetProfile | null = null;
+  /** One `default` widget preferences row per owner profile. */
+  private widgetProfiles = new Map<string, WidgetProfile>();
   private sharedNotes: SharedNote[] = [];
 
   async findDeviceByTokenHash(hash: string): Promise<Device | null> {
@@ -83,37 +84,52 @@ export class MemoryStore implements HubStore {
   }
 
   async upsertRows(ops: HubOp[], profile = "me"): Promise<UpsertResult> {
-    const applied: SyncChange[] = [];
+    const owner = ownerProfile(profile);
+    // Pass 1: validate ownership of EVERY op before touching any row or change
+    // log entry. A batch with one foreign row is rejected atomically, so an
+    // earlier legitimate op cannot be left half-applied.
+    const prepared: Array<{
+      table: SyncTable;
+      row: Record<string, unknown>;
+      id: string;
+      updatedAt: string;
+      existing: Record<string, unknown> | undefined;
+    }> = [];
     for (const op of ops) {
       const incoming = normalize(op.row as unknown as Record<string, unknown>);
-      const owned = op.table === "task" || op.table === "goal" || op.table === "category";
-      const row = owned ? { ...incoming, profile: ownerProfile(profile) } : incoming;
+      const row = isOwnedTable(op.table) ? { ...incoming, profile: owner } : incoming;
       const id = String(row.id);
       const updatedAt = String(row.updatedAt);
-      let table = this.rows.get(op.table);
-      if (!table) {
-        table = new Map();
-        this.rows.set(op.table, table);
-      }
-      const existing = table.get(id);
+      const existing = this.rows.get(op.table)?.get(id);
       // Never rewrite a row owned by the other person, even with a newer
       // timestamp or a spoofed row field.
-      if (owned && existing && ownerProfile(existing.profile) !== ownerProfile(profile)) {
+      if (isOwnedTable(op.table) && existing && ownerProfile(existing.profile) !== owner) {
         throw new OwnershipError(`${op.table} ${id} belongs to another profile`);
       }
+      prepared.push({ table: op.table, row, id, updatedAt, existing });
+    }
+
+    // Pass 2: the whole batch has been authorised, so apply it.
+    const applied: SyncChange[] = [];
+    for (const { table: name, row, id, updatedAt, existing } of prepared) {
       if (existing && compareUpdatedAt(updatedAt, existing.updatedAt) < 0) continue;
       // A health push may be partial: keep stored metrics/workouts that the
       // request did not mention. LWW was already checked above.
-      const stored = op.table === "health"
-        ? mergeHealthPush(
+      const stored = name === "health"
+        ? (mergeHealthPush(
             existing ? (existing as unknown as HealthRow) : null,
             row as unknown as HealthPushRow,
-          )
+          ) as unknown as Record<string, unknown>)
         : row;
+      let table = this.rows.get(name);
+      if (!table) {
+        table = new Map();
+        this.rows.set(name, table);
+      }
       table.set(id, stored);
       this.seq += 1;
-      this.changeLog.push({ seq: this.seq, table: op.table, rowId: id, updatedAt });
-      applied.push({ table: op.table, row: stored as unknown as SyncChange["row"] });
+      this.changeLog.push({ seq: this.seq, table: name, rowId: id, updatedAt });
+      applied.push({ table: name, row: stored as unknown as SyncChange["row"] });
     }
     return { applied: applied.length, cursor: this.seq, rows: applied };
   }
@@ -339,12 +355,19 @@ export class MemoryStore implements HubStore {
       .map((row) => row as unknown as TaskRow);
   }
 
-  async listWidgetCategories(): Promise<CategoryRow[]> {
+  async listWidgetCategories(profile = "me"): Promise<CategoryRow[]> {
     const categories = this.rows.get("category");
     if (!categories) return [];
+    const owner = ownerProfile(profile);
+    // A missing flag means the pre-sharing row was shared by default; only an
+    // explicit 0/false hides a category from the widget.
+    const isShared = (row: Record<string, unknown>): boolean =>
+      row.shared === undefined || row.shared === null || row.shared === 1 || row.shared === true;
     return [...categories.values()]
       .filter(
         (row) =>
+          ownerProfile(row.profile) === owner &&
+          isShared(row) &&
           (row.deletedAt === null || row.deletedAt === undefined) && !row.archived,
       )
       .sort((a, b) => Number(a.order) - Number(b.order) || String(a.id).localeCompare(String(b.id)))
@@ -362,12 +385,19 @@ export class MemoryStore implements HubStore {
       .map((row) => row as unknown as MealRow);
   }
 
-  async getWidgetProfile(): Promise<WidgetProfile | null> {
-    return this.widgetProfile ? { ...this.widgetProfile, data: { ...this.widgetProfile.data } } : null;
+  async getWidgetProfile(profile = "me"): Promise<WidgetProfile | null> {
+    const found = this.widgetProfiles.get(ownerProfile(profile));
+    return found ? { ...found, data: { ...found.data } } : null;
   }
 
-  async putWidgetProfile(data: Record<string, unknown>): Promise<void> {
-    this.widgetProfile = { id: "default", data, updatedAt: new Date().toISOString() };
+  async putWidgetProfile(profile: string, data: Record<string, unknown>): Promise<void> {
+    const owner = ownerProfile(profile);
+    this.widgetProfiles.set(owner, {
+      id: "default",
+      profile: owner,
+      data,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   async replaceWidgetDevice(tokenHash: string, profile = "me"): Promise<void> {
@@ -387,8 +417,8 @@ export class MemoryStore implements HubStore {
   }
 
   /** Test introspection into registered devices. */
-  listDevices(): Array<{ id: string; role: string; tokenHash: string; revokedAt: string | null }> {
-    return [...this.devices.values()].map((device) => ({ ...device }));
+  listDevices(): Array<{ id: string; role: string; profile: string; tokenHash: string; revokedAt: string | null }> {
+    return [...this.devices.values()].map((device) => ({ ...device, profile: device.profile ?? "me" }));
   }
 
   // ── Test helpers (not part of the HubStore contract) ──────────────────────

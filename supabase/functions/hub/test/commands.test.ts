@@ -11,7 +11,9 @@ async function claim(device: string) {
     body: { device },
   });
   expect(response.status).toBe(200);
-  return (await response.json()) as { command: null | { id: string; status: string; claimedBy: string } };
+  return (await response.json()) as {
+    command: null | { id: string; status: string; claimedBy: string; payload: unknown };
+  };
 }
 
 beforeAll(async () => {

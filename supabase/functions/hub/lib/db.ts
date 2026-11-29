@@ -129,9 +129,10 @@ export interface HealthRow {
   deletedAt: string | null;
 }
 
-/** The single `default` row of `widget_profile`. */
+/** The `default` row of `widget_profile` for one owner profile. */
 export interface WidgetProfile {
   id: string;
+  profile: "me" | "her";
   data: Record<string, unknown>;
   updatedAt: string;
 }
@@ -207,6 +208,11 @@ export function isProfile(value: unknown): value is "me" | "her" {
 /** Normalise a stored or client-supplied owner to a valid profile. */
 export function ownerProfile(value: unknown): "me" | "her" {
   return isProfile(value) ? value : "me";
+}
+
+/** Tables whose rows carry an owner profile and may not be cross-written. */
+export function isOwnedTable(table: SyncTable): boolean {
+  return table === "task" || table === "goal" || table === "category";
 }
 
 /** A store-level ownership rejection. The router surfaces it as HTTP 403. */
@@ -316,7 +322,7 @@ export interface HubStore {
   /** Read-only snapshot of another profile's tasks/goals plus notes left for them. */
   sharedView(profile: string): Promise<SharedView>;
   addSharedNote(note: SharedNote): Promise<void>;
-  changesSince(seq: number, limit: number): Promise<SyncResult>;
+  changesSince(seq: number, limit: number, profile?: string): Promise<SyncResult>;
   insertEvent(event: EventInput): Promise<EventResult>;
   eventsSince(since: number | string, limit: number): Promise<EventsResult>;
   enqueueCommand(command: CommandInput): Promise<{ id: string }>;
@@ -330,10 +336,12 @@ export interface HubStore {
   /** Considered task rows for `profile`'s widget day (not deleted/archived, open
    * or future). Implementations page through the database; the caller caps the result. */
   listWidgetTasks(date: string, profile?: string): Promise<TaskRow[]>;
-  listWidgetCategories(): Promise<CategoryRow[]>;
+  /** Non-archived, non-deleted categories owned by `profile` and marked shared.
+   *  A category without an explicit shared flag is treated as shared (legacy rows). */
+  listWidgetCategories(profile?: string): Promise<CategoryRow[]>;
   listWidgetMeals(date: string): Promise<MealRow[]>;
-  getWidgetProfile(): Promise<WidgetProfile | null>;
-  putWidgetProfile(data: Record<string, unknown>): Promise<void>;
+  getWidgetProfile(profile?: string): Promise<WidgetProfile | null>;
+  putWidgetProfile(profile: string, data: Record<string, unknown>): Promise<void>;
   /** Revoke earlier widget devices of `profile` and register one holding `tokenHash`. */
   replaceWidgetDevice(tokenHash: string, profile?: string): Promise<void>;
 }
