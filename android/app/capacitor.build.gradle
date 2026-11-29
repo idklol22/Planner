@@ -10,14 +10,3 @@ android {
       targetCompatibility plannerJavaCompatibility
   }
 }
-
-apply from: "../capacitor-cordova-android-plugins/cordova.variables.gradle"
-dependencies {
-    implementation project(':capacitor-app')
-
-}
-
-
-if (hasProperty('postBuildExtras')) {
-  postBuildExtras()
-}
