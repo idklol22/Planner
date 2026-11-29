@@ -173,7 +173,7 @@ describe("round-1 audit guards", () => {
     const s = await shared();
     expect(s).toContain("createRequestSequencer()");
     expect(s).toContain("const request = sequencer.start();");
-    expect(s).toContain("if (request.isStale()) return false;");
+    expect(s).toContain("if (superseded()) return { ok: false, stale: true };");
     expect(s).toContain("return () => sequencer.abortAll();");
     expect(s).toContain("setError(null);"); // no stale error without a hub
     expect(s).toContain("const [fresh, setFresh] = useState(false);");
@@ -205,11 +205,12 @@ describe("round-1 audit guards", () => {
     expect(s).toContain("if (hasOpenPopup()) return;");
   });
 
-  it("lets open menus take Escape before a page closes", async () => {
+  it("lets the topmost open menu take Escape before a page closes", async () => {
     const v = await day();
-    expect(v).toContain('import { useEscapeCloses } from "./shared/popup";');
-    expect(v).toContain("useEscapeCloses(mainMenu || listMenu");
-    expect(v).toContain("useEscapeCloses(menu, () => setMenu(false));");
+    expect(v).toContain('import { useMenuKeyboard } from "./shared/popup";');
+    expect(v).toContain("useMenuKeyboard(mainMenu, mainPopover, mainButton, setMainMenu)");
+    expect(v).toContain("useMenuKeyboard(listMenu, listPopover, listButton, setListMenu)");
+    expect(v).toContain("useMenuKeyboard(menu, popover, nameButton, setMenu)");
     expect(v.match(/data-popup-open="true"/g) ?? []).toHaveLength(3);
     expect(v).toContain("lg:h-14");
     const s = await shared();
@@ -250,7 +251,7 @@ describe("round-2 cross-profile audit", () => {
     expect(sharedSource).toContain("sharedView(other, request.signal)");
     expect(sharedSource).toContain("sharedNotesFor(data.notes, other)");
     expect(sharedSource).toContain("sharedWidgetSnapshot(data, other, date)");
-    expect(sharedSource).toContain("disabled={busy}");
+    expect(sharedSource).toContain("disabled={busy || saving}");
   });
 
   it("keeps the note draft in the shell so a profile swap never clears it", async () => {

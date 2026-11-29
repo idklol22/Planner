@@ -27,7 +27,7 @@ export function IconButton({
 }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
-      className={`ui-press inline-flex h-11 w-11 shrink-0 items-center justify-center text-faint hover:text-ink disabled:opacity-40 focus-visible:outline-none focus-visible:underline ${className}`}
+      className={`ui-press inline-flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center text-faint hover:text-ink disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${className}`}
       {...props}
     />
   );

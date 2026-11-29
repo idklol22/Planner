@@ -5,6 +5,7 @@ import type { Habit } from "../domain/model";
 import { activeCategories } from "../domain/tasks";
 import { useStore } from "../state/store";
 import { Collapse } from "./Collapse";
+import { useDialogFocus } from "./shared/dialogFocus";
 
 // Monday first, values are JS weekdays (0 = Sunday).
 const DAYS: [string, number][] = [
@@ -48,6 +49,10 @@ export function HabitEditor({
   // window must not save or archive the habit twice.
   const closed = useRef(false);
   const titleRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Keep Tab inside the sheet and put focus back on its trigger as it closes.
+  // The layout effect below opens the iOS keyboard in the original tap.
+  useDialogFocus(!closing, dialogRef, titleRef);
 
   // The owner mounts us synchronously from the "+" tap; focus in a layout
   // effect so the iOS keyboard opens in that same gesture.
@@ -92,8 +97,11 @@ export function HabitEditor({
         className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
       />
       <div
+        ref={dialogRef}
         role="dialog"
+        aria-modal="true"
         aria-label={habit ? "Edit habit" : "New habit"}
+        tabIndex={-1}
         className={`panel-sheet habit-sheet relative w-full max-w-[460px] overflow-y-auto overscroll-contain bg-canvas px-5 pb-[calc(20px+var(--safe-bottom))] pt-[calc(12px+var(--safe-top))] md:pb-5 ${closing ? "is-closing" : ""}`}
       >
         <h2 className="mb-4 text-[15px] font-semibold tracking-tight">{habit ? "Edit habit" : "New habit"}</h2>

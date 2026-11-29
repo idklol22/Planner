@@ -4,11 +4,17 @@
 import type { ISODate } from "../../domain/dates";
 import { isSharedCategory, type SharedCategory } from "../../shared/model";
 
+export type RequestOutcome = "current" | "superseded" | "aborted";
+
 export interface LoadRequest {
   id: number;
   signal: AbortSignal;
   /** True once a newer request has started or the sequence was aborted. */
   isStale(): boolean;
+  /** Why this request is no longer usable: a newer one took over, or the
+   *  sequence was torn down. A caller must not report a superseded request as
+   *  a failed one. */
+  outcome(): RequestOutcome;
 }
 
 /** Monotonic request ids plus one AbortController per in-flight load. Stale
@@ -22,10 +28,13 @@ export function createRequestSequencer() {
       const id = ++latest;
       const controller = new AbortController();
       active.add(controller);
+      const outcome = (): RequestOutcome =>
+        id !== latest ? "superseded" : controller.signal.aborted ? "aborted" : "current";
       return {
         id,
         signal: controller.signal,
-        isStale: () => id !== latest || controller.signal.aborted,
+        isStale: () => outcome() !== "current",
+        outcome,
       };
     },
     abortAll(): void {

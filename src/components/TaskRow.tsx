@@ -21,6 +21,7 @@ import { MOTION_MS, usePresence } from "../lib/motion";
 import { subtaskProgress } from "../domain/tasks";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
+import { useMenuKeyboard } from "./shared/popup";
 import { TaskCheck } from "./TaskMark";
 
 const REST: SwipeState = { axis: null, dx: 0, action: null, settled: false };
@@ -48,6 +49,7 @@ export function TaskRow({
   const [rubber, setRubber] = useState(0);
   const [dragging, setDragging] = useState(false);
   const shown = usePresence(menu, MOTION_MS.fast);
+  const { close, onKeyDown } = useMenuKeyboard(menu, popover, menuButton, setMenu);
   const start = useRef<{ x: number; y: number } | null>(null);
   const axis = useRef<"x" | "y" | null>(null);
   /** The gesture moved the row sideways, so the click it may end with is not a tap. */
@@ -72,12 +74,11 @@ export function TaskRow({
     setPopoverPos({ top, left });
   }, [menu]);
 
-  function onMenuKeyDown(e: KeyboardEvent) {
+  function onMenuKeyDown(e: KeyboardEvent<HTMLElement>) {
+    // A closed "..." button must stay transparent to the shell's day shortcuts.
+    if (!menu) return;
     e.stopPropagation();
-    if (e.key === "Escape") {
-      setMenu(false);
-      menuButton.current?.focus();
-    }
+    onKeyDown(e);
   }
 
   function undo(message: string) {
@@ -279,13 +280,14 @@ export function TaskRow({
               <button
                 aria-label="Close menu"
                 className={`day-backdrop fixed inset-0 z-10 cursor-default ${shown.closing ? "closing" : ""}`}
-                onClick={() => setMenu(false)}
+                onClick={close}
                 onKeyDown={onMenuKeyDown}
               />
               <div
                 ref={popover}
                 role="menu"
-                onKeyDown={onMenuKeyDown}
+                data-popup-open="true"
+                onKeyDown={onKeyDown}
                 style={{ top: popoverPos.top, left: popoverPos.left }}
                 className={`day-pop fixed z-20 w-48 origin-top-right overflow-hidden border border-line bg-[var(--pop)] py-1 ${
                   shown.closing ? "closing" : ""
@@ -295,7 +297,7 @@ export function TaskRow({
                   role="menuitem"
                   onClick={() => {
                     actions.moveTaskToDay(task.id, addDays(task.date, 1));
-                    setMenu(false);
+                    close();
                   }}
                   className="day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
                 >
@@ -306,7 +308,7 @@ export function TaskRow({
                   onClick={() => {
                     actions.archiveTask(task.id);
                     undo("Task archived");
-                    setMenu(false);
+                    close();
                   }}
                   className="day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
                 >
@@ -317,7 +319,7 @@ export function TaskRow({
                   onClick={() => {
                     actions.deleteTask(task.id);
                     undo("Task deleted");
-                    setMenu(false);
+                    close();
                   }}
                   className="day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] text-rose focus-visible:ring-2 focus-visible:ring-accent"
                 >

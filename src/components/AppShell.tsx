@@ -210,9 +210,10 @@ export function AppShell() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      // An open menu/popover owns the keyboard: its capture handler closes it on
+      // Escape, and arrows/letters belong to the menu, not to the day beneath.
+      if (hasOpenPopup()) return;
       if (e.key === "Escape") {
-        // An open menu/popover owns Escape; its own handler closes it first.
-        if (hasOpenPopup()) return;
         // A full-screen sheet (e.g. the habit editor) owns Escape while it is open.
         if (page && !document.querySelector('[role="dialog"]')) setPage(null);
         return;

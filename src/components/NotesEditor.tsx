@@ -105,10 +105,10 @@ export function NoteEditor({ task }: { task: Task }) {
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-1 border-b border-line bg-canvas/10 px-4 py-2.5">
-              <IconButton onClick={() => insert("**bold**", 2)} title="Bold" className="h-7 w-7">
+              <IconButton onClick={() => insert("**bold**", 2)} title="Bold">
                 <Bold size={14} />
               </IconButton>
-              <IconButton onClick={() => insert("*italic*", 1)} title="Italic" className="h-7 w-7">
+              <IconButton onClick={() => insert("*italic*", 1)} title="Italic">
                 <Italic size={14} />
               </IconButton>
               <button
@@ -118,11 +118,7 @@ export function NoteEditor({ task }: { task: Task }) {
                 H2
               </button>
               <div className="mx-1 h-4 w-px bg-line-2" />
-              <IconButton
-                onClick={() => insert("$x^2$", 1)}
-                title="Inline LaTeX"
-                className="h-7 w-7"
-              >
+              <IconButton onClick={() => insert("$x^2$", 1)} title="Inline LaTeX">
                 <Sigma size={14} />
               </IconButton>
               <button
@@ -137,11 +133,7 @@ export function NoteEditor({ task }: { task: Task }) {
               >
                 ☑ task
               </button>
-              <IconButton
-                onClick={() => fileRef.current?.click()}
-                title="Attach image"
-                className="h-7 w-7"
-              >
+              <IconButton onClick={() => fileRef.current?.click()} title="Attach image">
                 <ImagePlus size={14} />
               </IconButton>
               <input

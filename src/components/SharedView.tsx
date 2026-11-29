@@ -114,37 +114,43 @@ export function SharedView({
     setDate(next);
   }
 
-  /** Returns true only when a fresh snapshot was loaded, so a note can report
-   *  "added but not refreshed" instead of claiming a full success. */
-  const load = useCallback(async (): Promise<boolean> => {
+  /** `ok` means a fresh snapshot landed. `stale` means a newer load (or a
+   *  teardown) took over, so a note must not claim the refresh failed. */
+  const load = useCallback(async (): Promise<{ ok: boolean; stale: boolean }> => {
     const request = sequencer.start();
+    const superseded = () => request.outcome() !== "current";
+    if (superseded()) return { ok: false, stale: true };
     if (!client || !configured) {
-      // A cleared/removed hub leaves no stale error behind.
+      // Removing the hub forgets the first-load flag: reconfiguring starts
+      // from the skeleton again instead of showing an old snapshot.
+      loadedOnce.current = false;
+      setData(emptySharedView);
+      setFilter(null);
       setLoading(false);
       setRefreshing(false);
       setError(null);
       setNoteError(null);
       setFresh(false);
-      return false;
+      return { ok: false, stale: false };
     }
     if (loadedOnce.current) setRefreshing(true);
     else setLoading(true);
     try {
       const view = normalizeSharedView(await (client as SharedViewClient).sharedView(other, request.signal));
-      if (request.isStale()) return false;
+      if (superseded()) return { ok: false, stale: true };
       setData(view);
       setFilter((current) => validSharedFilter(current, view.categories));
       setError(null);
       setFresh(true);
       loadedOnce.current = true;
-      return true;
+      return { ok: true, stale: false };
     } catch (cause) {
-      if (request.isStale()) return false;
+      if (superseded()) return { ok: false, stale: true };
       setFresh(false);
       setError(friendlyHubError(cause));
-      return false;
+      return { ok: false, stale: false };
     } finally {
-      if (!request.isStale()) {
+      if (!superseded()) {
         setLoading(false);
         setRefreshing(false);
       }
@@ -204,9 +210,11 @@ export function SharedView({
       await client.addSharedNote(other, text);
       // A draft edited while the request was in flight is the user's newer text.
       if (shouldClearDraft(draftRef.current, text)) onDraft("");
-      if (await load()) {
+      const result = await load();
+      if (result.ok) {
         notify("Note added", "success");
-      } else {
+      } else if (!result.stale) {
+        // A superseded request is not a failure: a newer load owns the view.
         const message = "Note added, but the view couldn't be refreshed. It will appear on the next refresh.";
         setNoteError(message);
         notify("Note added but couldn't refresh", "info");
@@ -229,7 +237,7 @@ export function SharedView({
               <h1 className="truncate text-[20px] font-bold leading-tight tracking-tight">
                 {formatDayTitle(date)}
               </h1>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-faint">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
                 {date === today ? "Their day · Today" : "Their day"}
               </div>
             </div>
@@ -237,7 +245,7 @@ export function SharedView({
               <ProfileSwitcher value={other} self={self} onChange={onProfile} />
               <button
                 onClick={() => void load()}
-                disabled={busy}
+                disabled={busy || saving}
                 aria-label="Refresh shared view"
                 title="Refresh"
                 className="day-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
@@ -282,6 +290,13 @@ export function SharedView({
               Connect a hub in Settings to see the other planner and leave notes.
             </p>
           )}
+          {/* The composer is hidden by an error or a missing hub, so its inline
+              note error needs a home outside that branch too. */}
+          {noteError && (error || !configured) && (
+            <p role="status" className="page-block mb-4 px-1 text-[12px] leading-snug text-rose">
+              {noteError}
+            </p>
+          )}
           {error && (
             <div
               role="alert"
@@ -293,7 +308,7 @@ export function SharedView({
               </span>
               <button
                 onClick={() => void load()}
-                disabled={busy}
+                disabled={busy || saving}
                 className="ui-press min-h-11 shrink-0 px-1 text-[12px] font-semibold text-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
               >
                 Try again
@@ -314,11 +329,11 @@ export function SharedView({
             {/* A refresh only adds this quiet inline hint: the existing tasks,
                 notes and composer stay mounted, so focus and caret survive. */}
             {refreshing && (
-              <span className={`inline-flex items-center gap-1 text-[11px] text-faint ${pulse}`}>
+              <span className={`inline-flex items-center gap-1 text-[11px] text-muted ${pulse}`}>
                 <RefreshCw size={11} aria-hidden /> Refreshing…
               </span>
             )}
-            <span className="text-[11px] uppercase tracking-wider text-faint">Read only</span>
+            <span className="text-[11px] uppercase tracking-wider text-muted">Read only</span>
           </div>
 
           {loading ? (
@@ -338,7 +353,7 @@ export function SharedView({
                     onClick={() => setFilter(null)}
                     aria-pressed={filter === null}
                     className={`ui-press min-h-11 shrink-0 whitespace-nowrap px-2 text-[12px] focus-visible:ring-2 focus-visible:ring-accent ${
-                      filter === null ? "text-accent" : "text-faint"
+                      filter === null ? "text-accent" : "text-muted"
                     }`}
                   >
                     All
@@ -365,7 +380,7 @@ export function SharedView({
               )}
 
               <section className="page-block mb-6">
-                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-faint">
+                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
                   Tasks
                 </h2>
                 {visibleSections.length === 0 ? (
@@ -384,7 +399,7 @@ export function SharedView({
                         <span className="min-w-0 flex-1 truncate text-[13px] text-muted">
                           {section.category?.name ?? "Inbox"}
                         </span>
-                        <span className="shrink-0 text-[11px] tabular-nums text-faint">
+                        <span className="shrink-0 text-[11px] tabular-nums text-muted">
                           {section.tasks.filter((t) => !t.done).length}/{section.tasks.length}
                         </span>
                       </div>
@@ -404,7 +419,7 @@ export function SharedView({
                             {task.title}
                           </span>
                           {task.time && (
-                            <span className="shrink-0 text-[12px] tabular-nums text-faint">{task.time}</span>
+                            <span className="shrink-0 text-[12px] tabular-nums text-muted">{task.time}</span>
                           )}
                         </div>
                       ))}
@@ -414,7 +429,7 @@ export function SharedView({
               </section>
 
               <section className="page-block mb-6">
-                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-faint">
+                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
                   Goals
                 </h2>
                 {goals.length === 0 ? (
@@ -441,7 +456,7 @@ export function SharedView({
               </section>
 
               <section className="page-block mb-8">
-                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-faint">
+                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
                   Notes
                 </h2>
                 {notes.length === 0 ? (
@@ -452,7 +467,7 @@ export function SharedView({
                       <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
                         {note.text}
                       </div>
-                      <div className="mt-1 text-[11px] text-faint">From {note.author}</div>
+                      <div className="mt-1 text-[11px] text-muted">From {note.author}</div>
                     </div>
                   ))
                 )}

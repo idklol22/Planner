@@ -33,6 +33,18 @@ describe("shared load sequencing", () => {
     expect(third.isStale()).toBe(false);
     expect(third.signal.aborted).toBe(false);
   });
+
+  it("distinguishes a superseded request from a failed or aborted one", () => {
+    const sequence = createRequestSequencer();
+    const first = sequence.start();
+    expect(first.outcome()).toBe("current");
+    const second = sequence.start();
+    expect(first.outcome()).toBe("superseded");
+    expect(second.outcome()).toBe("current");
+    sequence.abortAll();
+    expect(second.outcome()).toBe("aborted");
+    expect(second.isStale()).toBe(true);
+  });
 });
 
 describe("category filter guard", () => {

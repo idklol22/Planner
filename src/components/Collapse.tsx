@@ -6,8 +6,10 @@ import { MOTION_MS, usePresence } from "../lib/motion";
  *  and stays mounted until the exit has finished. */
 export function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
   const presence = usePresence(open, MOTION_MS.base);
+  // During the exit the subtree is still mounted but aria-hidden: make it
+  // inert too so a Tab cannot land on content the user can no longer see.
   return (
-    <div className={`collapse-grid ${open ? "is-open" : ""}`} aria-hidden={!open}>
+    <div className={`collapse-grid ${open ? "is-open" : ""}`} aria-hidden={!open} inert={!open}>
       <div className="collapse-inner">{presence.mounted ? children : null}</div>
     </div>
   );

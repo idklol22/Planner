@@ -65,7 +65,7 @@ import {
   type InlineState,
 } from "./InlineAdd";
 import { outsideTapDecision } from "./inlineSave";
-import { useEscapeCloses } from "./shared/popup";
+import { useMenuKeyboard } from "./shared/popup";
 
 /** Pressing these must not blur the open add field before their click arrives. */
 const keepFieldFocus = (event: { preventDefault(): void }) => event.preventDefault();
@@ -152,8 +152,9 @@ function CategoryHeader({
   const nameButton = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0, above: false });
-  // Escape closes this menu before the shell can close a whole page.
-  useEscapeCloses(menu, () => setMenu(false));
+  // Escape closes the topmost menu; focus lands on the first item on open and
+  // returns here on close. The hook also handles roving arrow navigation.
+  const { close, onKeyDown } = useMenuKeyboard(menu, popover, nameButton, setMenu);
 
   // The popover is portalled to <body>: the header keeps a swipe transform and
   // the sheet blurs, either of which would re-anchor a fixed child on iOS.
@@ -364,12 +365,13 @@ function CategoryHeader({
             <button
               aria-label={`Close ${name} menu`}
               className={`day-backdrop fixed inset-0 z-10 cursor-default ${menuShown.closing ? "closing" : ""}`}
-              onClick={() => setMenu(false)}
+              onClick={close}
             />
             <div
               ref={popover}
               role="menu"
               data-popup-open="true"
+              onKeyDown={onKeyDown}
               style={{ top: popoverPos.top, left: popoverPos.left }}
               className={`day-pop fixed z-20 w-48 border border-line bg-[var(--pop)] py-1 ${
                 popoverPos.above ? "origin-bottom-left" : "origin-top-left"
@@ -381,7 +383,7 @@ function CategoryHeader({
                 data-inline-add-keep-tap
                 onMouseDown={keepFieldFocus}
                 onClick={() => {
-                  setMenu(false);
+                  close();
                   onAddGoal();
                 }}
                 className="day-press flex min-h-11 w-full px-3 text-left text-[13px] text-ink hover:text-accent"
@@ -391,7 +393,7 @@ function CategoryHeader({
               <button
                 role="menuitem"
                 onClick={() => {
-                  setMenu(false);
+                  close();
                   onArchive();
                 }}
                 className="day-press flex min-h-11 w-full px-3 text-left text-[13px] text-ink hover:text-accent"
@@ -606,13 +608,15 @@ export function DayView({
   if (editor && editor !== shownEditor) setShownEditor(editor);
   const [listMenuPos, setListMenuPos] = useState({ top: 0, left: 0 });
   const listButton = useRef<HTMLButtonElement>(null);
+  const mainButton = useRef<HTMLButtonElement>(null);
+  const mainPopover = useRef<HTMLDivElement>(null);
+  const listPopover = useRef<HTMLDivElement>(null);
   const mainShown = usePresence(mainMenu, MOTION_MS.fast);
   const optionsShown = usePresence(listMenu, MOTION_MS.fast);
-  // The day's own popovers take the first Escape; the shell only sees the next.
-  useEscapeCloses(mainMenu || listMenu, () => {
-    setMainMenu(false);
-    setListMenu(false);
-  });
+  // Each menu keeps its own focus/arrow handling. The topmost one owns Escape,
+  // so the shell never closes a page under an open menu.
+  const mainKeys = useMenuKeyboard(mainMenu, mainPopover, mainButton, setMainMenu);
+  const listKeys = useMenuKeyboard(listMenu, listPopover, listButton, setListMenu);
   const lastSelected = useRef(selected);
   const direction = useRef<ReturnType<typeof daySlideDirection>>(null);
   if (lastSelected.current !== selected) {
@@ -787,6 +791,7 @@ export function DayView({
                 </button>
               )}
               <button
+                ref={mainButton}
                 onClick={() => setMainMenu((v) => !v)}
                 aria-label="Menu"
                 aria-expanded={mainMenu}
@@ -800,11 +805,13 @@ export function DayView({
                   <button
                     aria-label="Close menu"
                     className={`day-backdrop fixed inset-0 z-30 cursor-default ${mainShown.closing ? "closing" : ""}`}
-                    onClick={() => setMainMenu(false)}
+                    onClick={mainKeys.close}
                   />
                   <div
+                    ref={mainPopover}
                     role="menu"
                     data-popup-open="true"
+                    onKeyDown={mainKeys.onKeyDown}
                     className={`day-pop absolute right-0 top-12 z-40 w-44 origin-top-right overflow-hidden border border-line bg-[var(--pop)] ${
                       mainShown.closing ? "closing" : ""
                     }`}
@@ -814,7 +821,7 @@ export function DayView({
                         key={page}
                         role="menuitem"
                         onClick={() => {
-                          setMainMenu(false);
+                          mainKeys.close();
                           onOpenPage(page);
                         }}
                         className="day-press min-h-11 w-full px-4 text-left text-[13px] text-ink hover:text-accent focus-visible:ring-2 focus-visible:ring-accent"
@@ -891,16 +898,20 @@ export function DayView({
                         <button
                           aria-label="Close list menu"
                           className={`day-backdrop fixed inset-0 z-10 cursor-default ${optionsShown.closing ? "closing" : ""}`}
-                          onClick={() => setListMenu(false)}
+                          onClick={listKeys.close}
                         />
                         <div
+                          ref={listPopover}
+                          role="menu"
                           data-popup-open="true"
+                          onKeyDown={listKeys.onKeyDown}
                           style={{ top: listMenuPos.top, left: listMenuPos.left }}
                           className={`day-pop fixed z-20 w-64 origin-top-right border border-line bg-[var(--pop)] py-1 ${
                             optionsShown.closing ? "closing" : ""
                           }`}
                         >
                           <button
+                            role="menuitem"
                             onClick={() => setPrefs((p) => ({ ...p, showCompleted: !p.showCompleted }))}
                             aria-pressed={prefs.showCompleted}
                             className="day-press flex min-h-11 w-full items-center justify-between px-3 text-left text-[13px] hover:text-ink"
@@ -910,9 +921,10 @@ export function DayView({
                           </button>
                           {selected === today && (
                             <button
+                              role="menuitem"
                               onClick={() => {
                                 const n = actions.moveUnfinishedToTomorrow(selected);
-                                setListMenu(false);
+                                listKeys.close();
                                 notify(
                                   n ? `Moved ${n} task${n === 1 ? "" : "s"} to tomorrow` : "No unfinished tasks to move",
                                   n ? "success" : "info",
@@ -924,8 +936,9 @@ export function DayView({
                             </button>
                           )}
                           <button
+                            role="menuitem"
                             onClick={() => {
-                              setListMenu(false);
+                              listKeys.close();
                               onManageCategories();
                             }}
                             className="day-press min-h-11 w-full border-t border-line px-3 text-left text-[13px] hover:text-ink"

@@ -16,6 +16,7 @@ import { useListExit } from "./listExit";
 import { isSharedCategory, otherProfile } from "../shared/model";
 import { resolveInlineSave } from "./inlineSave";
 import { PrivacyToggle } from "./shared/PrivacyToggle";
+import { useDialogFocus } from "./shared/dialogFocus";
 import { Button } from "./ui";
 
 const REST: SwipeState = { axis: null, dx: 0, action: null, settled: false };
@@ -391,6 +392,11 @@ function DeleteCategoryDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Focus starts on Cancel, stays in the dialog while it is open, and returns
+  // to the Delete button when the confirmation closes or animates out.
+  useDialogFocus(!closing, dialogRef);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCancel();
@@ -416,15 +422,17 @@ function DeleteCategoryDialog({
         className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={heading}
+        tabIndex={-1}
         className={`panel-sheet relative w-full max-w-[420px] bg-canvas px-5 py-5 ${closing ? "is-closing" : ""}`}
       >
         <h2 className="text-[15px] font-semibold">{heading}</h2>
         <p className="mt-2 text-[12.5px] text-muted">This cannot be undone except with the Undo toast.</p>
         <div className="mt-5 flex justify-end gap-4">
-          <Button autoFocus onClick={onCancel}>
+          <Button onClick={onCancel}>
             Cancel
           </Button>
           <Button variant="danger" onClick={onConfirm}>

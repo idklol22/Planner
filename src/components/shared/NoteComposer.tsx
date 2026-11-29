@@ -72,7 +72,7 @@ export function NoteComposer({
 
   return (
     <form onSubmit={submit} className="mt-3 px-1">
-      <label htmlFor={inputId} className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-faint">
+      <label htmlFor={inputId} className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted">
         Note for {who}
       </label>
       <input
@@ -91,7 +91,7 @@ export function NoteComposer({
         {/* No aria-live here: a counter would announce on every keystroke. */}
         <span
           id={countId}
-          className={`text-[11px] tabular-nums ${over ? "text-rose" : "text-faint"}`}
+          className={`text-[11px] tabular-nums ${over ? "text-rose" : "text-muted"}`}
         >
           {count}/{limit}
         </span>
