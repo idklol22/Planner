@@ -1,6 +1,6 @@
 # Putting Planner on your iPhone (from Windows)
 
-The iPhone app is built for you by GitHub Actions on a Mac in the cloud. You do not need a Mac. Every successful build produces a file called `Planner.ipa`. AltStore (or SideStore) puts your free Apple ID's signature on that file and installs it on your phone.
+The iPhone app is built for you by GitHub Actions on a Mac in the cloud. You do not need a Mac. Every successful build produces two files: `Planner.ipa` (plain) and `Planner-health.ipa` (entitled, for the Shared day widget and Apple Health). AltStore (or SideStore) puts your free Apple ID's signature on the one you choose and installs it on your phone.
 
 ## 1. One-time setup on your Windows PC
 
@@ -17,19 +17,28 @@ If AltServer will not install on your PC, use **SideStore** instead. Follow the 
 ## 2. Download the latest build
 
 1. On GitHub, open the Planner repository and click **Actions**.
-2. Open the newest successful run of **iOS build (unsigned IPA for AltStore)**. If there is no successful run yet, click **Run workflow** and wait for it to finish.
+2. Open the newest successful run of **iOS build (unsigned IPA for sideloading)**. If there is no successful run yet, click **Run workflow** and wait for it to finish.
 3. Under **Artifacts**, download **Planner.ipa**. GitHub downloads a ZIP file; unzip it to get `Planner.ipa`.
 4. Get that file onto the phone: AirDrop it, email it to yourself and open the email on the phone, or copy it across with a USB cable.
 
-If you use the **Shared day** widget (or Apple Health), download **Planner-health.ipa** instead. It is
-signed with the entitlements the App Group and HealthKit need; the plain `Planner.ipa` is unsigned and
-the widget cannot open its shared storage from it, so the widget will say "Shared widget unavailable".
-AltStore or SideStore re-signs the entitled IPA with your Apple ID just like the plain one.
+The workflow publishes two builds:
+
+- **`Planner.ipa`** — the plain unsigned app. It asks for no special permissions and is fine if you
+  only use the calendar, tasks, habits and the hub-backed Tasks/Calories widgets.
+- **`Planner-health.ipa`** — the same app ad-hoc signed with its entitlements: the App Group
+  (`group.dev.planner.app`) plus HealthKit. Download **this one if you use the Shared day widget
+  (or Apple Health)**. The plain `Planner.ipa` is unsigned, so the app and widget extension do not
+  share the App Group entitlement: the bridge cannot open the shared suite and the widget says
+  "Shared widget unavailable". The signed build keeps the entitlement through sideloading, and
+  AltStore or SideStore then re-signs it with your free Apple ID just like the plain one.
+
+If you start with `Planner.ipa` and later add the Shared day widget, install `Planner-health.ipa`
+in its place; your Planner data stays on the phone.
 
 ## 3. Install Planner on the phone
 
 1. Open **AltStore** on the iPhone and go to **My Apps**.
-2. Tap the **+** at the top, then choose `Planner.ipa`.
+2. Tap the **+** at the top, then choose `Planner.ipa` (or `Planner-health.ipa` if you need the Shared day widget or Apple Health).
 3. AltStore signs the app with your Apple ID and installs it. Wait for the Planner icon to appear on the home screen.
 4. If iOS says the developer is not trusted, go to **Settings > General > VPN & Device Management**, choose your Apple ID and tap **Trust**.
 

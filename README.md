@@ -22,6 +22,11 @@ knowledge graph.
   it done, then **Send to LearnHarness**. ToDoMate writes a self-contained Markdown file
   with frontmatter into a configurable handoff folder. See
   [`docs/learnharness-integration.md`](docs/learnharness-integration.md).
+- **Two-person hub sync** — each device carries a bearer token stamped with a profile
+  (`me` or `her`) and syncs tasks, goals, categories, habits and health data through a hosted
+  Supabase Edge Function. A read-only **shared day** view shows the other person's shared
+  categories, tasks, goals and notes; private categories stay private. See
+  [`docs/SHARING.md`](docs/SHARING.md).
 
 ## Stack
 
@@ -35,7 +40,7 @@ JSON/files in the app-data directory for the native build.
 
 ```bash
 npm install
-npm run dev          # http://localhost:1420 — full UI in the browser
+npm run dev          # http://localhost:5173 — full UI in the browser
 ```
 
 Native desktop (requires the [Rust toolchain](https://rustup.rs) and Tauri's system deps):
@@ -66,9 +71,24 @@ desktop build, not in the browser dev server.
 | `npm run dev` | Vite dev server (browser mode, no Rust needed) |
 | `npm run build` | Typecheck + production frontend build |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | Unit tests (date + handoff transforms) |
+| `npm test` | Frontend unit tests |
+| `npm run test:sb` | Hub (Supabase Edge Function) tests |
 | `npm run tauri dev` | Run the desktop app (needs Rust) |
 | `npm run tauri build` | Build Windows .exe installers (MSI + NSIS) under src-tauri/target/release/bundle/ |
+
+### Tests
+
+Run all three suites before a release — no live Supabase project is required:
+
+```bash
+npm test                                      # frontend unit tests
+npm run test:sb                               # hub logic tests
+node tests-shared/profile-sharing-audit.mjs   # cross-platform sharing contract audit
+```
+
+The audit checks that the Android and iOS widget sources parse the same snapshot shape, that
+category privacy defaults to shared, and that no route can write another profile's data. See
+[`docs/SHARING.md`](docs/SHARING.md) for the full contract.
 
 ## Layout
 
@@ -85,9 +105,12 @@ docs/           LearnHarness integration guide
 
 ## Data
 
-Browser mode keeps everything in `localStorage`. Native mode writes `todomate.json` and
-handoff Markdown files under the OS app-data directory. There is no account, server or
-network calls from ToDoMate itself.
+Browser mode keeps the local day data in `localStorage`; native mode writes `todomate.json`
+and handoff Markdown files under the OS app-data directory. When a **hub URL and device token**
+are configured in Settings, the app also syncs through the hosted Supabase Edge Function
+(sync ops, shared views, notes and widget data) — there is no Supabase Auth account, ownership
+comes from the device token. See [`docs/SHARING.md`](docs/SHARING.md) and
+[`supabase/DEPLOY.md`](supabase/DEPLOY.md).
 
 ## License
 

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - ios-widgets
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Frontend, hub and sharing tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Frontend unit tests
+        run: npm test
+
+      - name: Hub tests
+        run: npm run test:sb
+
+      - name: Profile-sharing audit
+        run: node tests-shared/profile-sharing-audit.mjs

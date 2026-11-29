@@ -38,6 +38,9 @@ jobs:
       - name: Install dependencies
         run: npm ci || { echo "::error::npm ci failed. Regenerate package-lock.json so it matches package.json."; exit 1; }
 
+      - name: Profile-sharing audit
+        run: node tests-shared/profile-sharing-audit.mjs || { echo "::error::Profile-sharing contract drift. Fix the FAIL lines above before building iOS."; exit 1; }
+
       - name: Build web app
         run: npm run build || { echo "::error::Web build failed. Fix the TypeScript or Vite error above before building iOS."; exit 1; }
 

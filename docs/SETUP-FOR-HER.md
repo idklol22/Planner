@@ -7,11 +7,13 @@ decides whose data the device owns (`profile = her` for you).
 ## 1. Get the code and run it on the Mac
 
 ```sh
-unzip Planner-share.zip
-cd planner
-npm ci
+unzip Planner-share.zip && cd planner && npm ci
 npm run dev
 ```
+
+The archive contains one top-level `planner/` folder, so `cd planner` lands in the project root.
+The debug APK (`Planner-android-debug.apk`) is a **separate file shared alongside the zip**, not
+inside it — keep it next to the extracted folder.
 
 Open the URL Vite prints (usually `http://localhost:5173`).
 
@@ -26,20 +28,34 @@ secrets and are deliberately excluded from the shared archive.
 
 ## 2. Connect the app to the hub
 
+Each device needs its own token. If the owner has not minted one for a device yet, run this
+from the project root on a machine with Node installed:
+
+```sh
+node scripts/new-profile-device.mjs "<name>" --profile her
+```
+
+Use a distinct label per device, e.g. `"her Mac"` or `"her Android"`. The script prints a fresh
+token and an `insert into device (...)` statement: **apply the printed SQL in the Supabase SQL
+editor** before using the token. The token is shown **once** — only its SHA-256 hash is stored,
+so it cannot be recovered. The person who mints it must deliver it to you securely (password
+manager or private message); it should never appear in a shared doc or a commit. The printed
+output also contains a device `id`; keep it, because revocation uses that id, not the name.
+
 In **Settings → Cloud / Hub**:
 
 - **Hub URL:** `https://ndexsdyjzwlhzevzmnle.supabase.co/functions/v1/hub`
-- **Device token:** the token given to you for this device (`her-mac` on the Mac,
-  `her-android` on the phone). Tokens are shown once; keep them safe.
+- **Device token:** the token minted for this device (`her Mac` on the Mac,
+  `her Android` on the phone). Tokens are shown once; keep them safe.
 - Press **Test connection**, then **Save**.
 - In **Settings → This device is**, select **her**. It must match the token's
   profile, otherwise the app will discard its own rows as someone else's.
 
-The token stays in this browser/app only. To revoke a device later, run in the
-Supabase SQL editor:
+The token stays in this browser/app only. To revoke a device later, run in the Supabase SQL
+editor, using the **device id printed by the mint script** (not the name — names are not unique):
 
 ```sql
-update device set revoked_at = now() where name = 'her-mac';
+update device set revoked_at = now() where id = '<device-id-from-the-mint-output>';
 ```
 
 ## 3. Android

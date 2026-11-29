@@ -6,17 +6,25 @@ client. Sync writes to `task`, `goal` and `category` are stamped with the authen
 profile; a device cannot write into the other person's data by sending a `profile` field.
 
 Migrations of record: `supabase/migrations/20261130000001_profile_sharing.sql` and
-`supabase/migrations/20261201000001_widget_profile_scope.sql`
-(apply with `npm run sb:deploy`; do not paste them into a live project by hand). The second
-migration gives each person their own `widget_profile` row and adds CHECK constraints for
+`supabase/migrations/20261201000001_widget_profile_scope.sql` (do not paste them into a live
+project by hand). The second migration makes one `widget_profile` row per owner possible (the
+`her` row is created on the first app-side `PUT /widget/profile`) and adds CHECK constraints for
 `profile in ('me','her')` and `shared in (0,1)`; see `supabase/DEPLOY.md` for the live record.
+
+The two profile migrations were applied to the live project with
+`npx supabase@3.4.0 db query --remote --file <migration>` through the Management API over HTTPS:
+Postgres TCP to the pooler on 5432/6543 is blocked from this environment, so the `db push` half
+of `npm run sb:deploy` cannot connect here. From a network that can reach 5432/6543,
+`npx supabase@3.4.0 db push --remote` (i.e. `npm run sb:deploy`) works normally. Either way the
+migrations must be applied before the new columns are read; see `supabase/DEPLOY.md` for the
+exact commands and verification.
 
 ## Live hub target
 
 The **live hub is the Supabase Edge Function** in `supabase/functions/hub`, reached at the
 `VITE_HUB_URL` from `.env.local` (`https://<project-ref>.supabase.co/functions/v1/hub`). Deploy it with
-`npm run sb:deploy` (or `npx supabase functions deploy hub --no-verify-jwt`); device bearer tokens are
-checked against the `device` table by the router, not by Supabase Auth.
+`npm run sb:deploy` (or `npx supabase@3.4.0 functions deploy hub --no-verify-jwt`); device bearer
+tokens are checked against the `device` table by the router, not by Supabase Auth.
 
 The older Cloudflare Worker source in `hub/` is a **legacy reference implementation**, not the live
 target. Do not port hub fixes into the Worker unless the client config actually points at a Worker
@@ -29,7 +37,9 @@ URL; every platform reads the same `VITE_HUB_URL`, so a fix belongs in the Supab
 - Each person can have several devices (phone, laptop, widget). Create one token per device.
 - Roles: `user` (full app, required for `/shared` and notes), `harness` (Learn Harness),
   `widget` (home-screen widget tokens only; every other route answers 403).
-- Tokens are shown **once**. Only their SHA-256 hash is stored. Revoke with
+- Tokens are shown **once**. Only their SHA-256 hash is stored, so deliver a minted token to its
+  owner securely (password manager or private message), never in a shared doc or commit. Revoke
+  by the **device id printed by the mint script, not by name** (names are not unique):
   `update device set revoked_at = now() where id = '<id>';`.
 
 Existing helper (unchanged, defaults to `me`):
@@ -39,7 +49,14 @@ node scripts/supabase-new-device.mjs "<name>"          # role user
 node scripts/supabase-new-device.mjs "<name>" --role harness
 ```
 
-New helper for the second person and for extra devices:
+New helper for the second person and for extra devices. Mint her token with:
+
+```
+node scripts/new-profile-device.mjs "<name>" --profile her
+```
+
+`<name>` is just a label; ownership comes from `--profile her`, which is stamped on the inserted
+`device` row. Other examples:
 
 ```
 node scripts/new-profile-device.mjs "me Mac"   --profile me
@@ -49,10 +66,14 @@ node scripts/new-profile-device.mjs "her iPhone" --profile her
 node scripts/new-profile-device.mjs "her Android" --profile her
 ```
 
-Each call prints a fresh token and one `insert into device (...)` line. Run that line in the
-Supabase SQL editor, then paste the base URL + matching token into Planner's Settings.
-The script never reads existing tokens or `.env` files, so it cannot leak an existing secret.
-`--role widget` is available for widget-only tokens; a `widget` token cannot read `/shared`.
+Each call prints a fresh token, shown **once**, and one `insert into device (...)` line. Apply
+that printed SQL in the Supabase SQL editor, then paste the base URL + matching token into
+Planner's Settings. Only the token's SHA-256 hash is stored, so it cannot be recovered later:
+deliver it to her securely (password manager or private message), not by posting it in a shared
+doc or committing it. The script never reads existing tokens or `.env` files, so it cannot leak
+an existing secret. The printed output also includes the device `id` — revoke by that **id**, not
+by name: `update device set revoked_at = now() where id = '<id>';`. `--role widget` is available
+for widget-only tokens; a `widget` token cannot read `/shared`.
 
 ## Category privacy (shared by default)
 

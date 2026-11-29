@@ -17,6 +17,10 @@ HTTPS 443 works). All profile-sharing migrations were applied through the Manage
   `category.shared`, `shared_note` present).
 - `20261201000001_widget_profile_scope.sql` — applied the same way after the round-2 deploy.
 
-**Verify after the DB change:** `GET /widget` returns the owner's theme/goal and `widget_profile`
-has one `default` row per `profile` in `('me','her')`. No re-deploy is needed after a DB-only
-change; a future network with Postgres access can run `npm run sb:deploy` normally.
+**Verify after the DB change:** `GET /widget` returns the owner's theme/goal and
+`widget_profile` has the `default` row for `me` — the migration backfills pre-existing rows to
+`me` and changes the primary key to `(profile, id)`. It does **not** create a `her` row: that row
+appears only after the app writes it through `PUT /widget/profile` with a `her` token (the
+`upsert` in `pg-store.ts`). Until then, `GET /widget` for her returns no stored profile (null),
+not `me`'s theme/goal. No re-deploy is needed after a DB-only change; a future network with
+Postgres access can run `npm run sb:deploy` (which pins the CLI via `npx supabase@3.4.0`) normally.
