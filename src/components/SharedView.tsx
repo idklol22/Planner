@@ -228,6 +228,27 @@ export function SharedView({
     }
   }
 
+  // The note is the only write this read-only view offers, so it stays reachable
+  // even when the paired planner has nothing to show yet.
+  const composer = (
+    <NoteComposer
+      target={other}
+      self={self}
+      value={draft}
+      onChange={(value) => {
+        onDraft(value);
+        setNoteError(null);
+      }}
+      onSubmit={addNote}
+      saving={saving}
+      disabled={!client || !configured}
+      disabledReason={
+        !configured || !client ? "Connect a hub in Settings to leave a note." : null
+      }
+      error={noteError}
+    />
+  );
+
   return (
     <div className="flex flex-1 flex-col">
       <div className="px-3 pt-[calc(8px+var(--safe-top))] md:px-6 lg:px-8">
@@ -344,6 +365,7 @@ export function SharedView({
               <p className="mt-1 text-[12px] leading-relaxed text-muted">
                 When they share tasks, goals and notes, they'll appear here.
               </p>
+              {composer}
             </div>
           ) : (
             <>
@@ -472,22 +494,7 @@ export function SharedView({
                   ))
                 )}
                 {/* Only write in this read-only view: a note, through the shared composer. */}
-                <NoteComposer
-                  target={other}
-                  self={self}
-                  value={draft}
-                  onChange={(value) => {
-                    onDraft(value);
-                    setNoteError(null);
-                  }}
-                  onSubmit={addNote}
-                  saving={saving}
-                  disabled={!client || !configured}
-                  disabledReason={
-                    !configured || !client ? "Connect a hub in Settings to leave a note." : null
-                  }
-                  error={noteError}
-                />
+                {composer}
               </section>
             </>
           )}

@@ -80,6 +80,16 @@ describe("shared note draft", () => {
     expect(canSubmitSharedNote("xxxxx", { saving: false, limit: 4 })).toBe(false);
   });
 
+  it("keeps the composer reachable when the shared view is empty", async () => {
+    const shared = await source("../SharedView.tsx");
+    const emptyStart = shared.indexOf("Nothing shared yet");
+    expect(emptyStart).toBeGreaterThan(-1);
+    const emptyEnd = shared.indexOf(") : (", emptyStart);
+    expect(emptyEnd).toBeGreaterThan(emptyStart);
+    // The only cross-profile write must not disappear with the first snapshot.
+    expect(shared.slice(emptyStart, emptyEnd)).toContain("{composer}");
+  });
+
   it("shows the count, loading and error states in the composer", async () => {
     const composer = await source("./NoteComposer.tsx");
     expect(composer).toContain("export const SHARED_NOTE_MAX = 20_000");
