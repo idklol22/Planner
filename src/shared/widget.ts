@@ -116,7 +116,22 @@ export function fitWidgetSnapshot(
     for (const field of fields) {
       if (remaining <= 0) break;
       const length = field.text().length;
-      const cut = Math.min(length, remaining);
+      let cut = Math.min(length, remaining);
+      const end = length - cut;
+      // A UTF-16 cut between the two halves of a surrogate pair would leave a
+      // lone surrogate in the snapshot (JSON escapes it as `\uD83D`, which
+      // *grows* the payload). Drop the whole code point instead so trimming
+      // stays monotonic and the native widget never renders a broken glyph.
+      if (
+        end > 0 &&
+        end < length &&
+        field.text().charCodeAt(end - 1) >= 0xd800 &&
+        field.text().charCodeAt(end - 1) <= 0xdbff &&
+        field.text().charCodeAt(end) >= 0xdc00 &&
+        field.text().charCodeAt(end) <= 0xdfff
+      ) {
+        cut += 1;
+      }
       field.set(field.text().slice(0, length - cut));
       remaining -= cut;
     }

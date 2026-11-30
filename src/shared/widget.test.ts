@@ -178,6 +178,23 @@ describe("widget bridge payload", () => {
     expect(widgetSnapshotJSON(fitWidgetSnapshot(fitWidgetSnapshot(oversized())))).toBe(once);
   });
 
+  it("never leaves a lone surrogate when trimming emoji-heavy text", () => {
+    const source: WidgetSnapshot = {
+      date: DATE,
+      profile: "self",
+      heading: "Today",
+      tasks: [],
+      categories: [],
+      notes: ["😀".repeat(10_000)],
+    };
+    const fitted = fitWidgetSnapshot(source);
+    const json = JSON.stringify(fitted);
+    expect(new TextEncoder().encode(json).length).toBeLessThan(WIDGET_SNAPSHOT_MAX_CHARS);
+    const stripped = fitted.notes[0].replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "");
+    expect(/[\uD800-\uDFFF]/.test(stripped)).toBe(false);
+    expect(source.notes[0]).toHaveLength(20_000);
+  });
+
   it("drops tail rows when fixed overhead alone exceeds the limit", () => {
     const source: WidgetSnapshot = {
       date: DATE,
