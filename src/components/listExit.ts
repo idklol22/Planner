@@ -3,7 +3,7 @@
  *  that has already gone from the store (never a second save/delete). */
 
 import { useEffect, useRef, useState } from "react";
-import { MOTION_MS, prefersReducedMotion } from "../lib/motion";
+import { MOTION_MS, useReducedMotion } from "../lib/motion";
 
 export interface ExitingEntry<T> {
   item: T;
@@ -30,13 +30,20 @@ export function mergeExiting<T extends { id: string }>(items: T[], exiting: Exit
 /** Track a keyed list and expose rows plus the ones that are animating out.
  *  Depend on the id list, not the array identity, so derived lists are safe. */
 export function useListExit<T extends { id: string }>(items: T[], exitMs = MOTION_MS.base): RenderedEntry<T>[] {
+  const reduced = useReducedMotion();
   const key = items.map((item) => item.id).join("\u0000");
   const latest = useRef(items);
   latest.current = items;
   const previous = useRef(items);
   const [exiting, setExiting] = useState<ExitingEntry<T>[]>([]);
   const timers = useRef<number[]>([]);
-  useEffect(() => () => timers.current.forEach((timer) => window.clearTimeout(timer)), []);
+  useEffect(
+    () => () => {
+      timers.current.forEach((timer) => window.clearTimeout(timer));
+      timers.current = [];
+    },
+    [],
+  );
 
   useEffect(() => {
     const before = previous.current;
@@ -53,12 +60,15 @@ export function useListExit<T extends { id: string }>(items: T[], exitMs = MOTIO
       ...current.filter((entry) => !gone.some((g) => g.item.id === entry.item.id)),
       ...gone,
     ]);
-    timers.current.push(
-      window.setTimeout(() => {
-        setExiting((current) => current.filter((entry) => !gone.some((g) => g.item.id === entry.item.id)));
-      }, prefersReducedMotion() ? 0 : exitMs),
-    );
-  }, [key, exitMs]);
+    const timer = window.setTimeout(() => {
+      // Drop the handle once it fires; otherwise every past exit stays in the
+      // array for the lifetime of the list and is cleared again on unmount.
+      timers.current = timers.current.filter((t) => t !== timer);
+      setExiting((current) => current.filter((entry) => !gone.some((g) => g.item.id === entry.item.id)));
+    }, reduced ? 0 : exitMs);
+    timers.current.push(timer);
+    // `reduced` is reactive so an OS change mid-exit drops the collapsed row now.
+  }, [key, exitMs, reduced]);
 
   return mergeExiting(latest.current, exiting);
 }

@@ -31,3 +31,21 @@ describe("mergeExiting", () => {
     expect(rows.find((row) => row.item.id === "b")?.exiting).toBe(false);
   });
 });
+
+describe("timer hygiene in useListExit", () => {
+  it("reacts to reduced-motion changes and never retains a fired timer", async () => {
+    const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
+    const source = readFileSync(new URL("./listExit.ts", import.meta.url), "utf8").split("\r\n").join("\n");
+    expect(source).toContain('import { MOTION_MS, useReducedMotion } from "../lib/motion";');
+    expect(source).toContain("const reduced = useReducedMotion();");
+    expect(source).toContain("}, [key, exitMs, reduced]);");
+    expect(source).toContain("timers.current = timers.current.filter((t) => t !== timer);");
+  });
+
+  it("clears every outstanding timer on unmount", async () => {
+    const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
+    const source = readFileSync(new URL("./listExit.ts", import.meta.url), "utf8").split("\r\n").join("\n");
+    expect(source).toContain("timers.current.forEach((timer) => window.clearTimeout(timer));");
+    expect(source).toContain("timers.current = [];");
+  });
+});

@@ -2,7 +2,7 @@
  *  Pure functions stay separate from the hooks so they can be tested directly. */
 
 import { useEffect, useRef, useState } from "react";
-import { MOTION_MS, prefersReducedMotion } from "../lib/motion";
+import { MOTION_MS, useReducedMotion } from "../lib/motion";
 
 export const COUNT_MS = MOTION_MS.base;
 
@@ -28,13 +28,14 @@ export function roundTo(value: number, precision: number): number {
  * Unrelated re-renders do nothing: the effect only watches `value`.
  */
 export function useCount(value: number, precision = 0): number {
+  const reduced = useReducedMotion();
   const [shown, setShown] = useState(value);
   const shownRef = useRef(value);
 
   useEffect(() => {
     const from = shownRef.current;
     if (from === value) return;
-    if (prefersReducedMotion()) {
+    if (reduced) {
       shownRef.current = value;
       setShown(value);
       return;
@@ -50,7 +51,9 @@ export function useCount(value: number, precision = 0): number {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [value, precision]);
+    // `reduced` is reactive: turning it on mid-count cancels the frame loop and
+    // snaps to the target instead of finishing the animation.
+  }, [value, precision, reduced]);
 
   return shown;
 }
@@ -86,17 +89,20 @@ export function mergeEntryRows<T extends { id: string }>(prev: EntryRow<T>[], ne
 /** `signature` is the caller's stable id/value string: it keeps a freshly
  *  filtered `items` array from retriggering the effect on every render. */
 export function useEntryRows<T extends { id: string }>(items: T[], signature: string): EntryRow<T>[] {
+  const reduced = useReducedMotion();
   const [rows, setRows] = useState<EntryRow<T>[]>(() => items.map((item) => ({ item, leaving: false })));
 
   useEffect(() => {
     setRows((prev) => mergeEntryRows(prev, items));
     const timer = window.setTimeout(
       () => setRows(items.map((item) => ({ item, leaving: false }))),
-      prefersReducedMotion() ? 0 : MOTION_MS.base,
+      reduced ? 0 : MOTION_MS.base,
     );
     return () => window.clearTimeout(timer);
+    // `signature` is the caller's stable id/value string; `reduced` makes an OS
+    // change while a row is leaving drop the exit timer immediately.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature]);
+  }, [signature, reduced]);
 
   return rows;
 }

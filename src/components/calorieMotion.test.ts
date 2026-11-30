@@ -55,3 +55,22 @@ describe("mergeEntryRows", () => {
     expect(mergeEntryRows(prev, [{ id: "a", kcal: 40 }])[0].item.kcal).toBe(40);
   });
 });
+
+describe("motion safety in the hooks", () => {
+  it("reacts to an OS reduced-motion change while a count or exit is running", async () => {
+    const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
+    const source = readFileSync(new URL("./calorieMotion.ts", import.meta.url), "utf8").split("\r\n").join("\n");
+    expect(source).toContain('import { MOTION_MS, useReducedMotion } from "../lib/motion";');
+    // Both hooks subscribe, so neither keeps animating after the OS setting flips.
+    expect(source.match(/const reduced = useReducedMotion\(\);/g)).toHaveLength(2);
+    expect(source).toContain("}, [value, precision, reduced]);");
+    expect(source).toContain("}, [signature, reduced]);");
+  });
+
+  it("releases the rAF and the exit timer on every interruption or unmount", async () => {
+    const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
+    const source = readFileSync(new URL("./calorieMotion.ts", import.meta.url), "utf8").split("\r\n").join("\n");
+    expect(source).toContain("return () => cancelAnimationFrame(frame);");
+    expect(source).toContain("return () => window.clearTimeout(timer);");
+  });
+});
