@@ -23,6 +23,7 @@ import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { useMenuKeyboard } from "./shared/popup";
 import { TaskCheck } from "./TaskMark";
+import { isTaskDragActive } from "./useTaskDrag";
 
 const REST: SwipeState = { axis: null, dx: 0, action: null, settled: false };
 
@@ -134,6 +135,8 @@ export function TaskRow({
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.pointerType === "mouse") return;
+    // A long press became a reorder drag: the swipe stands down.
+    if (isTaskDragActive()) return cancelSwipe();
     const from = start.current;
     if (!from) return;
     const next = resolveSwipe({
@@ -169,6 +172,7 @@ export function TaskRow({
 
   function endSwipe(e: ReactPointerEvent<HTMLDivElement>) {
     if (!start.current) return;
+    if (isTaskDragActive()) return cancelSwipe();
     const from = start.current;
     const locked = axis.current;
     start.current = null;
@@ -203,12 +207,13 @@ export function TaskRow({
 
   return (
     <div
+      data-task-row={task.id}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endSwipe}
       onPointerCancel={cancelSwipe}
       onClickCapture={onClickCapture}
-      className={`group relative flex min-h-11 touch-pan-y items-center overflow-hidden ${
+      className={`day-task-row group relative flex min-h-11 touch-pan-y items-center overflow-hidden ${
         active ? "bg-ink/[0.07]" : ""
       }`}
     >
@@ -229,7 +234,7 @@ export function TaskRow({
         <span className="shrink-0 px-3 text-[12px] text-rose">Delete</span>
       </div>
       <div
-        className="relative z-10 flex w-full min-w-0 flex-1 items-center gap-1.5"
+        className="day-task-body relative z-10 flex w-full min-w-0 flex-1 items-center gap-1.5"
         style={{
           transform: `translateX(${displayDx}px)`,
           transition: dragging ? "none" : "transform var(--motion) var(--ease-spring)",
@@ -263,6 +268,7 @@ export function TaskRow({
         </button>
         <button
           ref={menuButton}
+          data-no-drag
           onClick={() => setMenu((v) => !v)}
           onKeyDown={onMenuKeyDown}
           aria-label={`More options for ${task.title}`}

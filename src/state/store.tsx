@@ -29,8 +29,10 @@ import {
   type Task,
 } from "../domain/model";
 import { materializeOccurrences } from "../domain/recurrence";
+import { moveTask as moveTaskData } from "../domain/reorder";
 import { newerStamp } from "../domain/stamp";
 import {
+  activeCategories,
   moveTasksToDay,
   moveUnfinishedToToday as moveUnfinishedToTodayDomain,
   restoreTasks,
@@ -210,6 +212,8 @@ export interface Actions {
   addTask(date: ISODate, title: string, categoryId?: string | null, habitId?: string | null): string;
   updateTask(id: string, patch: TaskPatch): void;
   toggleTask(id: string): void;
+  /** Move a task to `index` of a category (null = Inbox), renumbering that group. */
+  moveTask(id: string, categoryId: string | null, index: number): void;
   moveTaskToDay(id: string, date: ISODate): void;
   /** Move every unfinished top-level task on `date` one day forward; returns how many moved. */
   moveUnfinishedToTomorrow(date: ISODate): number;
@@ -505,6 +509,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             completedAt: task.done ? undefined : nowISO(),
           })),
         );
+      },
+      moveTask(id, categoryId, index) {
+        // Uses the same `update` path as updateTask so the sync controller sees
+        // the changed rows (and their fresh updatedAt stamps).
+        update((d) => {
+          const live = new Set(activeCategories(d.categories).map((c) => c.id));
+          const tasks = moveTaskData(d.tasks, id, categoryId, index, nowISO(), live);
+          return tasks === d.tasks ? d : { ...d, tasks };
+        });
       },
       moveTaskToDay(id, date) {
         update((d) => {

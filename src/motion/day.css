@@ -237,3 +237,45 @@
   opacity: 0.85;
   transition-duration: 0ms;
 }
+
+/* ── Drag to reorder ───────────────────────────────────────────────────── */
+.day-task-row {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.day-task-row input,
+.day-task-row textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* The lifted row must escape its slot and sit above the sections around it. */
+[data-drag-list] .day-slot > .day-slot-inner {
+  overflow: visible;
+}
+[data-drag-list] .day-slot:has([data-dragging]) {
+  position: relative;
+  z-index: 30;
+}
+.day-task-row[data-dragging] {
+  z-index: 30;
+  overflow: visible;
+  background: var(--pop);
+  outline: 1px solid var(--color-line, var(--line));
+  outline-offset: -1px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
+  cursor: grabbing;
+}
+/* A few pixels of sideways swipe from before the hold are dropped. */
+.day-task-row[data-dragging] .day-task-body {
+  transform: none !important;
+}
+.day-drop-line {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  height: 2px;
+  background: var(--color-accent, var(--accent));
+  pointer-events: none;
+}

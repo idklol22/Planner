@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
@@ -44,9 +45,10 @@ import {
   sectionKey,
   type DaySectionRow,
 } from "../domain/daySections";
+import { dropIndex, groupFor, stepTarget } from "../domain/reorder";
 import { useKeyboardInset } from "../lib/keyboard";
 import { MOTION_MS, usePresence } from "../lib/motion";
-import { MotionRow, useFlipRows, useMotionRows } from "../motion/dayMotion";
+import { MotionRow, useFlipRows, useMotionRows, withMovedRow } from "../motion/dayMotion";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { Calendar, type CalendarMode } from "./Calendar";
@@ -58,6 +60,7 @@ import { HabitEditor } from "./HabitEditor";
 import { CategoryGoals } from "./CategoryGoals";
 import { WeekSummaryCard } from "./Summaries";
 import { TaskRow } from "./TaskRow";
+import { settleRow, useTaskDrag, type DropPosition } from "./useTaskDrag";
 import {
   InlineAdd,
   type InlineAddKind,
@@ -456,7 +459,7 @@ function CategorySection({
   }
 
   return (
-    <section aria-label={name} className="module">
+    <section aria-label={name} className="module" data-drop-category={target ?? ""}>
       <CategoryHeader
         name={name}
         color={color}
@@ -475,7 +478,7 @@ function CategorySection({
           onCloseInline={onCloseInline}
         />
       )}
-      <div>
+      <div data-drop-list>
         {taskRows.rows.map(({ item: task, present, entering }) => (
           <MotionRow
             key={task.id}
@@ -526,9 +529,50 @@ function DaySectionList({
 } & SectionShare) {
   const items = visible.map((row) => ({ id: sectionKey(row.section), ...row }));
   const sections = useMotionRows(items);
+  const { data, actions } = useStore();
+  const list = useRef<HTMLDivElement>(null);
+  const dragging = useTaskDrag(list, move);
+  const hasInbox = visible.some((row) => !row.section.category);
+
+  const rowOf = (id: string) =>
+    list.current?.querySelector<HTMLElement>(`[data-task-row="${CSS.escape(id)}"]`);
+
+  /** Commit a drop or a keyboard step and glide the row from `from`. */
+  function move(id: string, to: DropPosition, from?: DOMRect) {
+    const live = new Set(activeCategories(data.categories).map((c) => c.id));
+    const group = groupFor(data.tasks, selected, to.categoryId, live).map((t) => t.id);
+    const shown =
+      visible.find((row) => (row.section.category?.id ?? null) === to.categoryId)?.section.tasks ?? [];
+    const index = dropIndex(group, id, shown.map((t) => t.id), to.visibleIndex);
+    withMovedRow(id, () => flushSync(() => actions.moveTask(id, to.categoryId, index)));
+    const row = rowOf(id);
+    if (row && from) settleRow(row, from);
+  }
+
+  /** Alt+ArrowUp/Down moves the focused row one step. */
+  function onReorderKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    // The portalled row menu bubbles here through React: not a row.
+    if (!event.currentTarget.contains(event.target as Node)) return;
+    const id = (event.target as Element).closest<HTMLElement>("[data-task-row]")?.dataset.taskRow;
+    if (!id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const groups = visible.map((row) => ({
+      categoryId: row.section.category?.id ?? null,
+      ids: row.section.tasks.map((t) => t.id),
+    }));
+    if (!hasInbox) groups.push({ categoryId: null, ids: [] });
+    const to = stepTarget(groups, id, event.key === "ArrowUp" ? -1 : 1);
+    if (!to) return;
+    move(id, to, rowOf(id)?.getBoundingClientRect());
+    const next = rowOf(id);
+    next?.querySelector<HTMLElement>("button:not(.mark-btn)")?.focus();
+    next?.scrollIntoView?.({ block: "nearest" });
+  }
 
   return (
-    <div className="space-y-3.5">
+    <div ref={list} onKeyDown={onReorderKey} className="space-y-3.5">
       {sections.rows.map(({ item, present, entering }) => (
         <MotionRow
           key={item.id}
@@ -540,6 +584,13 @@ function DaySectionList({
           <CategorySection section={item.section} ghosts={item.ghosts} date={selected} {...share} />
         </MotionRow>
       ))}
+      {/* An empty Inbox has no section of its own; offer one while dragging. */}
+      {dragging && !hasInbox && (
+        <section aria-label="Inbox" className="module" data-drop-category="">
+          <div className="module-head min-h-11 text-[13px] font-semibold text-muted">Inbox</div>
+          <div data-drop-list />
+        </section>
+      )}
     </div>
   );
 }
