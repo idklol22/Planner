@@ -255,7 +255,13 @@ export function useTaskDrag(
       }
 
       function onCancel(e: PointerEvent) {
-        if (e.pointerId === down.pointerId) finish();
+        if (e.pointerId !== down.pointerId) return;
+        const release = releaseClicks;
+        finish();
+        if (!release) return;
+        // No pointerup or click follows a cancelled pointer.
+        window.removeEventListener("pointerup", release);
+        release();
       }
       function onKey(e: KeyboardEvent) {
         if (e.key !== "Escape") return;

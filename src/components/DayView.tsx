@@ -41,6 +41,7 @@ import {
 } from "../domain/swipe";
 import {
   daySlideDirection,
+  INBOX_KEY,
   partitionDaySections,
   sectionKey,
   type DaySectionRow,
@@ -544,7 +545,9 @@ function DaySectionList({
     const shown =
       visible.find((row) => (row.section.category?.id ?? null) === to.categoryId)?.section.tasks ?? [];
     const index = dropIndex(group, id, shown.map((t) => t.id), to.visibleIndex);
-    withMovedRow(id, () => flushSync(() => actions.moveTask(id, to.categoryId, index)));
+    // An Inbox that empties or appears with this move must not animate either.
+    const commit = () => flushSync(() => actions.moveTask(id, to.categoryId, index));
+    withMovedRow(INBOX_KEY, () => withMovedRow(id, commit));
     const row = rowOf(id);
     if (row && from) settleRow(row, from);
   }
