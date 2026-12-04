@@ -4,6 +4,20 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, type React
 import { mergeMotionRows, type MotionRowData } from "../domain/daySections";
 import { MOTION_MS, prefersReducedMotion, usePresence } from "../lib/motion";
 
+/** Rows being moved by a reorder: they glide, so no list plays enter or leave. */
+const moving = new Set<string>();
+
+/** Apply a reorder without leave/enter animations. `commit` must render
+ *  synchronously (flushSync). */
+export function withMovedRow(id: string, commit: () => void) {
+  moving.add(id);
+  try {
+    commit();
+  } finally {
+    moving.delete(id);
+  }
+}
+
 /** Ids that were not present in the previous layout. The first render has none,
  *  so existing rows never animate just because the screen mounted or re-rendered. */
 export function useEnteringIds(ids: readonly string[]): ReadonlySet<string> {
@@ -14,7 +28,7 @@ export function useEnteringIds(ids: readonly string[]): ReadonlySet<string> {
   });
   const signature = ids.join("\u0000");
   if (signature !== state.current.signature) {
-    const fresh = ids.filter((id) => !state.current.ids.has(id));
+    const fresh = ids.filter((id) => !state.current.ids.has(id) && !moving.has(id));
     state.current = { signature, ids: new Set(ids), entering: new Set(fresh) };
   }
   return state.current.entering;
@@ -45,7 +59,7 @@ export function useMotionRows<T extends { id: string }>(
 
   if (previous.current !== items) {
     const live = new Set(items.map((item) => item.id));
-    const removed = previous.current.filter((item) => !live.has(item.id));
+    const removed = previous.current.filter((item) => !live.has(item.id) && !moving.has(item.id));
     previous.current = [...items];
     if (removed.length) {
       stale.current = [
@@ -133,6 +147,7 @@ export function useFlipRows(ids: readonly string[]) {
     if (!prefersReducedMotion()) {
       after.forEach((top, id) => {
         const previousTop = before.current.get(id);
+        if (moving.has(id)) return; // settles from where it was dropped
         if (previousTop === undefined || Math.abs(previousTop - top) < 1) return;
         const node = nodes.current.get(id);
         node?.animate?.(

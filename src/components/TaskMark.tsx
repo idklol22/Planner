@@ -68,6 +68,7 @@ export function TaskCheck({
       aria-checked={checked}
       aria-label={label ?? "Toggle done"}
       className="mark-btn day-press"
+      data-no-drag
       onClick={(event) => {
         event.stopPropagation();
         if (!checked) navigator.vibrate?.(8);
