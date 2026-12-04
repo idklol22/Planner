@@ -48,17 +48,19 @@ privately. One token per device.
 
 ## 4. Owner
 
-- Install `C:\code\LearnHarness\Planner-android-debug.apk` over the old app. It has your hub URL
-  and **your token** built in: never send this file to anyone.
-- Check Settings: if a URL/token was saved earlier it overrides the built-in one. Press
-  "Test connection".
+- Install `C:\code\LearnHarness\Planner-android-debug.apk` over the old app (same debug key,
+  versionCode 2). It has the hub URL built in and **no token**. The old build's built-in token was
+  a one-character placeholder from `.env.local`.
+- Settings: paste your device token (the `planner` entry in `supabase\device-tokens.local.json`,
+  or mint a new one with `--profile me`), press Save, then "Test connection". A token saved
+  earlier is kept.
 
 ## 5. Second person
 
-- Install `C:\code\LearnHarness\Planner-android-share.apk` (hub URL built in, no token).
-- Settings: paste her token (check the Hub URL), Save. "This device is" changes to **her** by itself.
-- If she ever ran a build containing the owner's token, clear the app's storage first, so the
-  owner's tasks are not left on her phone.
+- Send her the same APK (built with `npm run build:share`, so it carries no token).
+- Settings: paste her token, Save. "This device is" changes to **her** by itself.
+- If she ever used the owner's token on that phone, clear the app's storage first, so the owner's
+  tasks are not left on it.
 - Tap **O** in the header to see the other person. Add the Planner widget to the home screen and
   open the app once; it refreshes while the app is open (about once a minute), not while closed.
 - iPhone: use `Planner-health.ipa` from the iOS workflow (the shared widget needs its entitlement).
