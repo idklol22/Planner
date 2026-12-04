@@ -70,7 +70,8 @@ let added = WidgetLogic.apply(add, to: sample)
 check(added.calories.eaten == 1540, "calories added")
 check(WidgetLogic.apply(add, to: added).calories.eaten == 1540, "adding twice counts once")
 let removed = WidgetLogic.apply(.removeCalories(id: "wcal_test00000001", at: "2026-11-27T11:01:00.000Z"), to: added)
-check(removed.calories.eaten == 1240 && removed.calories.lastWidgetEntry == nil, "undo removes the entry")
+check(removed.calories.eaten == 1240, "undo removes the entry")
+check(removed.calories.lastWidgetEntry == nil, "undo removes the entry")
 var otherDay = add
 otherDay.date = "2026-11-26"
 check(WidgetLogic.apply(otherDay, to: sample).calories.eaten == 1240, "another day's calories ignored")
@@ -78,12 +79,15 @@ check(WidgetLogic.apply(otherDay, to: sample).calories.eaten == 1240, "another d
 // Paging
 let numbers = Array(1...10)
 let first = WidgetLogic.page(numbers, capacity: 4, requested: 0)
-check(first.items == [1, 2, 3] && first.count == 4 && first.hidden == 7, "first page leaves room for the pager")
+check(first.items == [1, 2, 3], "first page leaves room for the pager")
+check(first.count == 4, "first page leaves room for the pager")
+check(first.hidden == 7, "first page leaves room for the pager")
 check(WidgetLogic.page(numbers, capacity: 4, requested: 3).items == [10], "last page")
 check(WidgetLogic.page(numbers, capacity: 4, requested: 4).items == [1, 2, 3], "pages wrap around")
 check(WidgetLogic.page(numbers, capacity: 20, requested: 5).count == 1, "everything fits")
 let full = WidgetLogic.page(numbers, capacity: 4, requested: 2, reservePager: false)
-check(full.items == [9, 10] && full.count == 3, "header paging uses every line")
+check(full.items == [9, 10], "header paging uses every line")
+check(full.count == 3, "header paging uses every line")
 check(WidgetLogic.page(numbers, capacity: 4, requested: -1).items == [10], "negative page wraps to the last one")
 check(WidgetLogic.page(numbers, capacity: 4, requested: -4).items == [1, 2, 3], "negative page wraps again")
 check(WidgetLogic.normalizedPage(-1, count: 3) == 2, "negative request normalises")
@@ -116,39 +120,56 @@ let wire = """
            "deadline":false,"order":1,"subtasksDone":0,"subtasksTotal":0}]}
 """
 check((try? JSONDecoder().decode(WidgetData.self, from: Data(wire.utf8))) != nil, "hub answer decodes")
-check(Color(css: "rgba(109,240,160,0.24)") != nil && Color(css: "#6df0a0") != nil, "colours parse")
+check(Color(css: "rgba(109,240,160,0.24)") != nil, "colours parse")
+check(Color(css: "#6df0a0") != nil, "colours parse")
 
 // Missing or wrong-typed hub fields fall back one at a time, not all at once.
 let sparseHub = try? JSONDecoder().decode(WidgetData.self, from: Data(#"{"date":7,"calories":"none","tasks":"x"}"#.utf8))
-check(sparseHub?.date == "" && sparseHub?.generatedAt == "" && sparseHub?.calories.eaten == 0,
-      "hub scalars fall back per field")
-check(sparseHub?.categories.isEmpty == true && sparseHub?.tasks.isEmpty == true && sparseHub?.theme == nil,
-      "hub arrays and optional theme fall back")
-let partialTheme = try? JSONDecoder().decode(ThemeSpec.self, from: Data(#"{"bg":"#123456","dark":false}"#.utf8))
-check(partialTheme?.bg == "#123456" && partialTheme?.accent == "" && partialTheme?.dark == false,
-      "partial theme decodes field by field")
+check(sparseHub?.date == "", "hub scalars fall back per field")
+check(sparseHub?.generatedAt == "", "hub scalars fall back per field")
+check(sparseHub?.calories.eaten == 0, "hub scalars fall back per field")
+check(sparseHub?.categories.isEmpty == true, "hub arrays and optional theme fall back")
+check(sparseHub?.tasks.isEmpty == true, "hub arrays and optional theme fall back")
+check(sparseHub?.theme == nil, "hub arrays and optional theme fall back")
+let partialTheme = try? JSONDecoder().decode(ThemeSpec.self, from: Data(##"{"bg":"#123456","dark":false}"##.utf8))
+check(partialTheme?.bg == "#123456", "partial theme decodes field by field")
+check(partialTheme?.accent == "", "partial theme decodes field by field")
+check(partialTheme?.dark == false, "partial theme decodes field by field")
 
 // Nested structs fall back per field too: a broken row never drops its good siblings.
-let nested = try? JSONDecoder().decode(WidgetData.self, from: Data(#"{
+let nestedJSON = #"""
+{
   "calories":{"eaten":1200,"goal":"none","lastWidgetEntry":{"id":7,"kcal":90,"at":5},"burned":true,"steps":8000},
   "categories":[{"id":"c1","name":"Good","color":7,"order":"x",
                  "goals":[{"title":"g1","done":"yes"},{"title":7,"done":true}]}, 7,
                 {"id":"c2","name":"Also good","goals":[]}],
-  "tasks":[{"id":"t1","title":"T","date":7,"done":"false","order":2,"subtasksDone":1,"subtasksTotal":"2"}]}"#.utf8))
-check(nested?.calories.eaten == 1200 && nested?.calories.goal == nil && nested?.calories.burned == nil
-      && nested?.calories.steps == 8000, "calorie fields fall back independently")
-check(nested?.calories.lastWidgetEntry?.id == "" && nested?.calories.lastWidgetEntry?.kcal == 90
-      && nested?.calories.lastWidgetEntry?.at == "", "nested calorie entry fields fall back")
-check(nested?.categories.count == 2 && nested?.categories[0].name == "Good"
-      && nested?.categories[0].color == "" && nested?.categories[0].order == 0
-      && nested?.categories[1].name == "Also good", "bad category row is skipped, good rows survive")
-check(nested?.categories[0].goals.count == 2 && nested?.categories[0].goals[0].done == false
-      && nested?.categories[0].goals[1].title == "" && nested?.categories[0].goals[1].done == true,
-      "goal fields fall back per field")
-check(nested?.tasks.count == 1 && nested?.tasks[0].id == "t1" && nested?.tasks[0].title == "T"
-      && nested?.tasks[0].date == "" && nested?.tasks[0].done == false && nested?.tasks[0].order == 2
-      && nested?.tasks[0].subtasksDone == 1 && nested?.tasks[0].subtasksTotal == 0,
-      "task fields fall back per field")
+  "tasks":[{"id":"t1","title":"T","date":7,"done":"false","order":2,"subtasksDone":1,"subtasksTotal":"2"}]}
+"""#
+let nested = try? JSONDecoder().decode(WidgetData.self, from: Data(nestedJSON.utf8))
+check(nested?.calories.eaten == 1200, "calorie fields fall back independently")
+check(nested?.calories.goal == nil, "calorie fields fall back independently")
+check(nested?.calories.burned == nil, "calorie fields fall back independently")
+check(nested?.calories.steps == 8000, "calorie fields fall back independently")
+check(nested?.calories.lastWidgetEntry?.id == "", "nested calorie entry fields fall back")
+check(nested?.calories.lastWidgetEntry?.kcal == 90, "nested calorie entry fields fall back")
+check(nested?.calories.lastWidgetEntry?.at == "", "nested calorie entry fields fall back")
+check(nested?.categories.count == 2, "bad category row is skipped, good rows survive")
+check(nested?.categories[0].name == "Good", "bad category row is skipped, good rows survive")
+check(nested?.categories[0].color == "", "bad category row is skipped, good rows survive")
+check(nested?.categories[0].order == 0, "bad category row is skipped, good rows survive")
+check(nested?.categories[1].name == "Also good", "bad category row is skipped, good rows survive")
+check(nested?.categories[0].goals.count == 2, "goal fields fall back per field")
+check(nested?.categories[0].goals[0].done == false, "goal fields fall back per field")
+check(nested?.categories[0].goals[1].title == "", "goal fields fall back per field")
+check(nested?.categories[0].goals[1].done == true, "goal fields fall back per field")
+check(nested?.tasks.count == 1, "task fields fall back per field")
+check(nested?.tasks[0].id == "t1", "task fields fall back per field")
+check(nested?.tasks[0].title == "T", "task fields fall back per field")
+check(nested?.tasks[0].date == "", "task fields fall back per field")
+check(nested?.tasks[0].done == false, "task fields fall back per field")
+check(nested?.tasks[0].order == 2, "task fields fall back per field")
+check(nested?.tasks[0].subtasksDone == 1, "task fields fall back per field")
+check(nested?.tasks[0].subtasksTotal == 0, "task fields fall back per field")
 
 // Shared-day snapshot written by the PlannerWidget bridge.
 let sharedJSON = """
@@ -158,11 +179,15 @@ let sharedJSON = """
  "notes":["Check question 4"]}
 """
 let shared = PlannerWidgetBridge.decode(sharedJSON)
-check(shared?.heading == "Their day" && shared?.notes == ["Check question 4"], "shared snapshot decodes")
-check(shared?.categories.count == 3 && shared?.categories[1].done == 3, "done clamps to total")
-check(shared?.categories[2].total == 0 && shared?.categories[2].done == 0, "negative counts clamp")
+check(shared?.heading == "Their day", "shared snapshot decodes")
+check(shared?.notes == ["Check question 4"], "shared snapshot decodes")
+check(shared?.categories.count == 3, "done clamps to total")
+check(shared?.categories[1].done == 3, "done clamps to total")
+check(shared?.categories[2].total == 0, "negative counts clamp")
+check(shared?.categories[2].done == 0, "negative counts clamp")
 check(SharedWidgetLogic.fraction(shared!.categories[0]) == 1, "full progress")
-check(SharedWidgetLogic.isEmpty(nil) && !SharedWidgetLogic.isEmpty(shared), "empty state detection")
+check(SharedWidgetLogic.isEmpty(nil), "empty state detection")
+check(!SharedWidgetLogic.isEmpty(shared), "empty state detection")
 // Local midday, so the day is 27 November whatever timezone the Mac runner uses.
 let fixedNow = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 12))!
 check(SharedWidgetLogic.dateLabel("2026-11-27", now: fixedNow) == "Today", "shared date label")
@@ -171,13 +196,16 @@ check(SharedWidgetLogic.dateLabel("2026-11-28", now: fixedNow) == "Tomorrow", "s
 // A partial or wrong-typed bridge payload still renders a calm day, not an error.
 let sparse = PlannerWidgetBridge.decode(#"{"heading":"Only a title"}"#)
 check(sparse != nil, "partial snapshot decodes")
-check(sparse?.date == "" && sparse?.categories.isEmpty == true && sparse?.notes.isEmpty == true,
-      "missing fields fall back")
+check(sparse?.date == "", "missing fields fall back")
+check(sparse?.categories.isEmpty == true, "missing fields fall back")
+check(sparse?.notes.isEmpty == true, "missing fields fall back")
 let wrongTypes = PlannerWidgetBridge.decode(#"{"date":7,"heading":[],"categories":"none","notes":{},"theme":false}"#)
 check(wrongTypes != nil, "wrong field types do not lose the snapshot")
-check(wrongTypes?.date == "" && wrongTypes?.heading == "" && wrongTypes?.theme == nil,
-      "wrong-typed fields fall back")
-check(wrongTypes?.categories.isEmpty == true && wrongTypes?.notes.isEmpty == true, "wrong-typed arrays fall back")
+check(wrongTypes?.date == "", "wrong-typed fields fall back")
+check(wrongTypes?.heading == "", "wrong-typed fields fall back")
+check(wrongTypes?.theme == nil, "wrong-typed fields fall back")
+check(wrongTypes?.categories.isEmpty == true, "wrong-typed arrays fall back")
+check(wrongTypes?.notes.isEmpty == true, "wrong-typed arrays fall back")
 
 // Both profiles travel through one bridge: the shared widget ignores its own day.
 let selfPayload = PlannerWidgetBridge.decode(#"{"heading":"Their day","profile":"self","categories":[{"name":"Mine","done":1,"total":1}]}"#)
@@ -217,8 +245,9 @@ let mixedNotes = (0..<20).map { _ in "   " } + (0..<20).map { "Note \($0)" }
 let notesData = try! JSONSerialization.data(withJSONObject: ["heading": "Their day", "notes": mixedNotes])
 let notesJSON = String(data: notesData, encoding: .utf8)!
 let filteredNotes = PlannerWidgetBridge.decode(notesJSON)?.notes ?? []
-check(filteredNotes.count == SharedWidgetLogic.maxNotes && filteredNotes.first == "Note 0"
-      && filteredNotes.last == "Note 15", "blank notes are dropped before the cap")
+check(filteredNotes.count == SharedWidgetLogic.maxNotes, "blank notes are dropped before the cap")
+check(filteredNotes.first == "Note 0", "blank notes are dropped before the cap")
+check(filteredNotes.last == "Note 15", "blank notes are dropped before the cap")
 
 // Long and messy text is bounded for display without changing the wire model.
 let longName = String(repeating: "Long subject ", count: 40).trimmingCharacters(in: .whitespaces)
@@ -230,13 +259,14 @@ let messyJSON = """
 """
 let messy = PlannerWidgetBridge.decode(messyJSON)
 check(messy?.heading == "Their day", "heading whitespace collapses")
-check(messy?.categories.count == 2 && messy?.categories[1].name.isEmpty == true, "blank name stays empty")
+check(messy?.categories.count == 2, "blank name stays empty")
+check(messy?.categories[1].name.isEmpty == true, "blank name stays empty")
 check(messy?.categories[0].name == longName, "long name retained in the model")
 check(SharedWidgetLogic.display(messy?.categories[0].name).count <= 48, "long name clipped for one line")
 check(messy?.notes == [longNote], "blank notes are dropped")
 check(SharedWidgetLogic.label(messy?.notes.first).count <= 160, "long note clipped for speech")
 check(SharedWidgetLogic.isEmpty(messy) == false, "cleaned snapshot is not empty")
-let themed = PlannerWidgetBridge.decode(#"{"date":"2026-11-27","heading":"H","categories":[],"notes":[],"theme":{"bg":"#ffffff","surface":"#ffffff","text":"#10203f","muted":"#45577d","faint":"#6c7c9e","accent":"#1d5fd6","accentContrast":"#ffffff","dark":false}}"#)
+let themed = PlannerWidgetBridge.decode(##"{"date":"2026-11-27","heading":"H","categories":[],"notes":[],"theme":{"bg":"#ffffff","surface":"#ffffff","text":"#10203f","muted":"#45577d","faint":"#6c7c9e","accent":"#1d5fd6","accentContrast":"#ffffff","dark":false}}"##)
 check(themed?.theme?.dark == false, "optional theme decodes for theme-true rendering")
 
 // Rows follow the intrinsic height of the family, leaving room for a note and an overflow line.
@@ -245,7 +275,8 @@ let mediumFit = SharedWidgetLogic.visibleRows(total: 4, cap: 4, height: 134, row
 check(mediumFit == 3, "medium fits three intrinsic rows without a note")
 let tightFit = SharedWidgetLogic.visibleRows(total: 6, cap: 4, height: 134, rowHeight: 28,
                                               headerHeight: 22, noteHeight: 20, moreHeight: 14, spacing: 14)
-check(tightFit >= 1 && tightFit < 4, "a note and an overflow line shrink the row count")
+check(tightFit >= 1, "a note and an overflow line shrink the row count")
+check(tightFit < 4, "a note and an overflow line shrink the row count")
 let largeFit = SharedWidgetLogic.visibleRows(total: 12, cap: 8, height: 330, rowHeight: 30,
                                               headerHeight: 22, noteHeight: 30, moreHeight: 14, spacing: 24)
 check(largeFit == 8, "large fits its cap of eight")

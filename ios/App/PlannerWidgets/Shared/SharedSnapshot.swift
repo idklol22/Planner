@@ -46,7 +46,7 @@ struct SharedSnapshot: Codable, Equatable {
             limit: SharedWidgetLogic.maxDecodedNotes)
         // Clean and drop blanks BEFORE the cap, so empty strings cannot crowd
         // out a real note.
-        notes = Array(decodedNotes.lazy.compactMap { raw in
+        notes = Array(decodedNotes.lazy.compactMap { (raw: String) -> String? in
             let text = SharedWidgetLogic.clean(raw)
             return text.isEmpty ? nil : text
         }.prefix(SharedWidgetLogic.maxNotes))
