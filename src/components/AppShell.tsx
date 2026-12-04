@@ -15,6 +15,7 @@ import { TaskMark } from "./TaskMark";
 import { HabitsView } from "./HabitsView";
 import { SettingsView } from "./SettingsView";
 import { SharedView } from "./SharedView";
+import { useAndroidBack } from "../state/androidBack";
 import { hasOpenPopup } from "./shared/popup";
 import { rollSelectedOnMidnight } from "./shared/sharedGuards";
 import { useTodayTick } from "./shared/todayTick";
@@ -233,6 +234,14 @@ export function AppShell() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [page, onTask, profile, self]);
+
+  useAndroidBack(
+    () => ({
+      overlay: hasOpenPopup() || !!document.querySelector('[role="dialog"]') || onTask || !!page,
+      viewingOther: profile !== self,
+    }),
+    () => switchProfile(self),
+  );
 
   if (!ready) {
     return (

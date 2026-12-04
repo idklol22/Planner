@@ -242,13 +242,25 @@ function otherProfile(profile: string): "me" | "her" {
   return profile === "her" ? "me" : "her";
 }
 
+/** Origins of the packaged apps (Android, iOS, desktop). Always allowed: auth is
+ *  a bearer token, and a hub without them is unreachable from every phone. */
+const APP_ORIGINS = [
+  "https://localhost",
+  "capacitor://localhost",
+  "tauri://localhost",
+  "http://tauri.localhost",
+];
+
 function corsHeaders(request: Request, env: HubConfig): Headers {
   const headers = new Headers();
   const origin = request.headers.get("Origin");
-  const allowed = (env.ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
+  const allowed = [
+    ...APP_ORIGINS,
+    ...(env.ALLOWED_ORIGINS ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+  ];
   if (origin && allowed.includes(origin)) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Vary", "Origin");
@@ -616,6 +628,9 @@ export async function handle(
             }
             const { applied, cursor } = await store.upsertRows(ops, profile);
             response = json({ applied, cursor });
+          } else if (request.method === "GET" && path === "/me") {
+            // Lets the app learn whose device it is from the token itself.
+            response = json({ profile, role });
           } else if (request.method === "GET" && path === "/shared") {
             if (role !== "user") throw new HttpError("user role required", 403);
             const target = url.searchParams.get("profile");

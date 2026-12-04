@@ -19,6 +19,11 @@ export const LAST_SYNC_KEY = "planner.lastSynced.v1";
 export const CURSOR_KEY = "planner.cursor.v1";
 
 type SyncClient = Pick<HubClient, "push" | "pull">;
+
+/** The hub's 403 for a row owned by the other profile. */
+const isForeignRowError = (error: unknown): boolean =>
+  (error as { status?: number } | null)?.status === 403 &&
+  /belongs to another profile/.test(String((error as Error).message));
 /** A hub row plus the table it came from, kept while investigating a push. */
 type SeenRow = { table: PullTable; row: PullRow };
 
@@ -199,7 +204,14 @@ export class SyncEngine {
         if (!this.isCurrent(generation)) return;
         const batch = this.outbox.pending(PUSH_BATCH_SIZE);
         if (batch.length === 0) break;
-        const result = await this.options.client.push(batch);
+        let result;
+        try {
+          result = await this.options.client.push(batch);
+        } catch (error) {
+          if (!isForeignRowError(error)) throw error;
+          await this.pushOneByOne(batch, lost, copies, generation);
+          continue;
+        }
         // The engine may have been stopped while the push was in flight. The
         // ops belonged to the old identity; leave them untouched and do not
         // ack, investigate or retry on its behalf.
@@ -213,6 +225,31 @@ export class SyncEngine {
       if (this.isCurrent(generation)) this.clearBackoff();
     } catch {
       if (this.isCurrent(generation)) this.scheduleRetry();
+    }
+  }
+
+  /** The hub rejects a whole batch that touches the other person's row (left
+   *  behind after a token change). Send the ops singly so that row is set aside
+   *  with a copy instead of blocking every later upload. */
+  private async pushOneByOne(
+    batch: HubOp[],
+    lost: ConflictRecord[],
+    copies: { kept: boolean },
+    generation: number,
+  ): Promise<void> {
+    for (const op of batch) {
+      try {
+        await this.options.client.push([op]);
+      } catch (error) {
+        if (!isForeignRowError(error)) throw error;
+        if (!this.isCurrent(generation)) return;
+        const at = new Date().toISOString();
+        const record: ConflictRecord = { table: op.table, row: op.row, savedAt: at, reason: "unconfirmed" };
+        if (!this.conflicts.save([record], at)) copies.kept = false;
+        lost.push(record);
+      }
+      if (!this.isCurrent(generation)) return;
+      this.outbox.ack([op]);
     }
   }
 

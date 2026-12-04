@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from "react";
+import { hasOpenPopup } from "./shared/popup";
+import { useRef, useState, type ReactNode, useEffect } from "react";
 import { Collapse } from "./Collapse";
 import { ChevronLeft } from "lucide-react";
 import { addDays } from "../domain/dates";
@@ -50,6 +51,14 @@ function SheetBody({
   onClose: () => void;
   onOpen: (id: string | null) => void;
 }) {
+  // Escape (and Android Back, which sends it) closes the sheet.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !hasOpenPopup()) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const { data, actions } = useStore();
   const notify = useToast();
   const [title, setTitle] = useState(task.title);

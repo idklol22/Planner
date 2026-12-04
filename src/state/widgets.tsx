@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { App } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
+import { pushWidgetSnapshot } from "../components/shared/widgetBridge";
+import { normalizeSharedView, otherProfile } from "../shared/model";
+import { sharedWidgetSnapshot } from "../shared/widget";
 import { addDays, todayISO } from "../domain/dates";
 import {
   BACKGROUND_RELOAD_WAIT_ANY,
@@ -24,8 +28,37 @@ const RELOAD_DELAY_MS = 400;
 /** A hung PUT must not pin the queue forever: the latest profile still gets sent. */
 const UPLOAD_TIMEOUT_MS = 10_000;
 
+/** The native "Shared day" widget shows the other person, so refresh it without
+ *  waiting for the owner to open their view. Quiet on any failure. */
+function useSharedWidgetFeed() {
+  const { client, currentProfile } = useSync();
+  const self = currentProfile();
+  useEffect(() => {
+    if (!client || !Capacitor.isNativePlatform()) return;
+    let active = true;
+    const other = otherProfile(self);
+    const push = () => {
+      void client.sharedView(other).then(
+        (view) => {
+          if (active) pushWidgetSnapshot(sharedWidgetSnapshot(normalizeSharedView(view), other, todayISO()));
+        },
+        () => {},
+      );
+    };
+    push();
+    const timer = setInterval(push, 60_000);
+    document.addEventListener("visibilitychange", push);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", push);
+    };
+  }, [client, self]);
+}
+
 /** Mounted once for the app session; renders nothing. */
 export function WidgetRunner() {
+  useSharedWidgetFeed();
   const { data, ready, actions } = useStore();
   const sync = useSync();
   const { theme } = useThemeState();

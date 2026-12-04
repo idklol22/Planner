@@ -409,6 +409,11 @@ export class HubClient {
     return response.blob();
   }
 
+  /** Whose token this is. Hubs that predate GET /me answer 404. */
+  me(): Promise<{ profile?: string; role?: string }> {
+    return this.request<{ profile?: string; role?: string }>("/me");
+  }
+
   /** Cheap authenticated probe for "Test connection". */
   async ping(): Promise<void> {
     await this.pull(Number.MAX_SAFE_INTEGER);

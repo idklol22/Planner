@@ -48,8 +48,8 @@ In **Settings → Cloud / Hub**:
 - **Device token:** the token minted for this device (`her Mac` on the Mac,
   `her Android` on the phone). Tokens are shown once; keep them safe.
 - Press **Test connection**, then **Save**.
-- In **Settings → This device is**, select **her**. It must match the token's
-  profile, otherwise the app will discard its own rows as someone else's.
+- **Settings → This device is** switches to **her** by itself once the hub
+  answers (the token decides it). If it still says "me", select **her**.
 
 The token stays in this browser/app only. To revoke a device later, run in the Supabase SQL
 editor, using the **device id printed by the mint script** (not the name — names are not unique):
@@ -72,16 +72,16 @@ cd android
 
 The APK appears at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-Open the app → Settings → enter the **Hub URL** and the **her-android** token →
-select **This device is: her**. After a successful sync, add the **Shared day**
+Open the app → Settings → enter the **Hub URL** and the **her Android** token →
+press **Save**; the profile switches to **her** by itself. After a successful sync, add the **Shared day**
 home-screen widget from the launcher; it shows the other person's shared
 categories and completed-task counts.
 
 ## 4. What you can see and do
 
-- Two small circles in the header: **M** = your own day, **H** = the other
-  person's day. Press **H** for a read-only view of their calendar, tasks, goals
-  and notes. Press **M** to return.
+- Two small circles in the header: **S** = your own day, **O** = the other
+  person's day. Press **O** for a read-only view of their calendar, tasks, goals
+  and notes. Press **S** to return.
 - In the shared view you may **add notes**; you cannot tick, edit or reorder
   their tasks.
 - Categories are **shared by default**. In Settings → Categories, switch any
@@ -101,7 +101,7 @@ not affect the hub.
 - **Empty day after connecting:** check that "This device is" matches the token
   profile (`her`). Changing the token clears sync state; re-enter it and wait for
   a sync.
-- **Widget says "Waiting for a shared day":** open the app on the shared (H)
+- **Widget says "Waiting for a shared day":** open the app on the shared (O)
   view once so it pushes a snapshot. On iOS, the shared widget requires the
   entitled `Planner-health.ipa`; the unsigned build cannot open the App Group.
 - **Notes fail to post:** only `user` role tokens can use `/shared`; widget tokens

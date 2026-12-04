@@ -2,6 +2,9 @@ package dev.planner.app
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -57,8 +60,12 @@ class PlannerWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetData.load(context)
-        provideContent { WidgetBody(snapshot) }
+        provideContent {
+            // update() only recomposes a live Glance session, so the stored
+            // snapshot must be re-read inside the composition.
+            val revision by WidgetData.revision.collectAsState()
+            WidgetBody(remember(revision) { WidgetData.load(context) })
+        }
     }
 
     companion object {

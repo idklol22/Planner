@@ -2,6 +2,8 @@ package dev.planner.app
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -88,6 +90,9 @@ object WidgetData {
     const val PREFS = "planner_widget"
     const val KEY = "snapshot"
 
+    /** Bumped after every successful save so a live widget session re-reads. */
+    val revision = MutableStateFlow(0)
+
     private const val DEFAULT_HEADING = "Their day"
     private const val MAX_CATEGORIES = 6
     private const val MAX_NOTES = 4
@@ -148,6 +153,7 @@ object WidgetData {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY, raw)
             .commit()
+            .also { saved -> if (saved) revision.update { it + 1 } }
 
     /**
      * Both profiles are pushed through the same bridge key. A payload for the

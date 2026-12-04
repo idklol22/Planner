@@ -304,3 +304,10 @@ describe("POST /ops profile stamping", () => {
     expect(ctx.store.getRow("meal", "spoof-meal")).not.toHaveProperty("profile");
   });
 });
+
+describe("GET /me", () => {
+  it("reports the owner of the token", async () => {
+    const response = await call(ctx, "/me", { token: HER });
+    expect(await response.json()).toEqual({ profile: "her", role: "user" });
+  });
+});

@@ -292,7 +292,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     setConfigState(clean);
   }, [clearPushTimer]);
 
-  const setProfile = useCallback((next: SharedProfile) => {
+  const setProfile = useCallback((next: SharedProfile, keepOutbox = false) => {
     if (profileRef.current === next) return;
     // Same stale-timer guard as a token change: the queued push belongs to the
     // old owner and must never be sent to the new profile's hub.
@@ -302,7 +302,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     controllerRef.current?.stop();
     controllerRef.current = null;
     try {
+      const queued = keepOutbox ? localStorage.getItem(OUTBOX_KEY) : null;
       for (const key of SYNC_IDENTITY_KEYS) localStorage.removeItem(key);
+      if (queued !== null) localStorage.setItem(OUTBOX_KEY, queued);
     } catch {
       // ignore
     }
@@ -315,6 +317,29 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     hubIdentityRef.current = hubIdentity(configRef.current);
     setProfileState(next);
   }, [clearPushTimer]);
+
+  const setProfileByHand = useCallback((next: SharedProfile) => setProfile(next), [setProfile]);
+
+  // The token decides ownership, so ask the hub instead of trusting the manual
+  // setting: a "her" token left on "me" would discard every row it pulls. The
+  // queue is kept because it was written for this same token.
+  const verifiedClient = useRef<HubClient | null>(null);
+  useEffect(() => {
+    if (!client || verifiedClient.current === client) return;
+    let active = true;
+    void client.me().then(
+      (answer) => {
+        if (!active) return;
+        verifiedClient.current = client;
+        const owner = answer?.profile;
+        if (owner === "me" || owner === "her") setProfile(owner, true);
+      },
+      () => {}, // offline or an older hub: retried after the next sync
+    );
+    return () => {
+      active = false;
+    };
+  }, [client, status.lastSyncedAt, setProfile]);
 
   // One controller per hub; torn down when the hub changes or is cleared.
   useEffect(() => {
@@ -499,7 +524,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<SyncContextValue>(
-    () => ({ config, configured, setConfig, currentProfile, setCurrentProfile: setProfile, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client }),
+    () => ({ config, configured, setConfig, currentProfile, setCurrentProfile: setProfileByHand, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client }),
     [config, configured, setConfig, profile, setProfile, status, mirror, syncNow, flush, testConnection, sendNote, enqueue, client],
   );
 
