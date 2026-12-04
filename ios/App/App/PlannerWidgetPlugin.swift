@@ -49,7 +49,7 @@ public class PlannerWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func update(_ call: CAPPluginCall) {
         do {
-            let json = try Self.snapshotJSON(from: call)
+            let json = try snapshotJSON(from: call)
             // A free/sideloaded build without the App Group entitlement cannot open
             // the suite. Reject distinctly instead of silently losing the snapshot:
             // the widget shows its own "unavailable" state for the same reason.
