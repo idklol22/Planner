@@ -53,6 +53,11 @@ struct SharedWidgetView: View {
     }
     private var showsNote: Bool { layout != .small }
 
+    /// The card blends with the wallpaper: translucent bg and row surfaces
+    /// (matching the Android widgets); text and accent stay opaque.
+    private let cardOpacity: CGFloat = 0.80
+    private let rowOpacity: CGFloat = 0.70
+
     var body: some View {
         GeometryReader { geometry in
             let height = max(geometry.size.height - inset * 2, 0)
@@ -79,17 +84,22 @@ struct SharedWidgetView: View {
     private var message: some View {
         if !appGroupAvailable {
             return WidgetMessageView(
-                title: "Shared widget unavailable",
+                title: "Widget unavailable",
                 detail: "Install the entitled IPA so the app and widget can share their App Group.",
                 palette: palette
             )
         }
         // A missing snapshot is "loading"; a decoded but blank one is a calm empty state.
+        // Wording follows the widget's own day (self) or the shared day.
+        let own = palette.isSelfWidget
         return WidgetMessageView(
-            title: snapshot == nil ? "Waiting for a shared day" : "Nothing shared yet",
+            title: snapshot == nil ? (own ? "Waiting for your day" : "Waiting for a shared day")
+                                   : (own ? "Nothing due today" : "Nothing shared yet"),
             detail: snapshot == nil
-                ? "Open Planner to send their plan to this widget."
-                : "Their categories and notes will appear here once they are shared.",
+                ? (own ? "Open Planner to send your day to this widget."
+                       : "Open Planner to send their plan to this widget.")
+                : (own ? "Your tasks and progress appear here once the Planner app has run."
+                       : "Their categories and notes will appear here once they are shared."),
             palette: palette
         )
     }

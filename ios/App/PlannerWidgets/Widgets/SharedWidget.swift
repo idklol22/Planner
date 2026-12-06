@@ -6,6 +6,8 @@ struct SharedEntry: TimelineEntry {
     var snapshot: SharedSnapshot?
     /// A missing App Group entitlement is different from "not pushed yet".
     var appGroupAvailable: Bool = true
+    /// Empty/loading wording belongs to the shared day; "My day" passes true.
+    var isSelfWidget: Bool = false
 }
 
 struct SharedProvider: TimelineProvider {
@@ -42,7 +44,7 @@ struct SharedEntryView: View {
     var entry: SharedEntry
 
     private var palette: WidgetPalette {
-        WidgetPalette(entry.snapshot?.theme)
+        WidgetPalette(entry.snapshot?.theme, isSelf: entry.isSelfWidget)
     }
 
     var body: some View {

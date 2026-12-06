@@ -12,8 +12,10 @@ import org.json.JSONObject
 private const val MAX_SNAPSHOT_BYTES = 32 * 1024
 
 /**
- * JS bridge: the web app pushes a compact snapshot after loading the other
- * person's profile. See [WidgetData] for the exact JSON contract.
+ * JS bridge: the web app pushes a compact snapshot after loading either the
+ * owner's own day or the other person's profile. See [WidgetData] for the exact
+ * JSON contract. The payload's `profile` decides which stored slot it lands in,
+ * so the two home-screen widgets never overwrite each other's data.
  */
 @CapacitorPlugin(name = "PlannerWidget")
 class PlannerWidgetPlugin : Plugin() {
@@ -40,21 +42,18 @@ class PlannerWidgetPlugin : Plugin() {
             call.reject("snapshot must be a JSON object")
             return
         }
-        // Both profiles use the same bridge key. This widget shows the other
-        // person's progress, so an own-day push (including the legacy "Today"
-        // heading) is a no-op: it must not replace a shared snapshot already
-        // stored. See [WidgetData.isSelfPayload] and docs/SHARING.md.
-        if (WidgetData.isSelfPayload(json)) {
-            call.resolve(JSObject())
-            return
-        }
+        // Both profiles use the same bridge key, but the store is keyed: a
+        // self push lands in the "My day" slot and an "other" push in the
+        // shared slot. Neither can erase the other widget's data.
+        // See [WidgetScope.of] and docs/SHARING.md.
+        val scope = WidgetScope.of(raw)
 
         val app = context.applicationContext
         // SharedPreferences.commit() is synchronous (unlike apply()) and may do
         // disk I/O. Keep it on the IO dispatcher and wait for its boolean
         // result so a failed write is reported to JS instead of looking fine.
         val stored = try {
-            runBlocking(Dispatchers.IO) { WidgetData.save(app, raw) }
+            runBlocking(Dispatchers.IO) { WidgetData.save(app, raw, scope) }
         } catch (e: Exception) {
             call.reject("could not store snapshot: ${e.message}")
             return
@@ -66,7 +65,7 @@ class PlannerWidgetPlugin : Plugin() {
         // A refresh failure does not undo the write and must not be reported
         // as a storage failure to JS.
         try {
-            PlannerWidget.refresh(app)
+            PlannerWidgetHost.refresh(app)
         } catch (_: Exception) {
             // No widget placed yet, or the host is unavailable.
         }

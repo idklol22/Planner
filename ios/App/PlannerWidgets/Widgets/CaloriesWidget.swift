@@ -87,5 +87,6 @@ struct PlannerWidgetsBundle: WidgetBundle {
         TasksWidget()
         CaloriesWidget()
         SharedWidget()
+        MyDayWidget()
     }
 }

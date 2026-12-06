@@ -167,11 +167,16 @@ Authorization: Bearer <user-role token>
 
 ## Both widgets
 
-**Android** — a compact home-screen widget. The web app pushes a JSON snapshot through the
-Capacitor bridge `PlannerWidget.update({ snapshot })` (`src/plugins/planner-widget.ts`); native
-code stores it in `SharedPreferences(planner_widget)` under key `snapshot` and renders the top
-tasks. Sources: `android/app/src/main/java/dev/planner/app/{WidgetData,PlannerWidget,
-PlannerWidgetReceiver,PlannerWidgetPlugin}.kt` and `res/xml/planner_widget_info.xml`.
+**Android** — two home-screen widgets: **"Their progress"** (the other person's
+shared day) and **"My day"** (the owner's own tasks for today). The web app pushes a
+JSON snapshot through the Capacitor bridge `PlannerWidget.update({ snapshot })`
+(`src/plugins/planner-widget.ts`); native code routes it by its `profile` field into
+`SharedPreferences(planner_widget)` under `snapshot.self` or `snapshot.shared` (a
+legacy `snapshot` key is still read for the shared day), so the two widgets never
+overwrite each other's data. Sources:
+`android/app/src/main/java/dev/planner/app/{WidgetData,PlannerWidget,MyDayWidget,
+PlannerWidgetReceiver,MyDayWidgetReceiver,PlannerWidgetPlugin}.kt` and
+`res/xml/{planner_widget_info,myday_widget_info}.xml`.
 The bridge rejects payloads over 32 KB.
 
 **iOS** — two kinds of widget:
@@ -183,9 +188,12 @@ The bridge rejects payloads over 32 KB.
   the other person's widget. Neither person's theme, calorie goal or private categories can reach
   the other's widget.
 - A shared widget reads the **same bridge snapshot** as Android from the App Group
-  `group.dev.planner.app`, key `planner.shared.snapshot.v1`. Sources:
+  `group.dev.planner.app`, key `planner.shared.snapshot.v1`. A **"My day" widget** reads the
+  owner's own day from the same suite under `planner.self.snapshot.v1`; each widget only ever
+  reads its own key, and a self push can never erase the shared day. Sources:
   `ios/App/PlannerWidgets/Shared/SharedSnapshot.swift`, `Views/SharedWidgetView.swift`,
-  `Widgets/SharedWidget.swift`, plus `ios/App/App/PlannerWidgetPlugin.swift` in the app target.
+  `Widgets/SharedWidget.swift`, `Widgets/MyDayWidget.swift`, plus
+  `ios/App/App/PlannerWidgetPlugin.swift` in the app target.
 
 The App Group opens only when **both** the app and the widget extension are signed with the
 entitlement. The sideloaded, unsigned `Planner.ipa` cannot use it: install the ad-hoc-signed
@@ -272,13 +280,15 @@ The profile UI is ordinary React in `src`, so all platforms get the same behavio
 - **Types** — the snapshot and profile types are local to `src/shared/model.ts` and the client
   calls live in `src/storage/hub.ts`; no server code is imported into the app bundle.
 - **Widget refresh** — while `me` is selected, `AppShell` pushes the self snapshot (top-level
-  task rows plus category counts). While `her` is selected, `SharedView` pushes their
-  `categories` with `done`/`total` counts and the `notes` texts through `PlannerWidget.update`.
+  task rows plus category counts), which feeds the Android **"My day"** widget and the iOS
+  `planner.self.snapshot.v1` key. While `her` is selected, `SharedView` pushes their
+  `categories` with `done`/`total` counts and the `notes` texts through `PlannerWidget.update`,
+  which feeds the **"Their progress"** / shared widgets.
   It re-pushes after every load, refresh, date change and added note. Both snapshots include
   the legacy `tasks` array, so the Android bridge's task-list fallback and the current
   category-count widget can coexist without a second bridge method. Each snapshot must also carry
   `profile: "self"` (from `selfWidgetSnapshot`) or `profile: "other"` (from `sharedWidgetSnapshot`),
-  so the iOS shared widget can tell the two apart; the heading fallback covers older payloads.
+  so both native bridges can route it to the right slot; the heading fallback covers older payloads.
 
 Pure helpers (`src/shared/model.ts`, `src/shared/widget.ts`) are covered by
 `src/shared/*.test.ts`; the two new hub calls are covered by `src/storage/hub-shared.test.ts`.

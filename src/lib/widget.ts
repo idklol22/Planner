@@ -1,4 +1,4 @@
-/** Pure helpers for the data handed to iPhone Home Screen widgets. */
+/** Pure helpers for the home-screen widget snapshot. */
 
 import type { AppData } from "../domain/model";
 import type { WidgetProfile } from "../storage/hub";
@@ -52,6 +52,32 @@ function base64url(value: string): string {
 export function encodeWidgetCode(url: string, token: string): string {
   const hub = url.trim().replace(/\/+$/, "");
   return `PLW1.${base64url(JSON.stringify({ u: hub, t: token }))}`;
+}
+
+// ── Own-day "what is left" feed ──────────────────────────────────────────────
+
+export interface OwnWidgetDay {
+  /** Open top-level tasks due today (not done, not deleted/archived). */
+  open: number;
+  /** Top-level tasks already finished today. */
+  done: number;
+  /** Titles of open tasks due today that are not done, in day order. */
+  remaining: string[];
+}
+
+/**
+ * What the owner still has to do today, from local data only: open top-level
+ * tasks due today or earlier (the same rule the iOS Tasks widget applies to
+ * today, which includes overdue ones), finished tasks out of the list.
+ * Pure: the caller supplies the date (use `todayISO()`).
+ */
+export function ownDaySummary(data: AppData, date: string): OwnWidgetDay {
+  const live = data.tasks.filter(
+    (task) => !task.deletedAt && !task.archivedAt && !task.parentId,
+  );
+  const open = live.filter((task) => !task.done && task.date <= date);
+  const done = live.filter((task) => task.done && task.date === date).length;
+  return { open: open.length, done, remaining: open.map((task) => task.title) };
 }
 
 // ── Upload queue / background reload ─────────────────────────────────────────
@@ -128,7 +154,7 @@ export function backgroundReloadDecision(
 ): { pending: string | null; reload: boolean } {
   if (pending === null) return { pending: null, reload: false };
   if (status.error || !status.lastSyncedAt) return { pending, reload: false };
-  if (pending !== BACKGROUND_RELOAD_WAIT_ANY && status.lastSyncedAt === pending) {
+  if (status.lastSyncedAt === pending) {
     return { pending, reload: false };
   }
   return { pending: null, reload: true };

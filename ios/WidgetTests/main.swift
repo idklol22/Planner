@@ -235,6 +235,16 @@ check(PlannerWidgetBridge.key(for: #"{"profile":7,"heading":"Today"}"#) == Plann
 check(PlannerWidgetBridge.key(for: "not json") == PlannerWidgetBridge.sharedSnapshotKey,
       "unparsable payload cannot invent a self key")
 
+// The self key has its own reader: only self payloads decode there, and the
+// shared decoder still refuses them (and vice versa).
+let selfDay = PlannerWidgetBridge.decodeSelf(#"{"heading":"Today","profile":"self","categories":[{"name":"Mine","done":1,"total":2}]}"#)
+check(selfDay?.categories.first?.name == "Mine", "self key renders the own day")
+check(PlannerWidgetBridge.decodeSelf(#"{"heading":"Their day","profile":"other"}"#) == nil,
+      "shared payload cannot appear on the self key")
+check(PlannerWidgetBridge.decode(#"{"heading":"Today","profile":"self","categories":[{"name":"Mine","done":1,"total":2}]}"#) == nil,
+      "shared widget still refuses the own day")
+check(PlannerWidgetBridge.decodeSelf("not json") == nil, "unparsable self payload is rejected")
+
 // Oversized payloads are rejected before SwiftUI sees them.
 let hugeNote = String(repeating: "x", count: SharedWidgetLogic.maxSnapshotBytes + 1)
 let hugeJSON = "{\"heading\":\"Their day\",\"notes\":[\"\(hugeNote)\"]}"
@@ -414,6 +424,12 @@ MainActor.assumeIsolated {
         AnyView(VStack(alignment: .leading, spacing: 14) {
             Tile(label: "Shared · large, overflow", size: largeSize, palette: dark, content: AnyView(
                 SharedWidgetView(snapshot: overloaded, layout: .large, palette: dark)))
+            Tile(label: "My day · medium", size: mediumSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: SharedSnapshot.sampleSelf, layout: .medium,
+                                 palette: WidgetPalette(nil, isSelf: true))))
+            Tile(label: "My day · small, empty", size: smallSize, palette: dark, content: AnyView(
+                SharedWidgetView(snapshot: SharedSnapshot(date: "", heading: "", categories: [], notes: [], profile: "self"),
+                                 layout: .small, palette: WidgetPalette(nil, isSelf: true))))
             Tile(label: "Shared · empty", size: smallSize, palette: dark, content: AnyView(
                 SharedWidgetView(snapshot: blankShared, layout: .small, palette: dark)))
             Tile(label: "Shared · loading, light", size: smallSize, palette: light, content: AnyView(

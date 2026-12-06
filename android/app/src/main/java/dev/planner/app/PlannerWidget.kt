@@ -42,35 +42,20 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
-/** Home-screen widget showing the other person's shared categories and progress. */
-class PlannerWidget : GlanceAppWidget() {
+/** One of the two home-screen widgets: "My day" (own tasks) or "Their progress" (shared day). */
+interface PlannerWidgetHost {
+    /** Which stored snapshot this widget renders. */
+    val scope: WidgetScope
 
-    /**
-     * Three static layouts: a small tile shows two categories, a medium tile
-     * three, and a large tile five plus notes. No sizes are animated; the
-     * launcher just picks the closest bucket.
-     */
-    override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(
-            DpSize(160.dp, 110.dp),
-            DpSize(260.dp, 160.dp),
-            DpSize(380.dp, 230.dp),
-        ),
-    )
-
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            // update() only recomposes a live Glance session, so the stored
-            // snapshot must be re-read inside the composition.
-            val revision by WidgetData.revision.collectAsState()
-            WidgetBody(remember(revision) { WidgetData.load(context) })
-        }
-    }
+    /** A short spoken label used by the shared refresh queue. */
+    fun describe(): String
 
     companion object {
         // One writer drains a conflated queue so a burst of bridge pushes
-        // results in one RemoteViews swap (no flicker / half-drawn frames).
+        // results in one RemoteViews swap per widget (no flicker, no
+        // half-drawn frames), whichever widget the push was for.
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val requests = Channel<Unit>(Channel.CONFLATED)
         private var appContext: Context? = null
@@ -83,9 +68,13 @@ class PlannerWidget : GlanceAppWidget() {
                     val app = appContext ?: continue
                     try {
                         val manager = GlanceAppWidgetManager(app)
-                        val widget = PlannerWidget()
-                        manager.getGlanceIds(PlannerWidget::class.java).forEach { id ->
-                            widget.update(app, id)
+                        // Both widget classes re-read from the same prefs, so a
+                        // push refreshes every placed widget; each renders its
+                        // own scope's snapshot.
+                        for (widget in listOf(PlannerWidget(), MyDayWidget())) {
+                            manager.getGlanceIds(widget::class.java).forEach { id ->
+                                widget.update(app, id)
+                            }
                         }
                     } catch (_: Exception) {
                         // No widget placed yet, or the host is unavailable.
@@ -102,8 +91,51 @@ class PlannerWidget : GlanceAppWidget() {
     }
 }
 
+/**
+ * Three static layouts: a small tile shows two categories, a medium tile
+ * three, and a large tile five plus notes. No sizes are animated; the
+ * launcher just picks the closest bucket.
+ */
+private val WIDGET_SIZES = SizeMode.Responsive(
+    setOf(
+        DpSize(160.dp, 110.dp),
+        DpSize(260.dp, 160.dp),
+        DpSize(380.dp, 230.dp),
+    ),
+)
+
+/** Home-screen widget showing the other person's shared categories and progress. */
+class PlannerWidget : GlanceAppWidget(), PlannerWidgetHost {
+    override val scope = WidgetScope.SHARED
+    override fun describe(): String = "Their progress"
+    override val sizeMode: SizeMode = WIDGET_SIZES
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            // update() only recomposes a live Glance session, so the stored
+            // snapshot must be re-read inside the composition.
+            val revision by WidgetData.revision.collectAsState()
+            WidgetBody(remember(revision) { WidgetData.load(context, scope) }, scope)
+        }
+    }
+}
+
+/** Home-screen widget showing the owner's own tasks for today ("My day"). */
+class MyDayWidget : GlanceAppWidget(), PlannerWidgetHost {
+    override val scope = WidgetScope.SELF
+    override fun describe(): String = "My day"
+    override val sizeMode: SizeMode = WIDGET_SIZES
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            val revision by WidgetData.revision.collectAsState()
+            WidgetBody(remember(revision) { WidgetData.load(context, scope) }, scope)
+        }
+    }
+}
+
 @Composable
-private fun WidgetBody(snapshot: WidgetSnapshot) {
+private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
     val size = LocalSize.current
     val compact = size.width < 230.dp || size.height < 140.dp
     val large = size.width >= 330.dp && size.height >= 200.dp
@@ -125,6 +157,8 @@ private fun WidgetBody(snapshot: WidgetSnapshot) {
             .clickable(actionStartActivity<MainActivity>())
             // The whole tile is the tap target; give it a spoken label.
             .semantics { contentDescription = "Open Planner" }
+            // The theme bg now carries alpha, so the wallpaper shows through
+            // instead of an opaque block of colour.
             .background(ColorProvider(theme.bg))
             .padding(padding),
     ) {
@@ -145,28 +179,32 @@ private fun WidgetBody(snapshot: WidgetSnapshot) {
                     ),
                     maxLines = 1,
                 )
-                val caption = if (snapshot.date.isEmpty()) "Shared with you" else shortDate(snapshot.date)
                 Text(
-                    text = caption,
+                    text = caption(snapshot, scope),
                     style = TextStyle(color = dim, fontSize = captionSize),
                     maxLines = 1,
                 )
             }
-            Box(
-                modifier = GlanceModifier
-                    .size(if (compact) 6.dp else 8.dp)
-                    .background(accent)
-                    .cornerRadius(4.dp)
-                    // Purely decorative; an empty description keeps TalkBack
-                    // from announcing an unlabelled coloured square.
-                    .semantics { contentDescription = "" },
-            ) {}
+            // An accent dot reads as decoration everywhere except the shared
+            // widget, where it sits next to the date. Dropped on the compact
+            // tile, where it costs a row of padding for nothing.
+            if (!compact && scope != WidgetScope.SHARED) {
+                Box(
+                    modifier = GlanceModifier
+                        .size(if (large) 8.dp else 6.dp)
+                        .background(accent)
+                        .cornerRadius(4.dp)
+                        // Purely decorative; an empty description keeps TalkBack
+                        // from announcing an unlabelled coloured square.
+                        .semantics { contentDescription = "" },
+                ) {}
+            }
         }
 
         when {
-            !snapshot.received -> Hint("Open Planner to see their progress", dim, compact)
+            !snapshot.received -> Hint(loadingHint(scope), dim, compact)
             snapshot.corrupt -> Hint("Couldn't read the latest update", dim, compact)
-            snapshot.isEmpty -> Hint("No shared categories yet", dim, compact)
+            snapshot.isEmpty -> Hint(emptyHint(scope), dim, compact)
             else -> {
                 for (category in snapshot.categories.take(maxRows)) {
                     CategoryRow(category, theme, compact)
@@ -198,6 +236,44 @@ private fun WidgetBody(snapshot: WidgetSnapshot) {
     }
 }
 
+/** The header caption: the shared widget says what it is; the own-day widget
+ *  says when, and hides the dot, so neither looks like the other's clone. */
+private fun caption(snapshot: WidgetSnapshot, scope: WidgetScope): String {
+    if (scope == WidgetScope.SHARED) {
+        return if (snapshot.date.isEmpty()) "Shared with you" else shortDate(snapshot.date)
+    }
+    return when {
+        snapshot.date.isEmpty() -> "Today"
+        snapshot.date == todayKey() -> "Today"
+        else -> shortDate(snapshot.date)
+    }
+}
+
+/** "2026-12-06" from the device clock, compared against the snapshot date. */
+private fun todayKey(): String {
+    val calendar = Calendar.getInstance()
+    return "%04d-%02d-%02d".format(
+        calendar.get(Calendar.YEAR),
+        calendar.get(Calendar.MONTH) + 1,
+        calendar.get(Calendar.DAY_OF_MONTH),
+    )
+}
+
+private fun headerDescription(snapshot: WidgetSnapshot): String {
+    val caption = if (snapshot.date.isEmpty()) "Shared with you" else shortDate(snapshot.date)
+    return "${snapshot.heading}, $caption"
+}
+
+/** A per-scope loading hint: "My day" is about your own tasks, not theirs. */
+private fun loadingHint(scope: WidgetScope): String =
+    if (scope == WidgetScope.SELF) "Open Planner to see your day"
+    else "Open Planner to see their progress"
+
+/** A per-scope empty hint. */
+private fun emptyHint(scope: WidgetScope): String =
+    if (scope == WidgetScope.SELF) "No tasks for today yet"
+    else "No shared categories yet"
+
 @Composable
 private fun Hint(message: String, color: ColorProvider, compact: Boolean) {
     Text(
@@ -219,7 +295,7 @@ private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: B
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(ColorProvider(theme.surface))
-            .cornerRadius(8.dp)
+            .cornerRadius(10.dp)
             .padding(
                 start = 8.dp,
                 end = 8.dp,
@@ -267,12 +343,6 @@ private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: B
     }
 }
 
-private fun headerDescription(snapshot: WidgetSnapshot): String {
-    val caption = if (snapshot.date.isEmpty()) "Shared with you" else shortDate(snapshot.date)
-    return "${snapshot.heading}, $caption"
-}
-
-/** Blend the card surface with the muted ink for a deterministic track colour. */
 private fun trackColor(surface: Color, muted: Color): Color = Color(
     red = surface.red * 0.72f + muted.red * 0.28f,
     green = surface.green * 0.72f + muted.green * 0.28f,

@@ -93,7 +93,8 @@ struct SharedCategory: Codable, Equatable {
 /// `PlannerWidgetPlugin.swift` (app target) and the two entitlements files.
 enum PlannerWidgetBridge {
     static let groupID = "group.dev.planner.app"
-    /// The app's own day. Kept apart from the shared day so pushing self cannot erase it.
+    /// The app's own day. The "My day" widget is its only reader; the shared
+    /// widget still skips self payloads, so a self push can never erase shared data.
     static let selfSnapshotKey = "planner.self.snapshot.v1"
     /// The shared day: the only key the shared widget reads.
     static let sharedSnapshotKey = "planner.shared.snapshot.v1"
@@ -132,10 +133,17 @@ enum PlannerWidgetBridge {
         return true
     }
 
-    /// Only the shared key is read: a self snapshot has its own home now.
+    /// Only the shared key is read: a self snapshot has its own widget now.
     static func load() -> SharedSnapshot? {
         guard isAvailable, let json = defaults?.string(forKey: sharedSnapshotKey), !json.isEmpty else { return nil }
         return decode(json)
+    }
+
+    /// The self key: only the "My day" widget reads it. A shared payload can
+    /// never be shown here, the same rule mirrored from [load].
+    static func loadSelf() -> SharedSnapshot? {
+        guard isAvailable, let json = defaults?.string(forKey: selfSnapshotKey), !json.isEmpty else { return nil }
+        return decodeSelf(json)
     }
 
     static func decode(_ json: String) -> SharedSnapshot? {
@@ -143,6 +151,16 @@ enum PlannerWidgetBridge {
               let data = json.data(using: .utf8),
               let snapshot = try? JSONDecoder().decode(SharedSnapshot.self, from: data),
               !snapshot.isSelfPayload
+        else { return nil }
+        return snapshot
+    }
+
+    /// The mirror of [decode] for the self key: only self payloads pass.
+    static func decodeSelf(_ json: String) -> SharedSnapshot? {
+        guard json.utf8.count <= SharedWidgetLogic.maxSnapshotBytes,
+              let data = json.data(using: .utf8),
+              let snapshot = try? JSONDecoder().decode(SharedSnapshot.self, from: data),
+              snapshot.isSelfPayload
         else { return nil }
         return snapshot
     }
@@ -267,6 +285,20 @@ extension SharedSnapshot {
             ],
             notes: ["Question 4 is the one to check."],
             profile: "other"
+        )
+    }
+
+    /// Gallery and previews for the "My day" widget. Never written into the suite.
+    static var sampleSelf: SharedSnapshot {
+        SharedSnapshot(
+            date: WidgetLogic.dayString(Date()),
+            heading: "My day",
+            categories: [
+                SharedCategory(name: "Mathematics", done: 1, total: 4),
+                SharedCategory(name: "Reading", done: 2, total: 2)
+            ],
+            notes: ["Exam date for Biology: 2027-01-10."],
+            profile: "self"
         )
     }
 }

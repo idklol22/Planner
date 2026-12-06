@@ -10,7 +10,10 @@ import java.util.Calendar
 import java.util.TimeZone
 
 /**
- * The home-screen widget renders the *other* person's shared progress.
+ * The home-screen widgets render the app's own day ("My day") or the *other*
+ * person's shared progress ("Their day"). Both snapshots arrive through the
+ * same bridge key, and each one is stored under its own prefs key, so a push
+ * for one can never erase the other.
  *
  * ── Snapshot contract (v1) ─────────────────────────────────────────────────────
  * The app sends a JSON **string** or an already-parsed **object** to
@@ -35,20 +38,21 @@ import java.util.TimeZone
  *
  * - `profile`: `"self"` for the app's own day (alias `"me"`) or `"other"` for
  *   the shared day (alias `"her"`). Both payloads travel through this one
- *   bridge, so self payloads — and legacy payloads that predate `profile` and
- *   are headed exactly `"Today"` — are ignored: this widget is their
- *   progress, never our own. See docs/SHARING.md.
+ *   bridge; the store routes them to separate keys. Older payloads have no
+ *   `profile`, so `isSelfPayload` falls back to `heading`: exactly `"Today"`
+ *   means self. See docs/SHARING.md.
  * - `date`: `YYYY-MM-DD`; displayed as a short "Nov 29" caption. Optional.
- * - `heading`: short title; defaults to "Their day". Optional.
- * - `categories`: the shared categories and their completed-task counts.
- *   `name` is required per row; `total` is never negative (capped at 9999)
- *   and `done` is clamped down to `total` (also never negative), so a stale
- *   count can never draw more than 100%. At most 6 rows are read.
+ * - `heading`: short title; defaults per widget ("My day" / "Their day").
+ *   Optional.
+ * - `categories`: the categories and their completed-task counts. `name` is
+ *   required per row; `total` is never negative (capped at 9999) and `done` is
+ *   clamped down to `total` (also never negative), so a stale count can never
+ *   draw more than 100%. At most 6 rows are read.
  * - `notes`: optional short lines, at most 4 are rendered.
  * - `theme`: optional app theme tokens (hex colours, `dark` boolean). When
  *   absent the widget uses the app's default Wabi palette.
  *
- * Legacy Android snapshots (an earlier task-list shape) are still accepted:
+ * Legacy snapshots (an earlier task-list shape) are still accepted:
  * `{ "date", "heading", "tasks": [{ "title", "time", "done" }] }`. They are
  * folded into one "Tasks" category and their open tasks become notes.
  *
@@ -85,15 +89,49 @@ data class WidgetSnapshot(
     val isEmpty: Boolean get() = categories.isEmpty() && notes.isEmpty()
 }
 
-/** Parses and stores the snapshot JSON pushed from the web app. */
+/** The two independent snapshot slots: the app's own day and the shared day. */
+enum class WidgetScope {
+    /** The app's own day ("My day"). Pushed with `profile: "self"`. */
+    SELF,
+
+    /** The other person's shared day. Pushed with `profile: "other"`. */
+    SHARED,
+    ;
+
+    companion object {
+        /** The suite key a payload belongs to. Self payloads (and legacy
+         *  "Today" headings) never overwrite a stored shared snapshot, and a
+         *  self push never replaces the shared day. See docs/SHARING.md. */
+        fun of(raw: String): WidgetScope {
+            val json = try {
+                JSONObject(raw)
+            } catch (_: Exception) {
+                // An unparseable payload must never masquerade as self.
+                return SHARED
+            }
+            return if (WidgetData.isSelfPayload(json)) SELF else SHARED
+        }
+    }
+}
+
+/** Parses and stores the snapshots pushed from the web app. */
 object WidgetData {
     const val PREFS = "planner_widget"
-    const val KEY = "snapshot"
+
+    /** Legacy key: the old single-snapshot store always held the shared day. */
+    private const val LEGACY_KEY = "snapshot"
+
+    /** Key for the app's own day. */
+    const val SELF_KEY = "snapshot.self"
+
+    /** Key for the other person's shared day. */
+    const val SHARED_KEY = "snapshot.shared"
 
     /** Bumped after every successful save so a live widget session re-reads. */
     val revision = MutableStateFlow(0)
 
-    private const val DEFAULT_HEADING = "Their day"
+    private const val DEFAULT_SELF_HEADING = "My day"
+    private const val DEFAULT_SHARED_HEADING = "Their day"
     private const val MAX_CATEGORIES = 6
     private const val MAX_NOTES = 4
     private const val MAX_NAME = 32
@@ -102,44 +140,59 @@ object WidgetData {
     private const val MAX_COUNT = 9_999
     private const val MAX_TEXT = 200
 
+    // The whole card blends with the wallpaper: the root background sits at
+    // ~80% and the row surfaces at ~70%, so both the tile and its rows let
+    // the wallpaper through (launchers tint widgets on Android 12+ anyway,
+    // and an opaque block of colour is what makes a widget look pasted on).
+    // Text and the accent stay fully opaque so contrast never depends on
+    // what is behind the widget.
     private val DARK = WidgetTheme(
-        bg = Color(0xFF0B0B0A.toInt()),
-        surface = Color(0xFF191916.toInt()),
+        bg = Color(0xCC0B0B0A.toInt()),
+        surface = Color(0xB32A2A25.toInt()),
         text = Color(0xFFE9E6DD.toInt()),
         muted = Color(0xFFA5A296.toInt()),
         accent = Color(0xFF6DF0A0.toInt()),
     )
 
     private val LIGHT = WidgetTheme(
-        bg = Color(0xFFF5F8FE.toInt()),
-        surface = Color(0xFFEEF3FC.toInt()),
+        bg = Color(0xCCF5F8FE.toInt()),
+        surface = Color(0xB3E2EAF8.toInt()),
         text = Color(0xFF0B2A6E.toInt()),
         muted = Color(0xFF3B5B9C.toInt()),
         accent = Color(0xFF1D5FE0.toInt()),
     )
 
     /** Nothing pushed yet — the widget shows an "open Planner" hint. */
-    fun empty(): WidgetSnapshot = WidgetSnapshot(
+    fun empty(defaultHeading: String): WidgetSnapshot = WidgetSnapshot(
         date = "",
-        heading = DEFAULT_HEADING,
+        heading = defaultHeading,
         categories = emptyList(),
         notes = emptyList(),
         theme = DARK,
         received = false,
     )
 
-    fun load(context: Context): WidgetSnapshot {
+    fun load(context: Context, scope: WidgetScope): WidgetSnapshot {
+        val defaultHeading =
+            if (scope == WidgetScope.SELF) DEFAULT_SELF_HEADING else DEFAULT_SHARED_HEADING
         val raw = try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val key = when (scope) {
+                WidgetScope.SELF -> SELF_KEY
+                // Older builds kept the single shared snapshot under LEGACY_KEY.
+                WidgetScope.SHARED ->
+                    if (prefs.contains(SHARED_KEY)) SHARED_KEY else LEGACY_KEY
+            }
+            prefs.getString(key, null)
         } catch (_: Exception) {
             null
         }
-        if (raw.isNullOrBlank()) return empty()
+        if (raw.isNullOrBlank()) return empty(defaultHeading)
         return try {
-            parse(raw).copy(received = true)
+            parse(raw, defaultHeading).copy(received = true)
         } catch (_: Exception) {
             // A half-written or corrupt snapshot must never break the widget.
-            empty().copy(received = true, corrupt = true)
+            empty(defaultHeading).copy(received = true, corrupt = true)
         }
     }
 
@@ -149,18 +202,20 @@ object WidgetData {
      * [android.content.SharedPreferences.Editor.commit] blocks on storage.
      * Returns false when the write failed; the caller must reject in that case.
      */
-    fun save(context: Context, raw: String): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY, raw)
+    fun save(context: Context, raw: String, scope: WidgetScope): Boolean {
+        val key = if (scope == WidgetScope.SELF) SELF_KEY else SHARED_KEY
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(key, raw)
             .commit()
             .also { saved -> if (saved) revision.update { it + 1 } }
+    }
 
     /**
-     * Both profiles are pushed through the same bridge key. A payload for the
-     * app's own day (`"self"`, alias `"me"`) is not for this widget. Older
-     * payloads have no `profile`, so fall back to `heading`: exactly `"Today"`
-     * means self. `"other"` / `"her"` and everything else are shared days.
-     * See docs/SHARING.md.
+     * Both profiles are pushed through the same bridge key, but the store is
+     * keyed: a self payload goes to [SELF_KEY] and an `"other"` payload to
+     * [SHARED_KEY]. Older payloads have no `profile`, so fall back to
+     * `heading`: exactly `"Today"` means self. `"other"` / `"her"` and
+     * everything else are shared days. See docs/SHARING.md.
      */
     internal fun isSelfPayload(json: JSONObject): Boolean {
         val marker = clean(json.optString("profile", "")).lowercase()
@@ -169,10 +224,8 @@ object WidgetData {
     }
 
     /** Visible to local JVM tests; parsed input is pure JSON with no Android calls. */
-    internal fun parse(raw: String): WidgetSnapshot {
+    internal fun parse(raw: String, defaultHeading: String = DEFAULT_SHARED_HEADING): WidgetSnapshot {
         val json = JSONObject(raw)
-        // A self push is legitimate but must not replace the shared day.
-        if (isSelfPayload(json)) return empty().copy(received = true)
         val theme = parseTheme(json.optJSONObject("theme"))
         val categories = mutableListOf<WidgetCategory>()
         val notes = mutableListOf<String>()
@@ -201,9 +254,9 @@ object WidgetData {
             }
         }
 
-        // Older Android builds sent a task list instead of categories. Only
-        // use the fallback when there are no modern rows, otherwise the
-        // synthetic "Tasks" row would steal one of the compact widget slots.
+        // Older builds sent a task list instead of categories. Only use the
+        // fallback when there are no modern rows, otherwise the synthetic
+        // "Tasks" row would steal one of the compact widget slots.
         if (categories.isEmpty()) {
             val tasks = json.optJSONArray("tasks")
             if (tasks != null) {
@@ -231,8 +284,8 @@ object WidgetData {
 
         return WidgetSnapshot(
             date = cleanDate(text(json, "date")),
-            heading = text(json, "heading", DEFAULT_HEADING).take(MAX_HEADING)
-                .ifEmpty { DEFAULT_HEADING },
+            heading = text(json, "heading", defaultHeading).take(MAX_HEADING)
+                .ifEmpty { defaultHeading },
             categories = categories.take(MAX_CATEGORIES),
             notes = notes.take(MAX_NOTES),
             theme = theme,

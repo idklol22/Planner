@@ -10,21 +10,36 @@ struct WidgetPalette {
     var accent: Color
     var accentText: Color
     var warning: Color
+    /// True for the "My day" widget so its empty/loading wording says "your day".
+    /// The bundled widgets default to false (the shared day); previews pass it
+    /// explicitly.
+    var isSelfWidget: Bool = false
 
-    init(_ spec: ThemeSpec?) {
+    init(_ spec: ThemeSpec?, isSelf: Bool = false) {
         // Planner's default "Wabi" theme.
         let fallback = ThemeSpec(bg: "#0b0b0a", surface: "#121210", text: "#e9e6dd", muted: "#a5a296",
                                  faint: "#807d72", accent: "#6df0a0", accentContrast: "#06120b", dark: true)
         let theme = spec ?? fallback
-        bg = Color(css: theme.bg) ?? Color(css: fallback.bg)!
-        surface = Color(css: theme.surface) ?? Color(css: fallback.surface)!
+        // The card and its rows are translucent so the wallpaper shows through
+        // (matching the Android widgets). The app's own colours keep their
+        // hue and only lose a little opacity; text and the accent stay opaque
+        // so contrast never depends on what is behind the widget.
+        bg = translucent(Color(css: theme.bg) ?? Color(css: fallback.bg)!, 0.80)
+        surface = translucent(Color(css: theme.surface) ?? Color(css: fallback.surface)!, 0.70)
         text = Color(css: theme.text) ?? Color(css: fallback.text)!
         muted = Color(css: theme.muted) ?? Color(css: fallback.muted)!
         faint = Color(css: theme.faint) ?? Color(css: fallback.faint)!
         accent = Color(css: theme.accent) ?? Color(css: fallback.accent)!
         accentText = Color(css: theme.accentContrast) ?? Color(css: fallback.accentContrast)!
         warning = theme.dark ? Color(css: "#e8b765")! : Color(css: "#a15c00")!
+        isSelfWidget = isSelf
     }
+}
+
+/// Keep a colour's hue, drop its opacity: a widget card should blend with the
+/// Home Screen wallpaper, not sit on it as an opaque block.
+private func translucent(_ color: Color, _ opacity: Double) -> Color {
+    color.opacity(opacity)
 }
 
 extension Color {

@@ -96,22 +96,36 @@ class WidgetDataTest {
     }
 
     @Test
-    fun selfPayloadIsIgnored() {
+    fun selfPayloadIsStoredSeparatelyAndNotDropped() {
         val raw = """{"profile":"self","heading":"Today","categories":[{"name":"Maths","done":1,"total":2}]}"""
 
         assertTrue(WidgetData.isSelfPayload(JSONObject(raw)))
-        val snapshot = WidgetData.parse(raw)
-        assertTrue(snapshot.isEmpty)
-        assertTrue(snapshot.received)
-        assertFalse(snapshot.corrupt)
+        // A self payload now has its own slot: the "My day" widget renders it.
+        assertEquals(WidgetScope.SELF, WidgetScope.of(raw))
+        val snapshot = WidgetData.parse(raw, "My day")
+        assertFalse(snapshot.isEmpty)
+        assertEquals("Today", snapshot.heading)
+        assertEquals(1, snapshot.categories.size)
     }
 
     @Test
-    fun selfAliasAndLegacyTodayHeadingAreIgnored() {
+    fun scopeRoutingSendsSelfAndSharedToSeparateSlots() {
+        assertEquals(WidgetScope.SELF, WidgetScope.of("""{"profile":"self"}"""))
+        assertEquals(WidgetScope.SELF, WidgetScope.of("""{"profile":"me"}"""))
+        // Legacy payloads predate `profile`: exactly "Today" is the own day.
+        assertEquals(WidgetScope.SELF, WidgetScope.of("""{"heading":" Today "}"""))
+        assertEquals(WidgetScope.SHARED, WidgetScope.of("""{"profile":"other"}"""))
+        assertEquals(WidgetScope.SHARED, WidgetScope.of("""{"profile":"her"}"""))
+        assertEquals(WidgetScope.SHARED, WidgetScope.of("""{"heading":"Their day"}"""))
+        // An unparseable payload must never masquerade as self.
+        assertEquals(WidgetScope.SHARED, WidgetScope.of("not json"))
+    }
+
+    @Test
+    fun selfAliasAndLegacyTodayHeadingAreSelf() {
         assertTrue(WidgetData.isSelfPayload(JSONObject("""{"profile":"me","heading":"Their day"}""")))
         assertTrue(WidgetData.isSelfPayload(JSONObject("""{"heading":" Today "}""")))
         assertTrue(WidgetData.isSelfPayload(JSONObject("""{"heading":"today"}""")))
-        assertTrue(WidgetData.parse("""{"heading":"Today","categories":[{"name":"Maths","done":1,"total":2}]}""").isEmpty)
     }
 
     @Test

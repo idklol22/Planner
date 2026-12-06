@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultData, makeGoal } from "../domain/model";
+import { defaultData, makeGoal, makeTask } from "../domain/model";
 import { THEMES } from "../theme/themes";
 import {
   BACKGROUND_RELOAD_WAIT_ANY,
@@ -9,6 +9,7 @@ import {
   encodeWidgetCode,
   enqueueWidgetUpload,
   finishWidgetUpload,
+  ownDaySummary,
   type WidgetUploadItem,
 } from "./widget";
 
@@ -21,6 +22,31 @@ function decodeCode(code: string): { u: string; t: string } {
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
   return JSON.parse(new TextDecoder().decode(bytes)) as { u: string; t: string };
 }
+
+describe("ownDaySummary", () => {
+  const DAY = "2026-11-29";
+
+  it("counts what is left today, counting overdue tasks and ignoring subtasks", () => {
+    const data = {
+      ...defaultData(),
+      tasks: [
+        { ...makeTask(DAY, "Read", 0), id: "t1" },
+        { ...makeTask(DAY, "Write", 1), id: "t2", done: true },
+        { ...makeTask(DAY, "Child", 2), id: "t3", parentId: "t1" },
+        { ...makeTask(DAY, "Gone", 3), id: "t4", deletedAt: "x" },
+        { ...makeTask(DAY, "Archived", 4), id: "t5", archivedAt: "x" },
+        // Yesterday's unfinished task is still owed today, like the iOS widget.
+        { ...makeTask("2026-11-28", "Yesterday", 0), id: "t6" },
+        { ...makeTask("2026-11-30", "Tomorrow", 0), id: "t7" },
+      ],
+    };
+    expect(ownDaySummary(data, DAY)).toEqual({ open: 2, done: 1, remaining: ["Read", "Yesterday"] });
+  });
+
+  it("is zero-state on an empty day", () => {
+    expect(ownDaySummary(defaultData(), DAY)).toEqual({ open: 0, done: 0, remaining: [] });
+  });
+});
 
 describe("buildWidgetProfile", () => {
   it("maps theme tokens and the calorie goal", () => {
