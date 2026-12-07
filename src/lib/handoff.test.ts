@@ -66,6 +66,37 @@ describe("legacy handoff export", () => {
     expect(slugify("Exam date for Biology!")).toBe("exam-date-for-biology");
   });
 
+  it("keeps non-Latin titles instead of collapsing them to 'note'", () => {
+    expect(slugify("भौतिकी नोट्स")).toBe("भौतिकी-नोट्स");
+    expect(slugify("物理 第3章")).toBe("物理-第3章");
+    expect(slugify("Café Über")).toBe("café-über");
+    expect(slugify("!!!")).toBe("note");
+  });
+
+  it("never splits a character when truncating", () => {
+    const long = slugify("𠀀".repeat(70)); // a CJK character outside the BMP (two UTF-16 units)
+    expect(Array.from(long)).toHaveLength(60);
+    expect(long).toBe("𠀀".repeat(60));
+  });
+
+  it("gives two tasks with the same title different file names on the same day", () => {
+    const at = new Date(2026, 10, 19, 10, 0, 0);
+    const a = buildHandoffMarkdown({ ...task, id: "task_aaaa1111" }, note, settings, "Biology", at);
+    const b = buildHandoffMarkdown({ ...task, id: "task_bbbb2222" }, note, settings, "Biology", at);
+    expect(a.fileName).not.toBe(b.fileName);
+    // re-sending the same task still targets its own file
+    expect(buildHandoffMarkdown({ ...task, id: "task_aaaa1111" }, note, settings, "Biology", at).fileName).toBe(
+      a.fileName,
+    );
+  });
+
+  it("gives two non-Latin titles different file names", () => {
+    const at = new Date(2026, 10, 19, 10, 0, 0);
+    const a = buildHandoffMarkdown({ ...task, id: "task_x1", title: "化学" }, note, settings, "Biology", at);
+    const b = buildHandoffMarkdown({ ...task, id: "task_x2", title: "物理" }, note, settings, "Biology", at);
+    expect(a.fileName).not.toBe(b.fileName);
+  });
+
   it("writes frontmatter, note body and images into a dated Markdown file", () => {
     const payload = buildHandoffMarkdown(
       task,
@@ -75,7 +106,7 @@ describe("legacy handoff export", () => {
       new Date(2026, 10, 19, 10, 0, 0),
     );
 
-    expect(payload.fileName).toBe("2026-11-19-exam-date-for-biology.md");
+    expect(payload.fileName).toBe("2026-11-19-exam-date-for-biology-1.md");
     expect(payload.markdown).toContain('title: "Exam date for Biology"');
     expect(payload.markdown).toContain('subject: "Biology"');
     expect(payload.markdown).toContain("source: planner");

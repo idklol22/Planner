@@ -13,15 +13,22 @@ export interface HandoffPayload {
   markdown: string;
 }
 
+/** Lowercase, hyphen-separated slug. Letters and digits from any script are kept
+ *  (so "भौतिकी नोट्स" does not collapse to "note"); everything else becomes "-". */
 export function slugify(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60) || "note"
-  );
+  const slug = value
+    .normalize("NFC")
+    .toLowerCase()
+    .trim()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  // Cut by code points, not UTF-16 units, so an emoji or CJK character is never split.
+  return Array.from(slug).slice(0, 60).join("").replace(/-+$/, "") || "note";
+}
+
+/** The random part of a task id ("task_1a2b3c4d" -> "1a2b3c4d"), safe for a file name. */
+function idSuffix(id: string): string {
+  return slugify(id.replace(/^[a-z]+_/, "")).slice(0, 12);
 }
 
 function yaml(value: string): string {
@@ -67,7 +74,11 @@ export function buildHandoffMarkdown(
   ].join("\n");
 
   return {
-    fileName: `${toISODate(now)}-${slugify(task.title)}.md`,
+    // The task id keeps two different tasks with the same title (a repeating
+    // "Lecture notes", or any two titles that slugify alike) from overwriting each
+    // other's file when both are sent on the same day. Re-sending one task still
+    // replaces its own file.
+    fileName: `${toISODate(now)}-${slugify(task.title)}-${idSuffix(task.id)}.md`,
     markdown,
   };
 }
