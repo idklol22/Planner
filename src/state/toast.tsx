@@ -61,9 +61,9 @@ function ToastItem({ toast, onGone }: { toast: Toast; onGone: (id: number) => vo
   return (
     <div className={`toast-slot ${closing ? "is-closing" : ""}`}>
       <div>
-        <div className={`toast-card pointer-events-auto flex items-center gap-2.5 rounded-xl border border-line-2 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50 backdrop-blur-xl ${closing ? "is-closing" : ""}`}>
-          <Icon size={16} className={color} />
-          <span>{toast.message}</span>
+        <div className={`toast-card pointer-events-auto flex min-h-12 items-center gap-2.5 rounded-2xl bg-surface-2/95 py-1.5 pl-4 pr-2 text-[14px] text-ink backdrop-blur-xl ${closing ? "is-closing" : ""}`}>
+          <Icon size={18} className={`shrink-0 ${color}`} />
+          <span className="min-w-0 flex-1 py-1.5">{toast.message}</span>
           {action && (
             <button
               onClick={() => {
@@ -71,14 +71,14 @@ function ToastItem({ toast, onGone }: { toast: Toast; onGone: (id: number) => vo
                 else action.run?.();
                 setOpen(false);
               }}
-              className="ui-press ml-1 shrink-0 rounded-lg px-2 text-[13px] font-semibold text-accent hover:bg-accent/10"
+              className="ui-press min-h-11 shrink-0 rounded-xl px-3 text-[14px] font-semibold text-accent hover:bg-accent/10"
             >
               {action.label}
             </button>
           )}
           <button
             onClick={() => setOpen(false)}
-            className="ui-press ml-2 text-faint hover:text-ink"
+            className="ui-press flex h-11 w-9 shrink-0 items-center justify-center text-faint hover:text-ink"
             aria-label="Dismiss"
           >
             <X size={14} />
@@ -104,7 +104,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={notify}>
       {children}
-      <div className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[100] flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col items-center gap-2">
+      <div className="pointer-events-none toast-stack fixed left-1/2 z-[100] flex w-max min-w-[min(280px,calc(100vw-32px))] max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col-reverse items-stretch gap-2">
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onGone={onGone} />
         ))}

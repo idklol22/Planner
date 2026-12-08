@@ -208,7 +208,7 @@
 @keyframes toast-slide-in {
   from {
     opacity: 0;
-    transform: translateY(-8px) scale(0.97);
+    transform: translateY(24px) scale(0.96);
   }
   to {
     opacity: 1;
@@ -229,15 +229,23 @@
 }
 .toast-slot > * {
   min-height: 0;
-  overflow: hidden;
 }
 .toast-card {
-  animation: toast-slide-in var(--motion-fast) var(--ease-out) backwards;
+  animation: toast-slide-in var(--motion) cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  /* A lifted pill with a lit top edge instead of a drawn border. */
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ink) 10%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--border-strong) 40%, transparent),
+    0 12px 32px rgb(0 0 0 / 0.32);
+}
+/* Toasts rise from the bottom, above the add bar and the home indicator. */
+.toast-stack {
+  bottom: calc(84px + var(--safe-bottom));
 }
 .toast-card.is-closing {
   animation: none;
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(16px) scale(0.97);
   transition: opacity var(--motion) var(--ease-in), transform var(--motion) var(--ease-in);
   pointer-events: none;
 }
@@ -283,4 +291,91 @@
   .page-block:nth-child(n) {
     animation-delay: 0ms;
   }
+}
+
+/* ── Pages polish: header, grouped cards, fields ─────────────────────── */
+/* Large title under a quiet accent back chevron. */
+.page-back {
+  margin-left: 2px;
+  transition: opacity var(--motion-fast) linear;
+}
+.page-title {
+  margin-top: -2px;
+}
+
+/* A grouped, rounded card: soft fill, a lit top edge, no drawn border. */
+.pg-card,
+.pg-list,
+.pg-field {
+  position: relative;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-ink) 7%, transparent);
+}
+.pg-card {
+  padding: 18px 16px;
+}
+.pg-list {
+  padding: 0 16px;
+}
+.pg-list .row-shell:last-child .border-b {
+  border-bottom-color: transparent;
+}
+.pg-field {
+  border-radius: 14px;
+  transition: box-shadow var(--motion-fast) var(--ease-out);
+}
+.pg-field:focus-within {
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 70%, transparent);
+}
+
+/* Filled, rounded inputs inside cards instead of a bare underline. */
+.pg-card .ui-input input {
+  min-height: 44px;
+  padding: 10px 14px;
+  border-bottom-width: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-ink) 7%, transparent);
+  transition: box-shadow var(--motion-fast) var(--ease-out);
+}
+.pg-card .ui-input input:focus {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 70%, transparent);
+}
+.pg-card .ui-input-line {
+  display: none;
+}
+.pg-card select {
+  min-height: 44px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-ink) 7%, transparent);
+  border: 0;
+}
+
+/* Buttons inside cards read as quiet pills; accent and danger are tinted. */
+.pg-card button.ui-press {
+  padding-inline: 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-ink) 7%, transparent);
+}
+.pg-card button.ui-press.text-accent {
+  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
+}
+.pg-card button.ui-press.text-rose {
+  background: color-mix(in srgb, var(--color-rose, currentColor) 12%, transparent);
+}
+.pg-card button.ui-press:disabled {
+  opacity: 0.4;
+}
+.pg-primary {
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
+}
+.pg-card [role="switch"] {
+  background-clip: padding-box;
+}
+
+/* Rows in a list card breathe a little more. */
+.pg-list .min-h-14 {
+  min-height: 60px;
 }

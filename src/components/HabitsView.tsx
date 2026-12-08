@@ -1,3 +1,4 @@
+import { Repeat } from "lucide-react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ISODate } from "../domain/dates";
@@ -7,6 +8,7 @@ import { MOTION_MS, usePresence } from "../lib/motion";
 import { useStore } from "../state/store";
 import { catColor } from "../theme/store";
 import { HabitEditor } from "./HabitEditor";
+import { Empty } from "./ui";
 import { useListExit } from "./listExit";
 
 const ACTION = "ui-press min-h-11 px-2 text-[12px] text-muted";
@@ -38,29 +40,30 @@ export function HabitsView({ date }: { date: ISODate }) {
   };
 
   return (
-    <div className="px-4 pb-8 pt-2 md:px-6">
-      <p className="page-block mb-4 text-[12px] leading-relaxed text-muted">
+    <div className="pb-6">
+      <p className="page-block mb-4 px-1 text-[13px] leading-relaxed text-muted">
         Habits are daily suggestions. Set their schedule and category here — they appear as faded rows on your day.
       </p>
 
       <div className="page-block mb-5 flex">
         <button
           onClick={() => flushSync(() => setEditor({ id: ++editorSeq.current }))}
-          className="ui-press min-h-11 w-full text-left text-[14px] font-semibold text-accent sm:w-auto"
+          className="pg-primary ui-press min-h-11 w-full px-4 text-center text-[15px] font-semibold text-accent sm:w-auto"
         >
           New habit
         </button>
       </div>
 
       {activeRows.length === 0 ? (
-        <p className="page-block py-6 text-[13px] text-muted">
-          No habits yet.
-          <span className="mt-1 block text-[12px] text-faint">
-            Tap a ghost row on your day to add it as a task.
-          </span>
-        </p>
+        <div className="page-block pg-card">
+          <Empty
+            icon={<Repeat size={26} strokeWidth={1.6} />}
+            title="No habits yet."
+            hint="Tap a ghost row on your day to add it as a task."
+          />
+        </div>
       ) : (
-        <div className="page-block">
+        <div className="page-block pg-list">
           {activeRows.map(({ item: habit, exiting }) => (
             <div key={habit.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
               <div className="flex min-h-14 items-center gap-3 border-b border-line">
@@ -94,8 +97,8 @@ export function HabitsView({ date }: { date: ISODate }) {
       )}
 
       {archivedRows.length > 0 && (
-        <section className="page-block mt-8">
-          <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Archived</h2>
+        <section className="page-block mt-7">
+          <h2 className="mb-2 px-4 text-[11px] font-semibold uppercase tracking-wider text-faint">Archived</h2>
           {archivedRows.map(({ item: habit, exiting }) => (
             <div key={habit.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
               <div className="flex min-h-14 items-center gap-3 border-b border-line opacity-60">
