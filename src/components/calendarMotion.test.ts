@@ -207,7 +207,7 @@ describe("calendar stylesheet", () => {
     expect(pages).not.toMatch(/\b\d+(?:\.\d+)?fr\b/);
     expect(styles).not.toMatch(/\.cal-pages\[data-mode[^\]]*\]\s*\{[^}]*\b\d+(?:\.\d+)?fr\b/);
     expect(pages).toContain("position: relative");
-    expect(styles).toContain("transition: height var(--motion-slow)");
+    expect(styles).toContain("transition: height 380ms cubic-bezier(0.32, 0.72, 0, 1)");
   });
 
   it("takes the inactive page out of flow, hit testing and the accessibility tree", async () => {

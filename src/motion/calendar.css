@@ -296,3 +296,8 @@
   transform: scale(0.97);
   transition-duration: 0ms;
 }
+
+/* Weekday letters of the week strip: faded by the fold's progress (set in JS). */
+.cal-wk-letter {
+  opacity: var(--wk-letter, 1);
+}

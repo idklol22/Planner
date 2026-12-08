@@ -134,7 +134,7 @@ function CalendarGrid({
             } ${outside ? "opacity-30" : ""}`}
           >
             {week && (
-              <span className="text-[11px] font-medium uppercase leading-none text-faint">
+              <span className="cal-wk-letter text-[11px] font-medium uppercase leading-none text-faint">
                 {labels[index].slice(0, 1)}
               </span>
             )}
@@ -487,6 +487,8 @@ export function Calendar({
     const q = Math.min(1, Math.max(0, p));
     weekPage.style.transform = q === 0 ? "" : `translate3d(0, ${(offset * q).toFixed(2)}px, 0)`;
     weekPage.style.opacity = String(1 - Math.min(1, q * 1.6));
+    // The week's own weekday letters vanish early so they never ghost over the month's header row.
+    weekPage.style.setProperty("--wk-letter", String(Math.max(0, 1 - q * 6)));
     monthPage.style.transform = q === 1 ? "" : `translate3d(0, ${(-offset * (1 - q)).toFixed(2)}px, 0)`;
     monthPage.style.opacity = String(Math.min(1, Math.max(0, (q - 0.1) / 0.9)));
   }, []);

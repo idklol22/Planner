@@ -10,11 +10,12 @@ async function css(): Promise<string> {
 }
 
 describe("the one content sheet", () => {
-  it("defines one opaque, blurred surface with 24px top corners and a hairline", async () => {
+  it("defines one opaque, blurred surface with 28px top corners and a lit edge", async () => {
     const styles = await css();
     const sheet = /\.sheet\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
-    expect(sheet).toContain("border-top: 1px solid var(--border-strong)");
-    expect(sheet).toContain("border-radius: 24px 24px 0 0");
+    expect(sheet).not.toContain("border-top:");
+    expect(sheet).toContain("border-radius: 28px 28px 0 0");
+    expect(sheet).toContain("inset 0 1px 0 color-mix(");
     expect(sheet).toContain("color-mix(in srgb, var(--surface-2) 94%, transparent)");
     expect(sheet).toContain("backdrop-filter: blur(");
     // Light and high-contrast themes get a fully solid surface.
@@ -57,7 +58,7 @@ describe("a plus on every category, no docked bar or composer", () => {
 
   it("keeps the sheet and shows empty categories through the day section rule", async () => {
     const view = await source("./DayView.tsx");
-    expect(view).toContain("className=\"sheet mt-2 flex-1\"");
+    expect(view).toContain("className=\"sheet mt-3 flex-1\"");
     expect(view).toContain("Nothing planned");
     const sections = await source("../domain/daySections.ts");
     expect(sections).toContain("if (row.section.category) return true");

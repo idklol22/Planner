@@ -926,7 +926,7 @@ export function DayView({
         </div>
       </div>
 
-      <div className="sheet mt-2 flex-1">
+      <div className="sheet mt-3 flex-1">
         {/* Drag it (or tap it) to fold the calendar between week and month. */}
         <button
           ref={grabber}
