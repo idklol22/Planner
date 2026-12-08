@@ -116,7 +116,7 @@ function DesktopPanel() {
   }
 
   return (
-    <Panel>
+    <Panel className="pg-card">
       <div className="mb-5 flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
           <Power size={18} />
@@ -197,8 +197,8 @@ export function SettingsView() {
   const activeCategories = data.categories.filter((c) => !c.archived && !c.deletedAt);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
-      <Panel className="page-block">
+    <div className="mx-auto max-w-3xl space-y-3.5">
+      <Panel className="page-block pg-card">
         <div className="mb-4 flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
             <Palette size={18} />
@@ -211,7 +211,7 @@ export function SettingsView() {
         <ThemePicker />
       </Panel>
 
-      <Panel className="page-block">
+      <Panel className="page-block pg-card">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
             <Link2 size={16} />
@@ -223,7 +223,7 @@ export function SettingsView() {
         </div>
       </Panel>
 
-      <Panel className="page-block">
+      <Panel className="page-block pg-card">
         <div className="mb-4 flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
             <Power size={18} />
@@ -258,7 +258,7 @@ export function SettingsView() {
         </p>
       </Panel>
 
-      <Panel className="page-block">
+      <Panel className="page-block pg-card">
         <div className="mb-5 flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
             <Cloud size={18} />
@@ -347,7 +347,7 @@ export function SettingsView() {
         </p>
       </Panel>
 
-      <Panel className="page-block">
+      <Panel className="page-block pg-card">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
             <EyeOff size={18} />
@@ -366,7 +366,7 @@ export function SettingsView() {
       <WidgetSettings />
       <HealthSettings />
 
-      <Panel className="page-block">
+      <Panel className="page-block pg-card">
         <div className="mb-5 flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber/15 text-amber">
             <Target size={18} />
@@ -423,7 +423,7 @@ export function SettingsView() {
 
       {isNative && <DesktopPanel />}
 
-      <Panel>
+      <Panel className="pg-card">
         <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">
           Data
         </div>

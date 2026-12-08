@@ -1,7 +1,9 @@
+import { Archive } from "lucide-react";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { catColor } from "../theme/store";
 import { useListExit } from "./listExit";
+import { Empty } from "./ui";
 
 const ACTION = "ui-press min-h-11 px-2 text-[12px] font-medium";
 
@@ -30,12 +32,14 @@ export function ArchiveView() {
   }
 
   return (
-    <div className="px-4 pb-8 pt-2 md:px-6">
-      <h2 className="page-block mb-3 px-1 text-[15px] font-semibold text-ink">Archived tasks</h2>
+    <div className="pb-6">
+      <h2 className="page-block mb-3 px-1 text-[13px] font-semibold uppercase tracking-wider text-faint">Archived tasks</h2>
       {rows.length === 0 ? (
-        <p className="page-block py-6 text-[13px] text-muted">Nothing archived.</p>
+        <div className="page-block pg-card">
+          <Empty icon={<Archive size={26} strokeWidth={1.6} />} title="Nothing archived." hint="Archived tasks wait here until you restore or delete them." />
+        </div>
       ) : (
-        <div className="page-block">
+        <div className="page-block pg-list">
           {rows.map(({ item: task, exiting }) => (
             <div key={task.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
               <div className="flex min-h-14 items-center gap-3 border-b border-line">

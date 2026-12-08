@@ -83,19 +83,21 @@ function MenuPageView({
       style={dragging ? { transform: `translateX(${dragDx}px)` } : undefined}
     >
       <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col overscroll-contain">
-        <header className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-[calc(16px+var(--safe-top))] md:px-5">
+        <header className="page-header flex shrink-0 flex-col items-start px-2 pb-3 pt-[calc(6px+var(--safe-top))] md:px-4">
           <button
             ref={backRef}
             onClick={onBack}
             aria-label="Back"
-            className="ui-press flex h-11 w-11 items-center justify-center text-muted transition-colors hover:text-ink"
+            className="page-back ui-press flex h-11 min-w-11 items-center justify-center text-accent"
           >
-            <ChevronLeft size={20} />
+            <ChevronLeft size={26} strokeWidth={2.25} />
           </button>
-          <h1 className="min-w-0 truncate text-[18px] font-bold tracking-tight">{TITLES[page]}</h1>
+          <h1 className="page-title min-w-0 max-w-full truncate px-3 text-[32px] font-bold leading-tight tracking-tight md:px-1">
+            {TITLES[page]}
+          </h1>
         </header>
         <div className="sheet flex-1">
-          <div className="px-3 pb-[max(24px,var(--safe-bottom))] pt-4 md:px-5">
+          <div className="px-4 pb-[max(28px,var(--safe-bottom))] pt-5 md:px-6">
             {page === "categories" ? (
               <CategoriesView />
             ) : page === "habits" ? (

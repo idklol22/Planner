@@ -17,7 +17,8 @@ import { isSharedCategory, otherProfile } from "../shared/model";
 import { resolveInlineSave } from "./inlineSave";
 import { PrivacyToggle } from "./shared/PrivacyToggle";
 import { useDialogFocus } from "./shared/dialogFocus";
-import { Button } from "./ui";
+import { Tags } from "lucide-react";
+import { Button, Empty } from "./ui";
 
 const REST: SwipeState = { axis: null, dx: 0, action: null, settled: false };
 
@@ -513,10 +514,10 @@ export function CategoriesView() {
   }
 
   return (
-    <div className="px-4 pb-8 pt-2 md:px-6">
-      {!hub.configured && <p className="page-block mb-4 text-[12px] text-muted">Open LearnHarness on the laptop so it syncs.</p>}
+    <div className="pb-6">
+      {!hub.configured && <p className="page-block mb-4 px-1 text-[13px] text-muted">Open LearnHarness on the laptop so it syncs.</p>}
 
-      <div className="page-block mb-4 border-b border-line">
+      <div className="page-block pg-field mb-4">
         <input
           value={name}
           onChange={(e) => {
@@ -538,14 +539,16 @@ export function CategoriesView() {
           }}
           placeholder="New category"
           aria-label="New category name"
-          className="h-11 w-full bg-transparent text-[16px] outline-none placeholder:text-faint"
+          className="h-12 w-full bg-transparent px-4 text-[16px] outline-none placeholder:text-faint"
         />
       </div>
 
       {activeRows.length === 0 ? (
-        <p className="page-block py-6 text-[13px] text-muted">No categories yet. Add one above to start sorting your days.</p>
+        <div className="page-block pg-card">
+          <Empty icon={<Tags size={26} strokeWidth={1.6} />} title="No categories yet." hint="Add one above to start sorting your days." />
+        </div>
       ) : (
-        <div className="page-block">
+        <div className="page-block pg-list">
           {activeRows.map(({ item: cat, exiting }, i) => (
             <div key={cat.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
               <CategoryRow
@@ -580,8 +583,8 @@ export function CategoriesView() {
       )}
 
       {archivedRows.length > 0 && (
-        <section className="page-block mt-8">
-          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Archived</h3>
+        <section className="page-block mt-7">
+          <h3 className="mb-2 px-4 text-[11px] font-semibold uppercase tracking-wider text-faint">Archived</h3>
           {archivedRows.map(({ item: cat, exiting }) => (
             <div key={cat.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
               <div className="flex min-h-11 items-center gap-2.5 border-b border-line">

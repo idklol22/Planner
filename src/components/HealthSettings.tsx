@@ -36,7 +36,7 @@ export function HealthSettings() {
   }
 
   return (
-    <Panel className="page-block">
+    <Panel className="page-block pg-card">
       <div className="mb-5 flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
           <HeartPulse size={18} />
