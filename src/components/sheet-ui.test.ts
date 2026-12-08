@@ -10,11 +10,11 @@ async function css(): Promise<string> {
 }
 
 describe("the one content sheet", () => {
-  it("defines one opaque, blurred surface with 24px top corners and a hairline", async () => {
+  it("defines one opaque, blurred surface with 28px top corners and a lit top edge", async () => {
     const styles = await css();
     const sheet = /\.sheet\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
-    expect(sheet).toContain("border-top: 1px solid var(--border-strong)");
-    expect(sheet).toContain("border-radius: 24px 24px 0 0");
+    expect(sheet).toContain("inset 0 1px 0 color-mix(in srgb, var(--color-ink) 9%, transparent)");
+    expect(sheet).toContain("border-radius: 28px 28px 0 0");
     expect(sheet).toContain("color-mix(in srgb, var(--surface-2) 94%, transparent)");
     expect(sheet).toContain("backdrop-filter: blur(");
     // Light and high-contrast themes get a fully solid surface.
