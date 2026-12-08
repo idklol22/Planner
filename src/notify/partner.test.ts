@@ -58,6 +58,11 @@ describe("newlyDone", () => {
     expect(newlyDone(view([]), next, TODAY)).toEqual([]);
   });
 
+  it("ignores subtasks, which nobody sees in the partner view", () => {
+    const next = view([sharedTask("sub", { done: true, parentId: "parent" })]);
+    expect(newlyDone(view([]), next, TODAY)).toEqual([]);
+  });
+
   it("still counts a task created and completed between two pulls", () => {
     const next = view([sharedTask("fresh", { done: true })]);
     expect(newlyDone(view([]), next, TODAY).map((t) => t.id)).toEqual(["fresh"]);
@@ -217,5 +222,16 @@ describe("PartnerQueue", () => {
     queue.due(T0);
     queue.add([{ id: "b", title: "B" }], minutes(5));
     expect(queue.nextDueAt(T2H)).toEqual(T2H);
+  });
+});
+
+describe("PartnerQueue clock changes", () => {
+  it("does not stay muted when the device clock went backwards", () => {
+    const q = new PartnerQueue("her", memoryStorage());
+    q.add([{ id: "a", title: "A" }], T0);
+    expect(q.due(T0)).not.toBeNull();
+    q.add([{ id: "b", title: "B" }], T0);
+    const back = new Date(T0.getTime() - 5 * 3_600_000);
+    expect(q.due(back)).not.toBeNull();
   });
 });

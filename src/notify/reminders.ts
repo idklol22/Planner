@@ -69,10 +69,15 @@ export function nextReminderTimes(now: Date, settings: NotifySettings, count = 3
   const step = (ALLOWED_INTERVAL_HOURS as readonly number[]).includes(settings.intervalHours)
     ? settings.intervalHours
     : DEFAULT_NOTIFY_SETTINGS.intervalHours;
-  const anchor = new Date(now.getFullYear(), now.getMonth(), now.getDate(), REMINDER_FIRST_HOUR);
   const out: Date[] = [];
   for (let k = 0; out.length < count && k < MAX_STEPS; k++) {
-    const at = new Date(anchor.getTime() + k * step * 3_600_000);
+    // Local wall-clock arithmetic (not +ms) so a DST change never shifts the grid.
+    const at = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      REMINDER_FIRST_HOUR + k * step,
+    );
     if (at.getTime() <= now.getTime()) continue; // only future fires
     if (inQuietWindow(at, settings)) continue;
     out.push(at);

@@ -196,3 +196,10 @@ describe("nextReminderTimes", () => {
     expect(nextReminderTimes(now, settings())).toEqual(nextReminderTimes(now, settings()));
   });
 });
+
+describe("nextReminderTimes across days", () => {
+  it("keeps every fire time on the local 08:00 grid, DST or not", () => {
+    const times = nextReminderTimes(new Date(2026, 2, 27, 23, 0), { ...DEFAULT_NOTIFY_SETTINGS, quietStart: "00:00", quietEnd: "00:00" }, 12);
+    for (const at of times) expect([8, 16, 0]).toContain(at.getHours());
+  });
+});

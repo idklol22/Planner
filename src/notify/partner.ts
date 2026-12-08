@@ -20,6 +20,9 @@ export const PARTNER_QUEUE_KEY = "planner.notify.partner.v1";
 /** At most one partner notice per 2 hours. */
 export const PARTNER_THROTTLE_MS = 2 * 60 * 60 * 1000;
 
+/** Announced ids kept for dedupe; the oldest fall off so storage stays small. */
+const NOTIFIED_CAP = 500;
+
 /** A partner body names at most 2 titles; the rest becomes "and N more". */
 const PARTNER_MAX_NAMES = 2;
 
@@ -66,7 +69,8 @@ function globalStorage(): PartnerStorage {
  *  their shared view: done now, live, dated `today`, and not already done
  *  before. Rows missing from the previous snapshot count as not done before —
  *  a task created and completed between two pulls still happened. Subtasks
- *  count: any completed row is a completion. Day order: `order`, then id. */
+ *  are left out: the partner view and the reminders only show top-level
+ *  tasks, so a notice must not name something nobody can see. Day order: `order`, then id. */
 export function newlyDone(
   prevSnapshot: SharedViewData,
   nextSnapshot: SharedViewData,
@@ -79,6 +83,7 @@ export function newlyDone(
         task.done === true &&
         !task.deletedAt &&
         !task.archivedAt &&
+        !task.parentId &&
         task.date === today &&
         before.get(task.id)?.done !== true,
     )
@@ -179,14 +184,17 @@ export class PartnerQueue {
   due(now: Date): NotifyMessage | null {
     const { items, lastShownAt } = this.state;
     if (items.length === 0) return null;
-    if (lastShownAt !== null && now.getTime() - Date.parse(lastShownAt) < PARTNER_THROTTLE_MS) {
-      return null;
+    if (lastShownAt !== null) {
+      const elapsed = now.getTime() - Date.parse(lastShownAt);
+      // elapsed < 0 means the device clock went backwards; do not stay muted
+      // for longer than one window because of it.
+      if (elapsed >= 0 && elapsed < PARTNER_THROTTLE_MS) return null;
     }
     const message = partnerMessage(items, this.label);
     this.state = {
       items: [],
       lastShownAt: now.toISOString(),
-      notified: [...this.state.notified, ...items.map((item) => item.id)],
+      notified: [...this.state.notified, ...items.map((item) => item.id)].slice(-NOTIFIED_CAP),
     };
     this.persist();
     return message;
@@ -198,7 +206,8 @@ export class PartnerQueue {
     if (this.state.items.length === 0) return null;
     if (this.state.lastShownAt === null) return new Date(now.getTime());
     const at = Date.parse(this.state.lastShownAt) + PARTNER_THROTTLE_MS;
-    return at > now.getTime() ? new Date(at) : new Date(now.getTime());
+    const clockBack = at - now.getTime() > PARTNER_THROTTLE_MS; // matches due()
+    return at > now.getTime() && !clockBack ? new Date(at) : new Date(now.getTime());
   }
 
   private persist(): void {
