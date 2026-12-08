@@ -324,7 +324,7 @@ html[data-theme="contrast"] #scene-dim {
   border-radius: 16px;
   background: transparent;
   text-align: left;
-  transition: background-color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1), box-shadow var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
+  transition: background-color var(--motion-fast) var(--ease-ios);
 }
 .theme-card:hover {
   background: color-mix(in srgb, var(--color-ink) 5%, transparent);

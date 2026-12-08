@@ -433,7 +433,7 @@ html[data-theme="contrast"] .sheet {
   }
 }
 .animate-fade {
-  animation: fade-in var(--motion) var(--ease-out);
+  animation: fade-in var(--motion-fast) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   *,

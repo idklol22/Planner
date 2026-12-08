@@ -61,7 +61,7 @@ function ToastItem({ toast, onGone }: { toast: Toast; onGone: (id: number) => vo
   return (
     <div className={`toast-slot ${closing ? "is-closing" : ""}`}>
       <div>
-        <div className={`toast-card pointer-events-auto flex min-h-12 items-center gap-2.5 rounded-2xl bg-surface-2/95 py-1.5 pl-4 pr-2 text-[14px] text-ink backdrop-blur-xl ${closing ? "is-closing" : ""}`}>
+        <div className={`toast-card pointer-events-auto flex min-h-12 items-center gap-2.5 rounded-2xl bg-surface-2/95 py-1.5 pl-4 pr-2 text-[14px] text-ink ${closing ? "is-closing" : ""}`}>
           <Icon size={18} className={`shrink-0 ${color}`} />
           <span className="min-w-0 flex-1 py-1.5">{toast.message}</span>
           {action && (
