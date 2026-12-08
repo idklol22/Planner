@@ -131,6 +131,8 @@ button {
    list, goal, summary and calorie row below them lives on this single solid
    surface. Edge to edge on a phone, centred and capped on wide screens. */
 .sheet {
+  /* Dark themes cast a deep shadow; light themes a faint, cool one (no grey haze). */
+  --sheet-lift: 0 -18px 44px rgb(0 0 0 / 0.26);
   position: relative;
   isolation: isolate;
   border-radius: 28px 28px 0 0;
@@ -139,11 +141,14 @@ button {
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--color-ink) 9%, transparent),
     0 -1px 0 color-mix(in srgb, var(--border-strong) 45%, transparent),
-    0 -18px 44px rgb(0 0 0 / 0.26);
+    var(--sheet-lift);
   background: color-mix(in srgb, var(--surface-2) 94%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(1.15);
   backdrop-filter: blur(18px) saturate(1.15);
   color: var(--color-ink);
+}
+html[data-theme="blue"] .sheet {
+  --sheet-lift: 0 -10px 32px rgb(40 70 140 / 0.09);
 }
 /* A soft sheen that fades down from the top edge, under the content. */
 .sheet::before {
