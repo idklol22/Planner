@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { success } from "../lib/haptics";
+
 /** Planner's completion mark: a plain circle. Open = faint outline, done = muted
  *  disk with a small tick cut out of it. The calendar uses the same mark, so
  *  "a filled circle" always means "done". The category colour is deliberately
@@ -8,6 +11,7 @@ export interface TaskMarkProps {
   done?: boolean;
   size?: number;
   className?: string;
+  onAnimationEnd?: () => void;
   /** Dashed outline: a habit suggestion that is not a task yet. */
   ghost?: boolean;
 }
@@ -15,7 +19,7 @@ export interface TaskMarkProps {
 const RING = { cx: 12, cy: 12, r: 11.25 };
 const TICK = "M7.5 12.2 L10.5 15.2 L16.5 9.2";
 
-export function TaskMark({ done = false, size = 18, className, ghost = false }: TaskMarkProps) {
+export function TaskMark({ done = false, size = 18, className, onAnimationEnd, ghost = false }: TaskMarkProps) {
   return (
     <svg
       width={size}
@@ -24,6 +28,7 @@ export function TaskMark({ done = false, size = 18, className, ghost = false }: 
       className={`task-mark day-mark ${done ? "on" : ""} ${ghost ? "ghost" : ""} ${className ?? ""}`}
       aria-hidden="true"
       focusable="false"
+      onAnimationEnd={onAnimationEnd}
     >
       {!ghost && <circle className="task-mark-disk day-disk" {...RING} fill="var(--color-muted)" />}
       <circle
@@ -61,6 +66,8 @@ export function TaskCheck({
   size?: number;
   label?: string;
 }) {
+  // A one-shot pop on the tick that just completed; never on first render.
+  const [pop, setPop] = useState(false);
   return (
     <button
       type="button"
@@ -71,11 +78,20 @@ export function TaskCheck({
       data-no-drag
       onClick={(event) => {
         event.stopPropagation();
-        if (!checked) navigator.vibrate?.(8);
+        if (!checked) {
+          success();
+          setPop(true);
+        }
         onToggle();
       }}
     >
-      <TaskMark color={color} done={checked} size={size} />
+      <TaskMark
+        color={color}
+        done={checked}
+        size={size}
+        className={pop ? "day-mark-pop" : ""}
+        onAnimationEnd={() => setPop(false)}
+      />
     </button>
   );
 }

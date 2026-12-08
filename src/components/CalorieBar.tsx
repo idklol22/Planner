@@ -335,9 +335,9 @@ export function CalorieBar({ date }: { date: ISODate }) {
             {fmt(shownTotal)}
             <span className="text-[13px] font-normal text-faint">{` / ${fmt(goal)} kcal`}</span>
           </span>
-          <span aria-hidden className="mt-1 block h-[2px] w-full bg-line">
+          <span aria-hidden className="mt-1.5 block h-[3px] w-full overflow-hidden rounded-full bg-line">
             <span
-              className={`cal-meter-fill block h-full w-full origin-left ${over ? "bg-amber" : "bg-muted"}`}
+              className={`cal-meter-fill block h-full w-full origin-left rounded-full ${over ? "bg-amber" : "bg-muted"}`}
               style={{ transform: `scaleX(${pct})` }}
             />
           </span>
@@ -358,9 +358,9 @@ export function CalorieBar({ date }: { date: ISODate }) {
               ? `${fmt(shownProtein)} / ${fmt(proteinGoal)} g protein`
               : `${fmt(shownProtein)} g protein`}
           </span>
-          <span aria-hidden className="mt-1 block h-[2px] w-full bg-line">
+          <span aria-hidden className="mt-1.5 block h-[3px] w-full overflow-hidden rounded-full bg-line">
             <span
-              className="cal-meter-fill block h-full w-full origin-left bg-muted"
+              className="cal-meter-fill block h-full w-full origin-left rounded-full bg-muted"
               style={{ transform: `scaleX(${proteinPct})` }}
             />
           </span>
