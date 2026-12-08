@@ -16,11 +16,13 @@
 
 .page {
   /* `backwards` leaves no resting transform, so fixed children keep the
-     viewport as their containing block once the push has finished. */
+     viewport as their containing block once the push has finished. The push
+     and the drag settle share the iOS curve, so a released swipe lands the way
+     a tapped push does. */
   animation:
-    page-push-in var(--motion) var(--ease-out) backwards,
-    page-cover var(--motion) linear;
-  transition: transform var(--motion) var(--ease-spring);
+    page-push-in var(--motion-push) var(--ease-ios) backwards,
+    page-cover var(--motion-push) linear;
+  transition: transform var(--motion-slow) var(--ease-ios);
 }
 /* While a page moves it is opaque, so the two screens never show through each other.
    At rest it is see-through again and the theme background stays behind its header. */
@@ -30,43 +32,86 @@
     background-color: var(--bg);
   }
 }
+/* No `animation: none` while dragging: dropping and restoring the animation would replay the push. */
 .page.is-dragging,
 .page.is-exiting {
   background-color: var(--bg);
 }
 .page.is-dragging {
-  animation: none;
   transition: none;
 }
 .page.is-exiting {
   animation: none;
   transform: translateX(100%);
-  transition: transform var(--motion) var(--ease-in);
+  transition: transform var(--motion-slow) var(--ease-ios);
   pointer-events: none;
 }
 
-/* The day screen fades away under an open page and comes back as the page is
-   dragged or popped off. No transform here: this is an ancestor of the fixed add
-   bar, composer and popovers, and a resting transform would re-anchor them on iOS. */
+/* The screen underneath is parallaxed and dimmed while a page covers it, and returns the same way. It is
+   transform + opacity only, so nothing re-lays out. At rest it is hidden (the page is on top, and a scene
+   theme keeps its see-through header), so the keyframes end where the resting style begins. The animation
+   leaves no fill: no resting transform stays behind to re-anchor the fixed add bar and popovers on iOS. */
+@keyframes behind-push {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(var(--push-parallax));
+    opacity: 0.5;
+  }
+}
+@keyframes behind-pop {
+  from {
+    transform: translateX(var(--behind-x, var(--push-parallax)));
+    opacity: var(--behind-o, 0.5);
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
 .page-behind {
   opacity: 0;
-  transition: opacity var(--motion) var(--ease-out);
-}
-.page-behind:has(~ .page.is-dragging) {
-  opacity: 0.55;
-}
-.page-behind:has(~ .page.is-exiting) {
-  opacity: 1;
-}
-/* The same states are also set as classes by AppShell: WKWebView before iOS
-   15.4 does not understand :has() and would leave the day page invisible. */
-.page-behind.is-page-dragging {
-  opacity: 0.55;
+  animation: behind-push var(--motion-push) var(--ease-ios);
+  transition:
+    opacity var(--motion-slow) var(--ease-ios),
+    transform var(--motion-slow) var(--ease-ios);
 }
 .page-behind.is-page-exiting {
   opacity: 1;
+  animation: behind-pop var(--motion-slow) var(--ease-ios);
+}
+/* Following the finger: JS sets --behind-x / --behind-o from the drag. State is set as classes by AppShell,
+   so WKWebView before iOS 15.4 (no :has()) needs nothing else. */
+.page-behind.is-page-dragging {
+  transform: translateX(var(--behind-x, var(--push-parallax)));
+  opacity: var(--behind-o, 0.5);
+  transition: none;
 }
 
+/* will-change only while something moves: the classes are removed again when the motion ends. */
+.page.is-moving,
+.page.is-dragging,
+.page.is-exiting,
+.page-behind.is-moving,
+.page-behind.is-page-dragging,
+.page-behind.is-page-exiting,
+.task-page.is-moving,
+.app-viewport[data-task-motion] {
+  will-change: transform;
+}
+
+/* A blurred layer is re-blurred on every frame something under it moves. The sheet is nearly opaque, so for
+   the length of a push, pop or drag the blur is dropped (it is back the instant the page rests). */
+html[data-theme] .page-behind .sheet,
+html[data-theme] .page.is-moving .sheet,
+html[data-theme] .page.is-dragging .sheet,
+html[data-theme] .page.is-exiting .sheet,
+html[data-theme] .app-viewport[data-task-motion] .sheet {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 /* A short, staggered rise for the first few blocks of a page. */
 @keyframes page-block-in {
   from {
@@ -232,7 +277,7 @@
 }
 .toast-card {
   --toast-lift: 0 12px 32px rgb(0 0 0 / 0.32);
-  animation: toast-slide-in var(--motion) cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  animation: toast-slide-in var(--motion-pop) var(--ease-ios) backwards;
   /* A lifted pill with a lit top edge instead of a drawn border. */
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--color-ink) 10%, transparent),
@@ -247,7 +292,7 @@
   animation: none;
   opacity: 0;
   transform: translateY(16px) scale(0.97);
-  transition: opacity var(--motion) var(--ease-in), transform var(--motion) var(--ease-in);
+  transition: opacity var(--motion-fast) var(--ease-in), transform var(--motion-fast) var(--ease-in);
   pointer-events: none;
 }
 
@@ -324,7 +369,6 @@
 }
 .pg-field {
   border-radius: 14px;
-  transition: box-shadow var(--motion-fast) var(--ease-out);
 }
 .pg-field:focus-within {
   box-shadow:
@@ -338,7 +382,6 @@
   border-bottom-width: 0;
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-ink) 7%, transparent);
-  transition: box-shadow var(--motion-fast) var(--ease-out);
 }
 .pg-card .ui-input input:focus {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 70%, transparent);
@@ -412,7 +455,6 @@
   border-radius: 12px;
   padding: 0 14px;
   background: color-mix(in srgb, var(--color-ink) 7%, transparent);
-  transition: box-shadow var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
 }
 .habit-field:focus {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 70%, transparent);
@@ -420,7 +462,7 @@
 .habit-day {
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-ink) 6%, transparent);
-  transition: background-color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1), color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
+  transition: background-color var(--motion-fast) var(--ease-ios), color var(--motion-fast) var(--ease-ios);
 }
 .habit-day.is-on {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
@@ -433,7 +475,7 @@
   padding-inline: 12px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-ink) 6%, transparent);
-  transition: background-color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
+  transition: background-color var(--motion-fast) var(--ease-ios);
 }
 .properties .property-control:active {
   background: color-mix(in srgb, var(--color-ink) 11%, transparent);
@@ -447,14 +489,13 @@
 }
 .keyboard-bar {
   border-top: 0;
-  background: color-mix(in srgb, var(--color-canvas) 92%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
-  backdrop-filter: blur(18px) saturate(1.15);
+  /* 92% opaque: a blur behind it is invisible and costs a re-blur whenever the note scrolls under it. */
+  background: color-mix(in srgb, var(--color-canvas) 96%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-ink) 8%, transparent);
 }
 .bar-button {
   border-radius: 12px;
-  transition: background-color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1), color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
+  transition: background-color var(--motion-fast) var(--ease-ios), color var(--motion-fast) var(--ease-ios);
 }
 .bar-button:active:not(:disabled) {
   background: color-mix(in srgb, var(--color-ink) 8%, transparent);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { startTransition, useOptimistic, useState } from "react";
 import { success } from "../lib/haptics";
 
 /** Planner's completion mark: a plain circle. Open = faint outline, done = muted
@@ -68,11 +68,15 @@ export function TaskCheck({
 }) {
   // A one-shot pop on the tick that just completed; never on first render.
   const [pop, setPop] = useState(false);
+  // The mark answers the tap in the same frame; the store update (which re-renders the whole day) runs as a
+  // transition behind it, so the tick animation never waits for the list to render. The store's own data is
+  // updated synchronously, so a second tap before that render still builds on the first.
+  const [shown, setShown] = useOptimistic(checked);
   return (
     <button
       type="button"
       role="checkbox"
-      aria-checked={checked}
+      aria-checked={shown}
       aria-label={label ?? "Toggle done"}
       className="mark-btn day-press"
       data-no-drag
@@ -82,12 +86,15 @@ export function TaskCheck({
           success();
           setPop(true);
         }
-        onToggle();
+        startTransition(() => {
+          setShown(!checked);
+          onToggle();
+        });
       }}
     >
       <TaskMark
         color={color}
-        done={checked}
+        done={shown}
         size={size}
         className={pop ? "day-mark-pop" : ""}
         onAnimationEnd={() => setPop(false)}

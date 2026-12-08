@@ -173,7 +173,7 @@ function SyncConflictNotice({
       aria-live="assertive"
       className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2"
     >
-      <div className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-line-2 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50 backdrop-blur-xl">
+      <div className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-line-2 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50">
         <AlertCircle size={16} className="mt-0.5 shrink-0 text-rose" />
         <span>{notice.message}</span>
         <button

@@ -41,7 +41,8 @@ describe("the one content sheet", () => {
   it("keeps menu page content on a sheet but the header on the background", async () => {
     const shell = await source("./AppShell.tsx");
     expect(shell).toContain("className=\"sheet flex-1\"");
-    expect(shell).toContain("active={!page && !onTask}");
+    expect(shell).toContain("const dayActive = useDeferredValue(!page && !onTask);");
+    expect(shell).toContain("active={dayActive}");
   });
 });
 

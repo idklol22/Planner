@@ -10,13 +10,7 @@ import { createPortal } from "react-dom";
 import { Archive, MoreHorizontal, Trash2 } from "lucide-react";
 import { addDays } from "../domain/dates";
 import type { Task } from "../domain/model";
-import {
-  resolveSwipe,
-  rubberBand,
-  SWIPE_COMMIT_PX,
-  SWIPE_MAX_PX,
-  type SwipeState,
-} from "../domain/swipe";
+import { resolveSwipe, rubberBand, SWIPE_COMMIT_PX, SWIPE_MAX_PX } from "../domain/swipe";
 import { success, tap } from "../lib/haptics";
 import { MOTION_MS, usePresence } from "../lib/motion";
 import { subtaskProgress } from "../domain/tasks";
@@ -26,7 +20,7 @@ import { useMenuKeyboard } from "./shared/popup";
 import { TaskCheck } from "./TaskMark";
 import { isTaskDragActive } from "./useTaskDrag";
 
-const REST: SwipeState = { axis: null, dx: 0, action: null, settled: false };
+type Armed = -1 | 0 | 1;
 
 export function TaskRow({
   task,
@@ -46,12 +40,16 @@ export function TaskRow({
   const menuButton = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0 });
-  const [swipe, setSwipe] = useState<SwipeState>(REST);
-  /** Raw, rubber-banded offset of the finger while dragging. */
-  const [rubber, setRubber] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  /** The finger is past the commit distance: letting go now would archive/delete. */
-  const [armed, setArmed] = useState(false);
+  // The finger moves the row through refs, not state: a pointer move writes the transform and the underlay
+  // sizes straight to the DOM and never re-renders the row. Only crossing the commit line (which changes what
+  // the underlay shows) is state.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const archiveRef = useRef<HTMLDivElement>(null);
+  const deleteRef = useRef<HTMLDivElement>(null);
+  /** The finger is past the commit distance: letting go now would archive (1) or delete (-1). */
+  const [armed, setArmed] = useState<Armed>(0);
+  const armedRef = useRef<Armed>(0);
   const shown = usePresence(menu, MOTION_MS.fast);
   const { close, onKeyDown } = useMenuKeyboard(menu, popover, menuButton, setMenu);
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -96,6 +94,32 @@ export function TaskRow({
     });
   }
 
+  /** Offset of the row and the width/opacity of whichever underlay it uncovers. `dx` is rubber-banded. */
+  function paintSwipe(dx: number) {
+    const body = bodyRef.current;
+    if (body) body.style.transform = dx ? `translateX(${dx}px)` : "";
+    const width = `${Math.min(Math.abs(dx), SWIPE_MAX_PX)}px`;
+    const opacity = String(Math.min(1, Math.abs(dx) / SWIPE_COMMIT_PX));
+    for (const [side, el] of [
+      [1, archiveRef.current],
+      [-1, deleteRef.current],
+    ] as const) {
+      if (!el) continue;
+      const on = side > 0 ? dx > 0 : dx < 0;
+      el.style.width = on ? width : "0px";
+      el.style.opacity = on ? opacity : "0";
+    }
+  }
+  /** The row is under a finger: no spring while it follows. Cleared (so it springs home) when released. */
+  function setFollowing(on: boolean) {
+    if (on) rowRef.current?.setAttribute("data-swiping", "");
+    else rowRef.current?.removeAttribute("data-swiping");
+  }
+  function setArmedDir(next: Armed) {
+    armedRef.current = next;
+    setArmed(next);
+  }
+
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     swiped.current = false;
     if (e.pointerType === "mouse") return;
@@ -105,29 +129,17 @@ export function TaskRow({
     if ((e.target as Element).closest("input,textarea,select")) return;
     start.current = { x: e.clientX, y: e.clientY };
     axis.current = null;
-    setRubber(0);
-    setSwipe(
-      resolveSwipe({
-        pointerType: e.pointerType,
-        startX: e.clientX,
-        startY: e.clientY,
-        x: e.clientX,
-        y: e.clientY,
-        axis: null,
-        pointerDown: true,
-      }),
-    );
-    setDragging(true);
+    paintSwipe(0);
+    setFollowing(true);
     // No pointer capture yet: a plain tap must still reach the button under the finger.
   }
 
   function cancelSwipe() {
-    setArmed(false);
+    if (armedRef.current) setArmedDir(0);
     start.current = null;
     axis.current = null;
-    setDragging(false);
-    setRubber(0);
-    setSwipe(REST);
+    setFollowing(false);
+    paintSwipe(0);
   }
 
   function onClickCapture(e: MouseEvent<HTMLDivElement>) {
@@ -158,10 +170,9 @@ export function TaskRow({
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
       start.current = null;
-      setArmed(false);
-      setDragging(false);
-      setRubber(0);
-      setSwipe(REST);
+      if (armedRef.current) setArmedDir(0);
+      setFollowing(false);
+      paintSwipe(0);
       return;
     }
     if (next.axis === "x") {
@@ -171,13 +182,13 @@ export function TaskRow({
       e.currentTarget.setPointerCapture(e.pointerId);
     }
     // 1:1 until the limit, then resistance; the commit still uses the resolver.
-    setRubber(rubberBand(e.clientX - from.x));
-    setSwipe(next);
+    paintSwipe(rubberBand(e.clientX - from.x));
     // One tick as the row crosses the commit line, and again if it is pulled back.
-    const nowArmed = next.axis === "x" && Math.abs(next.dx) >= SWIPE_COMMIT_PX;
-    if (nowArmed !== armed) {
-      setArmed(nowArmed);
-      if (nowArmed) tap();
+    const nowArmed: Armed = next.axis === "x" && Math.abs(next.dx) >= SWIPE_COMMIT_PX ? (next.dx > 0 ? 1 : -1) : 0;
+    if (nowArmed !== armedRef.current) {
+      const crossed = nowArmed !== 0 && armedRef.current === 0;
+      setArmedDir(nowArmed);
+      if (crossed) tap();
     }
   }
 
@@ -188,10 +199,9 @@ export function TaskRow({
     const locked = axis.current;
     start.current = null;
     axis.current = null;
-    setArmed(false);
-    setDragging(false);
-    setRubber(0);
-    setSwipe(REST);
+    if (armedRef.current) setArmedDir(0);
+    setFollowing(false);
+    paintSwipe(0);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -214,12 +224,9 @@ export function TaskRow({
     }
   }
 
-  const displayDx = dragging ? rubber : swipe.dx;
-  const underlayWidth = Math.min(Math.abs(displayDx), SWIPE_MAX_PX);
-  const underlayOpacity = Math.min(1, Math.abs(displayDx) / SWIPE_COMMIT_PX);
-
   return (
     <div
+      ref={rowRef}
       data-task-row={task.id}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -233,9 +240,10 @@ export function TaskRow({
       {/* Swipe right: Archive. Quiet: the icon grows and brightens at the commit line. */}
       <div
         aria-hidden
-        data-armed={armed && swipe.dx > 0 ? "true" : "false"}
+        ref={archiveRef}
+        data-armed={armed === 1 ? "true" : "false"}
         className="swipe-underlay swipe-underlay-archive pointer-events-none absolute inset-y-0 left-0 z-0 flex items-center overflow-hidden"
-        style={{ width: swipe.dx > 0 ? underlayWidth : 0, opacity: swipe.dx > 0 ? underlayOpacity : 0 }}
+        style={{ width: 0, opacity: 0 }}
       >
         <span className="swipe-label flex shrink-0 items-center gap-1.5 px-3.5 text-[12px] font-medium">
           <Archive size={16} strokeWidth={1.9} className="swipe-icon" />
@@ -245,9 +253,10 @@ export function TaskRow({
       {/* Swipe left: Delete. */}
       <div
         aria-hidden
-        data-armed={armed && swipe.dx < 0 ? "true" : "false"}
+        ref={deleteRef}
+        data-armed={armed === -1 ? "true" : "false"}
         className="swipe-underlay swipe-underlay-delete pointer-events-none absolute inset-y-0 right-0 z-0 flex items-center justify-end overflow-hidden"
-        style={{ width: swipe.dx < 0 ? underlayWidth : 0, opacity: swipe.dx < 0 ? underlayOpacity : 0 }}
+        style={{ width: 0, opacity: 0 }}
       >
         <span className="swipe-label flex shrink-0 items-center gap-1.5 px-3.5 text-[12px] font-medium">
           Delete
@@ -255,11 +264,8 @@ export function TaskRow({
         </span>
       </div>
       <div
+        ref={bodyRef}
         className="day-task-body relative z-10 flex w-full min-w-0 flex-1 items-center gap-1.5"
-        style={{
-          transform: `translateX(${displayDx}px)`,
-          transition: dragging ? "none" : "transform var(--motion) var(--ease-spring)",
-        }}
       >
         <TaskCheck
           checked={task.done}

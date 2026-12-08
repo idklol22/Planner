@@ -40,4 +40,26 @@ describe("scene reduced-motion changes", () => {
     // The static scene has no loop, but still satisfies the handle contract.
     expect(scenes).toContain("setReduced() {}");
   });
+
+  it("yields to touches and page transitions instead of competing for the main thread", () => {
+    const scenes = source(new URL("./scenes.ts", import.meta.url));
+    expect(scenes).toContain("export function holdScenes(ms: number): void");
+    expect(scenes).toContain("export function pauseScenes(): void");
+    expect(scenes).toContain("export function resumeScenes(delayMs = 0): void");
+    expect(scenes).toContain("export const TOUCH_SETTLE_MS = 400;");
+    // The loop checks the gate before it draws and the gate wakes it again (no idle polling).
+    expect(scenes).toContain("if (!gateOpen()) {");
+    expect(scenes).toContain("gateListeners.add(kick);");
+    expect(scenes).toContain("gateListeners.delete(kick);");
+    const scene = source(new URL("./Scene.tsx", import.meta.url));
+    expect(scene).toContain("const untrack = trackTouchGate();");
+    expect(scene).toContain("untrack();");
+  });
+
+  it("keeps the canvases small: DPR 1, a few frames a second", () => {
+    const scenes = source(new URL("./scenes.ts", import.meta.url));
+    expect(scenes).not.toContain("devicePixelRatio");
+    expect(scenes).toContain("const l = loop(step, 30, opts.animate);");
+    expect(scenes).toContain("}, 8, opts.animate);");
+  });
 });

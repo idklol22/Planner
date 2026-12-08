@@ -58,7 +58,7 @@ describe("profile circles", () => {
 describe("switching profiles", () => {
   it("replays the theme fade and restores keyboard focus to the active circle", async () => {
     const s = await shell();
-    expect(s).toContain('prefersReducedMotion, usePresence } from "../lib/motion"');
+    expect(s).toContain('prefersReducedMotion, useAfterFirstPaint, usePresence, useSceneHold } from "../lib/motion"');
     expect(s).toContain('const profileFade = prefersReducedMotion() ? "" : "animate-fade";');
     expect(s).toContain("key={profile}");
     expect(s).toContain("${profileFade}");
@@ -275,7 +275,8 @@ describe("round-2 cross-profile audit", () => {
     expect(shellSource).toContain("menuTrigger.current = active instanceof HTMLElement ? active : null;");
     expect(shellSource).toContain("trigger.focus();");
     expect(shellSource).toContain("onOpenPage={openPage}");
-    expect(shellSource).toContain("onManageCategories={() => openPage(\"categories\")}");
+    expect(shellSource).toContain("const manageCategories = useCallback(() => openPage(\"categories\"), [openPage]);");
+    expect(shellSource).toContain("onManageCategories={manageCategories}");
   });
 
   it("rolls the day view at midnight without overriding manual navigation", async () => {

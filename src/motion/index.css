@@ -4,6 +4,13 @@
   --motion-fast: 140ms;
   --motion: 240ms;
   --motion-slow: 340ms;
+  /* An iOS page push; popovers and toasts use --motion-pop. */
+  --motion-push: 400ms;
+  --motion-pop: 200ms;
+  /* The iOS navigation curve: fast start, long soft landing. Used for pushes, pops and their drag settle. */
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  /* How far the page underneath slides while another is pushed over it. */
+  --push-parallax: -28%;
   /* Decelerate into place; leaving is quicker than arriving. */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);

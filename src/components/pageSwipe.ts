@@ -6,7 +6,7 @@
  *  edge. A vertical first movement hands the gesture back to the page scroller
  *  (and never captures the pointer), so scrolling and row swipes are untouched. */
 
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
 export const EDGE_ZONE_PX = 24;
 export const EDGE_LOCK_PX = 10;
@@ -75,12 +75,63 @@ interface Start {
   width: number;
 }
 
+/** How far the page underneath travels (as a share of its width) while a page covers it, and how dim it gets.
+ *  Matches `--push-parallax` and the keyframes in src/motion/pages.css. */
+export const BEHIND_PARALLAX_PCT = 28;
+export const BEHIND_DIM = 0.5;
+
+/** Where the page underneath sits when the top page is `progress` (0 = covering, 1 = gone) of the way out. */
+export function behindAt(progress: number): { x: number; opacity: number } {
+  const p = Math.max(0, Math.min(1, progress));
+  return { x: -BEHIND_PARALLAX_PCT * (1 - p), opacity: BEHIND_DIM + (1 - BEHIND_DIM) * p };
+}
+
 /** Pointer bindings for a page host. `onBack` fires at once on commit — the
- *  caller owns the visual exit (usePresence), so nothing is delayed. */
-export function useEdgeBackSwipe({ enabled, onBack }: { enabled: boolean; onBack: () => void }) {
-  const [dx, setDx] = useState(0);
-  const [dragging, setDragging] = useState(false);
+ *  caller owns the visual exit (usePresence), so nothing is delayed.
+ *
+ *  The finger drives transforms straight on the two elements (`pageRef`, the page being dragged, and
+ *  `behindRef`, the screen underneath) instead of through React state: a pointer move never re-renders the
+ *  shell and the day tree inside it. State classes are toggled with classList for the same reason. */
+export function useEdgeBackSwipe({
+  enabled,
+  onBack,
+  pageRef,
+  behindRef,
+}: {
+  enabled: boolean;
+  onBack: () => void;
+  pageRef: RefObject<HTMLElement | null>;
+  behindRef: RefObject<HTMLElement | null>;
+}) {
   const start = useRef<Start | null>(null);
+
+  /** Class and variable state of the two elements while a finger is down. */
+  function paint(dx: number, width: number) {
+    const page = pageRef.current;
+    const behind = behindRef.current;
+    if (page) page.style.transform = dx ? `translateX(${dx}px)` : "";
+    if (behind) {
+      const at = behindAt(width > 0 ? dx / width : 0);
+      behind.style.setProperty("--behind-x", `${at.x.toFixed(2)}%`);
+      behind.style.setProperty("--behind-o", at.opacity.toFixed(3));
+    }
+  }
+  function grab() {
+    pageRef.current?.classList.add("is-dragging");
+    behindRef.current?.classList.add("is-page-dragging");
+  }
+  /** Hand the elements back to the stylesheet; `keepVars` leaves the drag position as the exit's start. */
+  function release(keepVars: boolean) {
+    const page = pageRef.current;
+    const behind = behindRef.current;
+    page?.classList.remove("is-dragging");
+    behind?.classList.remove("is-page-dragging");
+    if (page) page.style.transform = "";
+    if (!keepVars) {
+      behind?.style.removeProperty("--behind-x");
+      behind?.style.removeProperty("--behind-o");
+    }
+  }
 
   function onPointerDown(e: ReactPointerEvent<HTMLElement>) {
     if (!enabled || e.pointerType === "mouse") return;
@@ -98,7 +149,8 @@ export function useEdgeBackSwipe({ enabled, onBack }: { enabled: boolean; onBack
       axis: null,
       width: window.innerWidth,
     };
-    setDragging(true);
+    grab();
+    paint(0, window.innerWidth);
   }
 
   function onPointerMove(e: ReactPointerEvent<HTMLElement>) {
@@ -118,8 +170,7 @@ export function useEdgeBackSwipe({ enabled, onBack }: { enabled: boolean; onBack
       // Let the browser scroll: release capture and stop following the finger.
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
       start.current = null;
-      setDragging(false);
-      setDx(0);
+      release(false);
       return;
     }
     s.axis = state.axis;
@@ -127,15 +178,17 @@ export function useEdgeBackSwipe({ enabled, onBack }: { enabled: boolean; onBack
       e.preventDefault();
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
     }
-    setDx(state.dx);
+    paint(state.dx, s.width);
   }
 
   function onPointerUp(e: ReactPointerEvent<HTMLElement>) {
     const s = start.current;
     if (s && s.id !== e.pointerId) return;
     start.current = null;
-    setDragging(false);
-    if (!s) return;
+    if (!s) {
+      release(false);
+      return;
+    }
     const state = resolveEdgeSwipe({
       width: s.width,
       startX: s.x,
@@ -146,7 +199,10 @@ export function useEdgeBackSwipe({ enabled, onBack }: { enabled: boolean; onBack
       pointerDown: false,
       elapsedMs: performance.now() - s.at,
     });
-    setDx(0); // commit animates on out; otherwise this springs home via the CSS transition
+    // Commit: the exit animation starts from where the finger left the page (the transition on `.page` and the
+    // `--behind-*` variables carry the position). Otherwise both settle home on the iOS curve through the
+    // same transitions, so the release is a continuation of the drag, not a restart.
+    release(state.commit);
     if (state.commit) onBack();
   }
 
@@ -154,13 +210,10 @@ export function useEdgeBackSwipe({ enabled, onBack }: { enabled: boolean; onBack
     const s = start.current;
     if (s && s.id !== e.pointerId) return;
     start.current = null;
-    setDragging(false);
-    setDx(0);
+    release(false);
   }
 
   return {
-    dx,
-    dragging,
     bind: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel },
   };
 }

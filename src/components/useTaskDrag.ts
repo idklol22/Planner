@@ -238,7 +238,7 @@ export function useTaskDrag(
           return;
         }
         e.preventDefault();
-        paint();
+        // The frame loop paints once per frame; painting here too re-measured every row on each move event.
       }
 
       function onUp(e: PointerEvent) {

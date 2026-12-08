@@ -137,7 +137,7 @@
     0 1px 0 color-mix(in srgb, var(--color-ink) 6%, transparent) inset,
     0 14px 36px rgb(0 0 0 / 0.34);
   transform-origin: top right;
-  animation: day-pop-in var(--motion-fast) var(--ease-out) both;
+  animation: day-pop-in var(--motion-pop) var(--ease-spring) both;
 }
 .day-pop.closing {
   animation: day-pop-out var(--motion-fast) var(--ease-in) both;
@@ -160,7 +160,7 @@
   }
 }
 .day-backdrop {
-  animation: day-backdrop-in var(--motion-fast) var(--ease-out) both;
+  animation: day-backdrop-in var(--motion-pop) var(--ease-out) both;
 }
 .day-backdrop.closing {
   animation: day-backdrop-out var(--motion-fast) var(--ease-in) both;
@@ -254,6 +254,14 @@
 .day-task-row textarea {
   -webkit-user-select: text;
   user-select: text;
+}
+/* The row follows the finger through inline styles written by TaskRow (no re-render per move); once the
+   finger lifts it springs home through this transition. data-swiping holds it still while it is dragged. */
+.day-task-body {
+  transition: transform var(--motion) var(--ease-spring);
+}
+.day-task-row[data-swiping] .day-task-body {
+  transition: none;
 }
 /* The lifted row must escape its slot and sit above the sections around it. */
 [data-drag-list] .day-slot > .day-slot-inner {

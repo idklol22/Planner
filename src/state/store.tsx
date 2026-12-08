@@ -86,7 +86,7 @@ function RecoveryNotice({ issue }: { issue: LoadIssue }) {
       aria-live="polite"
       className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2"
     >
-      <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-line-2 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50 backdrop-blur-xl">
+      <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-line-2 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50">
         <AlertCircle size={16} className="shrink-0 text-rose" />
         <span>{message}</span>
         <button onClick={() => setOpen(false)} className="ui-press ml-2 text-faint hover:text-ink">
@@ -106,7 +106,7 @@ function SaveBlockedNotice({ reason }: { reason: SaveBlockReason }) {
       aria-live="assertive"
       className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2"
     >
-      <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-rose/40 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50 backdrop-blur-xl">
+      <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-rose/40 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50">
         <AlertCircle size={16} className="shrink-0 text-rose" />
         <span>{saveBlockedMessage(reason)}</span>
       </div>
