@@ -14,15 +14,20 @@
   height: auto;
   overflow: hidden;
 }
+/* The fold settles on the iOS sheet curve: quick to start, long soft landing. */
 .cal-pages[data-measured="true"] {
-  transition: height var(--motion-slow) var(--ease-out);
+  transition: height 380ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .cal-page {
   width: 100%;
   min-height: 0;
   opacity: 0;
-  transition: opacity var(--motion) var(--ease-out);
+  transition:
+    opacity 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s;
+  will-change: transform, opacity;
 }
 .cal-page[data-active="true"] {
   position: relative;
@@ -36,6 +41,19 @@
   /* The stacked page cannot take height, receive a tap or reach assistive tech. */
   pointer-events: none;
   visibility: hidden;
+  /* It hides only once it has faded out of the fold. */
+  transition:
+    opacity 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s linear 380ms;
+}
+/* Under the finger: both pages show and nothing eases, the fold tracks 1:1. */
+.cal-pages[data-dragging="true"],
+.cal-pages[data-dragging="true"] .cal-page {
+  transition: none;
+}
+.cal-pages[data-dragging="true"] .cal-page {
+  visibility: visible;
 }
 .cal-page-inner {
   min-height: 0;

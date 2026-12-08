@@ -130,6 +130,12 @@
   }
 }
 .day-pop {
+  /* Menus float: rounded, lifted, clipped to their corners. */
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--color-ink) 6%, transparent) inset,
+    0 14px 36px rgb(0 0 0 / 0.34);
   transform-origin: top right;
   animation: day-pop-in var(--motion-fast) var(--ease-out) both;
 }

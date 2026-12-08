@@ -15,8 +15,6 @@ export const PAGE_MAX_PX = 160;
 /** A sloppy tap (a few pixels of finger travel) still counts as a tap. */
 export const TAP_SLOP_PX = 12;
 /** A deliberate mode swipe: well past a page-scroll twitch, mostly vertical. */
-export const MODE_SWIPE_PX = 80;
-export const MODE_SWIPE_RATIO = 1.5;
 
 export interface PageGestureInput {
   pointerType: string;
@@ -88,36 +86,52 @@ export function shouldSuppressClick(axis: SwipeAxis, dx: number, dy: number): bo
   return axis !== null && !isTapMovement(dx, dy);
 }
 
-export interface ModeSwipeInput {
-  startX: number;
-  startY: number;
-  x: number;
-  y: number;
-  /** True once this gesture has already toggled the mode. */
-  fired: boolean;
-  /** True when the page actually scrolled during this touch: it is a scroll, not a swipe. */
-  scrolled?: boolean;
+/** Finger travel before a vertical drag on the calendar is decided. */
+export const MODE_LOCK_PX = 8;
+/** A vertical drag must be this much steeper than it is wide to fold the calendar. */
+export const MODE_DRAG_RATIO = 1.2;
+/** Release speed (px/ms) that throws the calendar open or shut whatever its position. */
+export const MODE_FLICK = 0.35;
+
+/** Week = 0, month = 1. The finger moves the progress by its travel over the
+ *  height difference of the two pages; past either end it rubber-bands. */
+export function dragProgress(start: number, dy: number, range: number): number {
+  if (!(range > 0)) return start;
+  const raw = start + dy / range;
+  const rubber = (over: number) => (over * 0.3) / (1 + over * 2);
+  if (raw < 0) return -rubber(-raw);
+  if (raw > 1) return 1 + rubber(raw - 1);
+  return raw;
 }
 
-export interface ModeSwipeResult {
-  mode: CalendarMode | null;
-  fired: boolean;
+/** Which way the calendar settles when the finger lets go. */
+export function settleMode(progress: number, velocity: number): CalendarMode {
+  if (velocity >= MODE_FLICK) return "month";
+  if (velocity <= -MODE_FLICK) return "week";
+  return progress >= 0.5 ? "month" : "week";
 }
 
-/** Down opens the month, up returns to the week. Small or diagonal movement is
- *  an ordinary scroll/tap and does nothing; the latch makes it once per gesture. */
-export function resolveModeSwipe(input: ModeSwipeInput): ModeSwipeResult {
-  const dx = input.x - input.startX;
-  const dy = input.y - input.startY;
-  if (
-    input.fired ||
-    input.scrolled ||
-    Math.abs(dy) < MODE_SWIPE_PX ||
-    Math.abs(dy) < Math.abs(dx) * MODE_SWIPE_RATIO
-  ) {
-    return { mode: null, fired: input.fired };
+/** Should this drag fold the calendar, or stay an ordinary page scroll?
+ *  The grabber always folds. On the calendar itself only the direction that
+ *  changes the view is taken: down opens a week, up closes a month. */
+export function claimsModeDrag(mode: CalendarMode, dx: number, dy: number, fromHandle: boolean): boolean {
+  if (Math.hypot(dx, dy) < MODE_LOCK_PX) return false;
+  if (Math.abs(dy) < Math.abs(dx) * MODE_DRAG_RATIO) return false;
+  if (fromHandle) return true;
+  return mode === "week" ? dy > 0 : dy < 0;
+}
+
+/** Release velocity from the last ~100ms of samples, in px/ms (down positive). */
+export function releaseVelocity(samples: ReadonlyArray<{ y: number; t: number }>): number {
+  if (samples.length < 2) return 0;
+  const last = samples[samples.length - 1];
+  let first = samples[samples.length - 2];
+  for (let i = samples.length - 2; i >= 0; i--) {
+    if (last.t - samples[i].t > 100) break;
+    first = samples[i];
   }
-  return { mode: dy > 0 ? "month" : "week", fired: true };
+  const dt = last.t - first.t;
+  return dt > 0 ? (last.y - first.y) / dt : 0;
 }
 
 export interface CalendarHeights {

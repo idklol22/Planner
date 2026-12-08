@@ -132,14 +132,126 @@ button {
    surface. Edge to edge on a phone, centred and capped on wide screens. */
 .sheet {
   position: relative;
-  border-top: 1px solid var(--border-strong);
-  border-radius: 24px 24px 0 0;
-  box-shadow: 0 -14px 36px rgb(0 0 0 / 0.22);
+  isolation: isolate;
+  border-radius: 28px 28px 0 0;
+  /* A lit top edge instead of a drawn line: an inner highlight, a faint outer
+     hairline and a long soft shadow lift the sheet off the background. */
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ink) 9%, transparent),
+    0 -1px 0 color-mix(in srgb, var(--border-strong) 45%, transparent),
+    0 -18px 44px rgb(0 0 0 / 0.26);
   background: color-mix(in srgb, var(--surface-2) 94%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(1.15);
   backdrop-filter: blur(18px) saturate(1.15);
   color: var(--color-ink);
 }
+/* A soft sheen that fades down from the top edge, under the content. */
+.sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 160px;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--color-ink) 4%, transparent),
+    transparent
+  );
+}
+
+/* The grabber: drag it to fold the calendar, tap it to toggle. A wide, tall
+   hit area around a small pill; wide layouts keep the calendar's chevron. */
+.sheet-grabber {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  width: 112px;
+  height: 40px;
+  margin-left: -56px;
+  padding: 9px 0 0;
+  border: 0;
+  background: none;
+  touch-action: none;
+  cursor: grab;
+}
+.sheet-grabber-pill {
+  width: 38px;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink) 22%, transparent);
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+.sheet-grabber:active .sheet-grabber-pill {
+  background: color-mix(in srgb, var(--color-ink) 42%, transparent);
+  transform: scaleX(1.18);
+  transition-duration: 0ms;
+}
+.sheet-grabber:focus-visible {
+  outline: none;
+}
+.sheet-grabber:focus-visible .sheet-grabber-pill {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+@media (min-width: 1024px) {
+  .sheet-grabber {
+    display: none;
+  }
+}
+
+/* The day's progress ring beside "n left of m". */
+.day-ring {
+  transform: rotate(-90deg);
+}
+.day-ring-track,
+.day-ring-fill {
+  fill: none;
+  stroke-width: 2;
+}
+.day-ring-track {
+  stroke: color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+.day-ring-fill {
+  stroke: var(--color-ink);
+  stroke-linecap: round;
+  transition:
+    stroke-dashoffset var(--motion-slow) var(--ease-out),
+    stroke var(--motion) var(--ease-out);
+}
+.day-ring-fill[data-full="true"] {
+  stroke: var(--color-accent);
+}
+
+/* Profile pair in the header: quiet dots, the active one tinted with the accent. */
+.profile-dot {
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
+}
+.profile-dot.is-active {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+/* Taps answer at once on touch screens: no double-tap-zoom wait. In the base
+   layer, so any touch-* utility on an element still wins. */
+@layer base {
+  button,
+  [role="button"],
+  a {
+    touch-action: manipulation;
+  }
+}
+
 /* No blur support, or high contrast: never let the scene affect readability. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .sheet {

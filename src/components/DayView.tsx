@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { Menu } from "lucide-react";
+import { Menu, SlidersHorizontal } from "lucide-react";
 import {
   addDays,
   formatDayTitle,
@@ -602,6 +602,27 @@ const SUGGESTIONS = ["Study", "Work", "Health", "Personal"];
 
 type EditorState = Habit | null;
 
+/** The day's progress as a small ring beside the count: it fills as tasks get done. */
+function DayRing({ done, total }: { done: number; total: number }) {
+  const r = 7;
+  const c = 2 * Math.PI * r;
+  const part = total > 0 ? Math.min(1, done / total) : 0;
+  return (
+    <svg aria-hidden width="18" height="18" viewBox="0 0 18 18" className="day-ring shrink-0">
+      <circle cx="9" cy="9" r={r} className="day-ring-track" />
+      <circle
+        cx="9"
+        cy="9"
+        r={r}
+        className="day-ring-fill"
+        strokeDasharray={c}
+        strokeDashoffset={c * (1 - part)}
+        data-full={part === 1}
+      />
+    </svg>
+  );
+}
+
 export function DayView({
   selected,
   onSelect,
@@ -655,6 +676,8 @@ export function DayView({
     query.addListener(update);
     return () => query.removeListener(update);
   }, []);
+  // The sheet's grabber folds the calendar between week and month.
+  const grabber = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<EditorState>(null);
   const editorKey = useRef(0);
   const [shownEditor, setShownEditor] = useState<EditorState>(null);
@@ -893,13 +916,30 @@ export function DayView({
               the month/week nav buttons stay tappable. */}
           <div aria-hidden className="hidden lg:block lg:h-14" />
 
-          <Calendar selected={selected} onSelect={onSelect} mode={mode} onModeChange={setMode} />
+          <Calendar
+            selected={selected}
+            onSelect={onSelect}
+            mode={mode}
+            onModeChange={setMode}
+            handleRef={grabber}
+          />
         </div>
       </div>
 
       <div className="sheet mt-2 flex-1">
+        {/* Drag it (or tap it) to fold the calendar between week and month. */}
+        <button
+          ref={grabber}
+          type="button"
+          onClick={() => setMode((m) => (m === "week" ? "month" : "week"))}
+          aria-label={mode === "week" ? "Switch to month view" : "Switch to week view"}
+          aria-expanded={mode === "month"}
+          className="sheet-grabber lg:hidden"
+        >
+          <span aria-hidden className="sheet-grabber-pill" />
+        </button>
         <div
-          className="mx-auto w-full max-w-[560px] px-3 pb-[calc(104px+var(--safe-bottom))] pt-3 md:px-6 lg:max-w-[1200px] lg:px-8"
+          className="mx-auto w-full max-w-[560px] px-3 pb-[calc(104px+var(--safe-bottom))] pt-5 md:px-6 lg:max-w-[1200px] lg:px-8 lg:pt-3"
           style={
             inline
               ? { paddingBottom: `calc(${keyboard + 104}px + var(--safe-bottom))` }
@@ -918,12 +958,17 @@ export function DayView({
           >
             <div className="day-fade-in relative mb-1.5 flex items-center justify-between gap-2 px-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <div className="text-[12px] text-muted">
-                  {dayTasks.length === 0
-                    ? "Nothing planned"
-                    : open === 0
-                      ? "All done. Nice work."
-                      : `${open} left of ${dayTasks.length}`}
+                <div className="flex min-h-11 items-center gap-2 text-[12.5px] text-muted">
+                  {dayTasks.length > 0 && (
+                    <DayRing done={dayTasks.length - open} total={dayTasks.length} />
+                  )}
+                  <span>
+                    {dayTasks.length === 0
+                      ? "Nothing planned"
+                      : open === 0
+                        ? "All done. Nice work."
+                        : `${open} left of ${dayTasks.length}`}
+                  </span>
                 </div>
                 {canMoveAllToToday && (
                   <button
@@ -942,9 +987,9 @@ export function DayView({
                     aria-expanded={listMenu}
                     aria-label="List menu"
                     title="List menu"
-                    className="day-press min-h-11 px-2 text-[12px] text-faint hover:text-ink"
+                    className="day-press -mr-2 flex h-11 w-11 items-center justify-center text-faint hover:text-ink"
                   >
-                    Options
+                    <SlidersHorizontal size={17} strokeWidth={1.75} />
                   </button>
                   {optionsShown.mounted &&
                     createPortal(

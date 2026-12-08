@@ -9,7 +9,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
-  type TouchEvent as ReactTouchEvent,
 } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { dayTiles } from "../domain/calendar";
@@ -32,9 +31,13 @@ import {
   activeHeight,
   heightDiffers,
   pageDirection,
+  claimsModeDrag,
+  dragProgress,
+  MODE_LOCK_PX,
   pageInFlow,
-  resolveModeSwipe,
+  releaseVelocity,
   resolvePageGesture,
+  settleMode,
   shouldSuppressClick,
   validHeight,
   type CalendarHeights,
@@ -121,6 +124,7 @@ function CalendarGrid({
           <button
             key={date}
             type="button"
+            data-date={date}
             onClick={() => interactive && onSelect(date)}
             aria-label={dayAriaLabel(name, info.total, info.done)}
             aria-pressed={isSelected}
@@ -186,20 +190,21 @@ function CalendarPage({
   selected,
   onSelect,
   onPaging,
-  onModeChange,
   active,
   header,
   measureRef,
+  pageRef,
 }: {
   mode: CalendarMode;
   dates: ISODate[];
   selected: ISODate;
   onSelect: (date: ISODate) => void;
   onPaging: (step: 1 | -1) => void;
-  onModeChange: (mode: CalendarMode) => void;
   active: boolean;
   header?: ReactNode;
   measureRef: RefObject<HTMLDivElement | null>;
+  /** The page itself: the fold between week and month moves and fades it. */
+  pageRef: RefObject<HTMLDivElement | null>;
 }) {
   const [outgoing, setOutgoing] = useState<{ dates: ISODate[]; selected: ISODate; step: 1 | -1 } | null>(
     null,
@@ -207,10 +212,6 @@ function CalendarPage({
   const [drag, setDrag] = useState<Drag>({ dx: 0, phase: "idle" });
   const gesture = useRef<{ id: number; x: number; y: number; axis: SwipeAxis; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
-  const modeSwipe = useRef<{ start: { x: number; y: number; scrollTop: number } | null; fired: boolean }>({
-    start: null,
-    fired: false,
-  });
   const prev = useRef({ dates, selected });
   const settleTimer = useRef(0);
   const exitTimer = useRef(0);
@@ -328,72 +329,12 @@ function CalendarPage({
     e.stopPropagation();
   }
 
-  /** The day list is the only scroller; its movement distinguishes a mode
-   *  swipe from an ordinary page scroll that happens to start on the calendar. */
-  function pageScrollTop(): number {
-    return measureRef.current?.closest("main")?.scrollTop ?? window.scrollY ?? 0;
-  }
-
-  function onTouchStart(e: ReactTouchEvent<HTMLDivElement>) {
-    if (!active || e.touches.length !== 1) {
-      modeSwipe.current.start = null;
-      return;
-    }
-    modeSwipe.current = {
-      start: {
-        x: e.touches[0].clientX,
-        y: e.touches[0].clientY,
-        scrollTop: pageScrollTop(),
-      },
-      fired: false,
-    };
-    suppressClick.current = false;
-  }
-
-  // The vertical swipe toggles the view. Watch touch events, not pointer
-  // events: WebKit cancels the pointer stream as soon as it claims a pan-y
-  // scroll. Decide on the first sample that crosses the threshold so a later
-  // touchcancel cannot swallow the swipe; the latch keeps it to once per
-  // gesture even though every move and the end all reach this decision.
-  function checkModeSwipe(x: number, y: number) {
-    const swipe = modeSwipe.current;
-    if (!swipe.start || !active) return;
-    const scrolled = Math.abs(pageScrollTop() - swipe.start.scrollTop) > 1;
-    const result = resolveModeSwipe({
-      startX: swipe.start.x,
-      startY: swipe.start.y,
-      x,
-      y,
-      fired: swipe.fired,
-      scrolled,
-    });
-    swipe.fired = result.fired;
-    if (scrolled) swipe.start = null;
-    if (result.mode) onModeChange(result.mode);
-  }
-
-  function onTouchMove(e: ReactTouchEvent<HTMLDivElement>) {
-    if (e.touches.length !== 1) return;
-    checkModeSwipe(e.touches[0].clientX, e.touches[0].clientY);
-  }
-
-  function onTouchEnd(e: ReactTouchEvent<HTMLDivElement>) {
-    if (!e.changedTouches.length) return;
-    const touch = e.changedTouches[0];
-    checkModeSwipe(touch.clientX, touch.clientY);
-    modeSwipe.current.start = null;
-  }
-
-  function onTouchCancel() {
-    modeSwipe.current.start = null;
-  }
-
   const rangeKey = `${dates[0]}|${dates[dates.length - 1]}`;
   const direction = outgoing?.step === 1 ? "next" : "prev";
   const dragStyle = drag.phase === "idle" ? undefined : { transform: `translate3d(${drag.dx}px, 0, 0)` };
 
   return (
-    <div className="cal-page" data-active={active} aria-hidden={!active} inert={!active}>
+    <div ref={pageRef} className="cal-page" data-active={active} aria-hidden={!active} inert={!active}>
       <div
         ref={measureRef}
         className="cal-page-inner touch-pan-y"
@@ -402,10 +343,6 @@ function CalendarPage({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         onClickCapture={onClickCapture}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
-        onTouchCancel={onTouchCancel}
       >
         {header}
         <div className="cal-grid-stage">
@@ -450,17 +387,26 @@ function CalendarPage({
   );
 }
 
-/** Flat, text-first calendar: one number, one mark, no boxes or coloured tiles. */
+/** Flat, text-first calendar: one number, one mark, no boxes or coloured tiles.
+ *
+ *  Week and month are one fold: a vertical drag on the calendar, or on the
+ *  sheet's grabber (`handleRef`), opens the week into its month under the
+ *  finger. The selected week slides into its row while the other weeks fade
+ *  in around it; on release it settles by position or by a flick. The fold is
+ *  driven straight on the DOM, so a drag never re-renders the grids. */
 export function Calendar({
   selected,
   onSelect,
   mode,
   onModeChange,
+  handleRef,
 }: {
   selected: ISODate;
   onSelect: (date: ISODate) => void;
   mode: CalendarMode;
   onModeChange: (mode: CalendarMode) => void;
+  /** A grabber outside the calendar (the sheet's top edge) that also folds it. */
+  handleRef?: RefObject<HTMLElement | null>;
 }) {
   const { data, ready, actions } = useStore();
   const week = mode === "week";
@@ -486,13 +432,42 @@ export function Calendar({
   // Both pages stay mounted, but only their measurements drive the container
   // height. The CSS flow/stack rule is already correct without a measurement,
   // so an invalid read can only remove the inline height, never leave it open.
+  const sectionRef = useRef<HTMLElement>(null);
+  const pagesRef = useRef<HTMLDivElement>(null);
   const weekRef = useRef<HTMLDivElement>(null);
   const monthRef = useRef<HTMLDivElement>(null);
+  const weekPageRef = useRef<HTMLDivElement>(null);
+  const monthPageRef = useRef<HTMLDivElement>(null);
   const [heights, setHeights] = useState<CalendarHeights>({ week: null, month: null });
+  /** Latest measurements for the fold: page heights and how far the selected
+   *  week's row sits below the week strip inside the month page. */
+  const metrics = useRef<{ week: number | null; month: number | null; offset: number }>({
+    week: null,
+    month: null,
+    offset: 0,
+  });
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const onModeRef = useRef(onModeChange);
+  onModeRef.current = onModeChange;
+  const dragging = useRef(false);
 
   const measure = useCallback(() => {
     const weekHeight = validHeight(weekRef.current?.getBoundingClientRect().height);
     const monthHeight = validHeight(monthRef.current?.getBoundingClientRect().height);
+    const numberTop = (page: HTMLDivElement | null) => {
+      const num = page?.querySelector(`.cal-layer--in [data-date="${selectedRef.current}"] .cal-num`);
+      return page && num ? num.getBoundingClientRect().top - page.getBoundingClientRect().top : null;
+    };
+    const weekTop = numberTop(weekRef.current);
+    const monthTop = numberTop(monthRef.current);
+    metrics.current = {
+      week: weekHeight,
+      month: monthHeight,
+      offset: weekTop !== null && monthTop !== null ? monthTop - weekTop : 0,
+    };
     setHeights((prev) =>
       heightDiffers(prev.week, weekHeight) || heightDiffers(prev.month, monthHeight)
         ? { week: weekHeight, month: monthHeight }
@@ -500,12 +475,34 @@ export function Calendar({
     );
   }, []);
 
+  /** Paint the fold at `p` (0 = week, 1 = month; a drag may overshoot a little). */
+  const apply = useCallback((p: number, animate: boolean) => {
+    const pages = pagesRef.current;
+    const weekPage = weekPageRef.current;
+    const monthPage = monthPageRef.current;
+    if (!pages || !weekPage || !monthPage) return;
+    pages.dataset.dragging = animate ? "false" : "true";
+    const { week: wh, month: mh, offset } = metrics.current;
+    pages.style.height = wh !== null && mh !== null ? `${Math.max(0, wh + (mh - wh) * p)}px` : "";
+    const q = Math.min(1, Math.max(0, p));
+    weekPage.style.transform = q === 0 ? "" : `translate3d(0, ${(offset * q).toFixed(2)}px, 0)`;
+    weekPage.style.opacity = String(1 - Math.min(1, q * 1.6));
+    monthPage.style.transform = q === 1 ? "" : `translate3d(0, ${(-offset * (1 - q)).toFixed(2)}px, 0)`;
+    monthPage.style.opacity = String(Math.min(1, Math.max(0, (q - 0.1) / 0.9)));
+  }, []);
+
   // No dependency list: every render (mode flip, month change, theme change)
-  // re-reads both pages after the DOM has settled.
-  useLayoutEffect(measure);
+  // re-reads both pages after the DOM has settled, then settles the fold.
+  useLayoutEffect(() => {
+    measure();
+    if (!dragging.current) apply(modeRef.current === "month" ? 1 : 0, true);
+  });
 
   useEffect(() => {
-    const remeasure = () => measure();
+    const remeasure = () => {
+      measure();
+      if (!dragging.current) apply(modeRef.current === "month" ? 1 : 0, true);
+    };
     window.addEventListener("resize", remeasure);
     window.addEventListener("orientationchange", remeasure);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(remeasure);
@@ -533,7 +530,109 @@ export function Calendar({
       themes?.disconnect();
       live = false;
     };
-  }, [measure]);
+  }, [measure, apply]);
+
+  // The fold gesture. Native listeners: React's touch listeners are passive,
+  // and a claimed drag must stop the page from scrolling under the finger.
+  // Touch, not pointer, events: WebKit cancels the pointer stream on pan-y.
+  useEffect(() => {
+    type Gesture = {
+      x: number;
+      y: number;
+      p0: number;
+      p: number;
+      handle: boolean;
+      claimed: boolean | null;
+      samples: { y: number; t: number }[];
+    };
+    let g: Gesture | null = null;
+    let draggedAt = -Infinity;
+    const range = () => {
+      const { week: wh, month: mh } = metrics.current;
+      return wh !== null && mh !== null ? mh - wh : 0;
+    };
+    const start = (e: TouchEvent, handle: boolean) => {
+      if (e.touches.length !== 1) {
+        g = null;
+        return;
+      }
+      // A scrolled page owns the calendar's drags; the grabber always folds.
+      const scroller = sectionRef.current?.closest("main");
+      if (!handle && scroller && scroller.scrollTop > 2) {
+        g = null;
+        return;
+      }
+      const t = e.touches[0];
+      const p0 = modeRef.current === "month" ? 1 : 0;
+      g = { x: t.clientX, y: t.clientY, p0, p: p0, handle, claimed: null, samples: [{ y: t.clientY, t: performance.now() }] };
+    };
+    const move = (e: TouchEvent) => {
+      if (!g || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - g.x;
+      const dy = t.clientY - g.y;
+      if (g.claimed === null) {
+        if (Math.hypot(dx, dy) < MODE_LOCK_PX) {
+          if (g.handle && e.cancelable) e.preventDefault();
+          return;
+        }
+        g.claimed = claimsModeDrag(modeRef.current, dx, dy, g.handle);
+        if (!g.claimed) {
+          g = null;
+          return;
+        }
+        dragging.current = true;
+      }
+      if (e.cancelable) e.preventDefault();
+      g.p = dragProgress(g.p0, dy, range());
+      g.samples.push({ y: t.clientY, t: performance.now() });
+      if (g.samples.length > 10) g.samples.shift();
+      apply(g.p, false);
+    };
+    const finish = (commit: boolean) => {
+      const cur = g;
+      g = null;
+      if (!cur?.claimed) return;
+      dragging.current = false;
+      draggedAt = performance.now();
+      const target = commit ? settleMode(cur.p, releaseVelocity(cur.samples)) : modeRef.current;
+      apply(target === "month" ? 1 : 0, true);
+      if (target !== modeRef.current) onModeRef.current(target);
+    };
+    const end = () => finish(true);
+    const cancel = () => finish(false);
+    // A drag that ends over a day or the grabber must not also tap it.
+    const swallowClick = (e: MouseEvent) => {
+      if (performance.now() - draggedAt > 450) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const targets: [HTMLElement, boolean][] = [];
+    if (sectionRef.current) targets.push([sectionRef.current, false]);
+    if (handleRef?.current) targets.push([handleRef.current, true]);
+    const offs = targets.map(([el, handle]) => {
+      const onStart = (e: TouchEvent) => start(e, handle);
+      el.addEventListener("touchstart", onStart, { passive: true });
+      el.addEventListener("touchmove", move, { passive: false });
+      el.addEventListener("touchend", end);
+      el.addEventListener("touchcancel", cancel);
+      el.addEventListener("click", swallowClick, true);
+      return () => {
+        el.removeEventListener("touchstart", onStart);
+        el.removeEventListener("touchmove", move);
+        el.removeEventListener("touchend", end);
+        el.removeEventListener("touchcancel", cancel);
+        el.removeEventListener("click", swallowClick, true);
+      };
+    });
+    return () => {
+      offs.forEach((off) => off());
+      if (dragging.current) {
+        dragging.current = false;
+        apply(modeRef.current === "month" ? 1 : 0, true);
+      }
+    };
+  }, [apply, handleRef]);
 
   const height = activeHeight(mode, heights);
 
@@ -544,22 +643,17 @@ export function Calendar({
   const arrow = "cal-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink";
 
   return (
-    <section aria-label="Calendar" className="select-none !px-1.5 !pb-0 !pt-1.5">
-      <div
-        className="cal-pages"
-        data-mode={mode}
-        data-measured={height !== null}
-        style={height === null ? undefined : { height }}
-      >
+    <section ref={sectionRef} aria-label="Calendar" className="select-none !px-1.5 !pb-0 !pt-1.5">
+      <div ref={pagesRef} className="cal-pages" data-mode={mode} data-measured={height !== null}>
         <CalendarPage
           mode="week"
           dates={weekDatesList}
           selected={selected}
           onSelect={onSelect}
           onPaging={go}
-          onModeChange={onModeChange}
           active={pageInFlow(mode, "week")}
           measureRef={weekRef}
+          pageRef={weekPageRef}
         />
         <CalendarPage
           mode="month"
@@ -567,9 +661,9 @@ export function Calendar({
           selected={selected}
           onSelect={onSelect}
           onPaging={go}
-          onModeChange={onModeChange}
           active={pageInFlow(mode, "month")}
           measureRef={monthRef}
+          pageRef={monthPageRef}
           header={
             <>
               <div className="flex items-center justify-between pb-1 pl-2">
@@ -595,11 +689,14 @@ export function Calendar({
         />
       </div>
 
+      {/* On a phone the sheet's grabber is the toggle; wide layouts keep this one. */}
       <button
         type="button"
         onClick={() => onModeChange(week ? "month" : "week")}
         aria-label={week ? "Switch to month view" : "Switch to week view"}
-        className="cal-press flex min-h-11 w-full items-center justify-center text-faint hover:text-ink"
+        className={`cal-press min-h-11 w-full items-center justify-center text-faint hover:text-ink ${
+          handleRef ? "hidden lg:flex" : "flex"
+        }`}
       >
         <ChevronDown size={16} className="cal-mode-chevron" data-month={!week} />
       </button>

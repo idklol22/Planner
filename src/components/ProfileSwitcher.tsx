@@ -64,7 +64,7 @@ export function ProfileSwitcher({
       aria-label="Profile"
       data-profile-switcher
       onKeyDown={onKeyDown}
-      className={`flex shrink-0 items-center gap-1 ${className}`}
+      className={`flex shrink-0 items-center ${className}`}
     >
       {SHARED_PROFILES.map((profile) => {
         const active = profile === value;
@@ -79,11 +79,16 @@ export function ProfileSwitcher({
             aria-label={`View ${label} profile`}
             aria-pressed={active}
             title={`View ${label} profile`}
-            className={`ui-press flex h-11 min-h-11 w-11 min-w-11 items-center justify-center rounded-full border text-[11px] font-semibold transition-colors duration-[var(--motion-fast)] focus-visible:ring-2 focus-visible:ring-accent ${
-              active ? "border-accent text-accent" : "border-line-2 text-faint hover:text-muted"
-            }`}
+            className="ui-press group flex h-11 min-h-11 w-11 min-w-11 items-center justify-center rounded-full transition-colors duration-[var(--motion-fast)] focus-visible:ring-2 focus-visible:ring-accent"
           >
-            {profileLetter(profile, self)}
+            {/* The tap target stays 44px; the visible mark is a small, quiet dot. */}
+            <span
+              className={`profile-dot flex h-[30px] w-[30px] items-center justify-center rounded-full text-[11px] font-semibold ${
+                active ? "is-active" : "text-faint group-hover:text-muted"
+              }`}
+            >
+              {profileLetter(profile, self)}
+            </span>
           </button>
         );
       })}

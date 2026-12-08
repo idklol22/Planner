@@ -3,16 +3,19 @@ import {
   activeHeight,
   heightDiffers,
   isTapMovement,
-  MODE_SWIPE_PX,
-  MODE_SWIPE_RATIO,
+  claimsModeDrag,
+  dragProgress,
+  MODE_FLICK,
+  MODE_LOCK_PX,
   pageDirection,
   pageInFlow,
   PAGE_COMMIT_PX,
   PAGE_LOCK_PX,
   PAGE_MAX_PX,
-  resolveModeSwipe,
+  releaseVelocity,
   resolvePageGesture,
   selectedCellIndex,
+  settleMode,
   shouldSuppressClick,
   TAP_SLOP_PX,
   validHeight,
@@ -123,41 +126,42 @@ describe("tap wiring on iOS", () => {
   });
 });
 
-describe("mode swipe", () => {
-  const swipe = (x: number, y: number, fired = false) =>
-    resolveModeSwipe({ startX: 100, startY: 200, x, y, fired });
-
-  it("opens the month downwards and returns to the week upwards", () => {
-    expect(swipe(100, 200 + MODE_SWIPE_PX)).toEqual({ mode: "month", fired: true });
-    expect(swipe(100, 200 - MODE_SWIPE_PX)).toEqual({ mode: "week", fired: true });
+describe("week/month drag", () => {
+  it("follows the finger across the height difference and rubber-bands past the ends", () => {
+    expect(dragProgress(0, 50, 200)).toBeCloseTo(0.25);
+    expect(dragProgress(1, -100, 200)).toBeCloseTo(0.5);
+    const over = dragProgress(0, 400, 200);
+    expect(over).toBeGreaterThan(1);
+    expect(over).toBeLessThan(1.15);
+    expect(dragProgress(0, -400, 200)).toBeLessThan(0);
+    expect(dragProgress(0, -400, 200)).toBeGreaterThan(-0.15);
+    expect(dragProgress(1, 30, 0)).toBe(1);
   });
 
-  it("ignores the small movement of an ordinary page scroll", () => {
-    expect(swipe(100, 200 + MODE_SWIPE_PX - 1)).toEqual({ mode: null, fired: false });
-    expect(swipe(100, 200 + 8)).toEqual({ mode: null, fired: false });
+  it("settles by position, unless the release is a flick", () => {
+    expect(settleMode(0.6, 0)).toBe("month");
+    expect(settleMode(0.4, 0)).toBe("week");
+    expect(settleMode(0.2, MODE_FLICK)).toBe("month");
+    expect(settleMode(0.9, -MODE_FLICK)).toBe("week");
   });
 
-  it("ignores a real page scroll even when it travels past the swipe threshold", () => {
-    expect(
-      resolveModeSwipe({
-        startX: 100,
-        startY: 200,
-        x: 100,
-        y: 200 + MODE_SWIPE_PX * 3,
-        fired: false,
-        scrolled: true,
-      }),
-    ).toEqual({ mode: null, fired: false });
+  it("takes only the direction that changes the view, unless it starts on the grabber", () => {
+    expect(claimsModeDrag("week", 0, 20, false)).toBe(true);
+    expect(claimsModeDrag("week", 0, -20, false)).toBe(false);
+    expect(claimsModeDrag("month", 0, -20, false)).toBe(true);
+    expect(claimsModeDrag("month", 0, 20, false)).toBe(false);
+    expect(claimsModeDrag("month", 0, 20, true)).toBe(true);
   });
 
-  it("ignores diagonal movement that is mostly horizontal", () => {
-    expect(MODE_SWIPE_RATIO).toBeGreaterThan(1);
-    expect(swipe(100 + MODE_SWIPE_PX, 200 + MODE_SWIPE_PX)).toEqual({ mode: null, fired: false });
+  it("ignores taps and mostly-horizontal drags (those page the calendar)", () => {
+    expect(claimsModeDrag("week", 0, MODE_LOCK_PX - 1, true)).toBe(false);
+    expect(claimsModeDrag("week", 30, 20, false)).toBe(false);
   });
 
-  it("fires once per gesture and again on the next gesture", () => {
-    expect(swipe(100, 200 + MODE_SWIPE_PX, true)).toEqual({ mode: null, fired: true });
-    expect(swipe(100, 200 + MODE_SWIPE_PX, false)).toEqual({ mode: "month", fired: true });
+  it("measures release speed over the last 100ms only", () => {
+    expect(releaseVelocity([{ y: 0, t: 0 }])).toBe(0);
+    expect(releaseVelocity([{ y: 0, t: 0 }, { y: 0, t: 300 }, { y: 50, t: 400 }])).toBeCloseTo(0.5);
+    expect(releaseVelocity([{ y: 100, t: 0 }, { y: 60, t: 40 }, { y: 20, t: 80 }])).toBeCloseTo(-1);
   });
 });
 
