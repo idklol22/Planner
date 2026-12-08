@@ -2,6 +2,7 @@
  *  listeners so pointer moves never re-render React. The row swipe asks
  *  `isTaskDragActive()` and stands down once a drag has started. */
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { tap } from "../lib/haptics";
 import { MOTION_MS, prefersReducedMotion } from "../lib/motion";
 import { LONG_PRESS_MS, MOUSE_DRAG_THRESHOLD_PX, TOUCH_MOVE_TOLERANCE_PX } from "./constants";
 
@@ -168,6 +169,7 @@ export function useTaskDrag(
       function begin() {
         if (!row.isConnected) return finish();
         active = true;
+        tap();
         clearTimeout(timer);
         releaseClicks = guardClicks();
         startTop = row.parentElement!.getBoundingClientRect().top;

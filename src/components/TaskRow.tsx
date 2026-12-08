@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { MoreHorizontal } from "lucide-react";
+import { Archive, MoreHorizontal, Trash2 } from "lucide-react";
 import { addDays } from "../domain/dates";
 import type { Task } from "../domain/model";
 import {
@@ -17,6 +17,7 @@ import {
   SWIPE_MAX_PX,
   type SwipeState,
 } from "../domain/swipe";
+import { success, tap } from "../lib/haptics";
 import { MOTION_MS, usePresence } from "../lib/motion";
 import { subtaskProgress } from "../domain/tasks";
 import { useStore } from "../state/store";
@@ -49,6 +50,8 @@ export function TaskRow({
   /** Raw, rubber-banded offset of the finger while dragging. */
   const [rubber, setRubber] = useState(0);
   const [dragging, setDragging] = useState(false);
+  /** The finger is past the commit distance: letting go now would archive/delete. */
+  const [armed, setArmed] = useState(false);
   const shown = usePresence(menu, MOTION_MS.fast);
   const { close, onKeyDown } = useMenuKeyboard(menu, popover, menuButton, setMenu);
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -119,6 +122,7 @@ export function TaskRow({
   }
 
   function cancelSwipe() {
+    setArmed(false);
     start.current = null;
     axis.current = null;
     setDragging(false);
@@ -154,6 +158,7 @@ export function TaskRow({
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
       start.current = null;
+      setArmed(false);
       setDragging(false);
       setRubber(0);
       setSwipe(REST);
@@ -168,6 +173,12 @@ export function TaskRow({
     // 1:1 until the limit, then resistance; the commit still uses the resolver.
     setRubber(rubberBand(e.clientX - from.x));
     setSwipe(next);
+    // One tick as the row crosses the commit line, and again if it is pulled back.
+    const nowArmed = next.axis === "x" && Math.abs(next.dx) >= SWIPE_COMMIT_PX;
+    if (nowArmed !== armed) {
+      setArmed(nowArmed);
+      if (nowArmed) tap();
+    }
   }
 
   function endSwipe(e: ReactPointerEvent<HTMLDivElement>) {
@@ -177,6 +188,7 @@ export function TaskRow({
     const locked = axis.current;
     start.current = null;
     axis.current = null;
+    setArmed(false);
     setDragging(false);
     setRubber(0);
     setSwipe(REST);
@@ -192,6 +204,7 @@ export function TaskRow({
       axis: locked,
       pointerDown: false,
     });
+    if (resolved.action) success();
     if (resolved.action === "delete") {
       actions.deleteTask(task.id);
       undo("Task deleted");
@@ -217,21 +230,29 @@ export function TaskRow({
         active ? "bg-ink/[0.07]" : ""
       }`}
     >
-      {/* Swipe right: Archive. Text only, no coloured slab. */}
+      {/* Swipe right: Archive. Quiet: the icon grows and brightens at the commit line. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 left-0 z-0 flex items-center overflow-hidden"
+        data-armed={armed && swipe.dx > 0 ? "true" : "false"}
+        className="swipe-underlay swipe-underlay-archive pointer-events-none absolute inset-y-0 left-0 z-0 flex items-center overflow-hidden"
         style={{ width: swipe.dx > 0 ? underlayWidth : 0, opacity: swipe.dx > 0 ? underlayOpacity : 0 }}
       >
-        <span className="shrink-0 px-3 text-[12px] text-muted">Archive</span>
+        <span className="swipe-label flex shrink-0 items-center gap-1.5 px-3.5 text-[12px] font-medium">
+          <Archive size={16} strokeWidth={1.9} className="swipe-icon" />
+          Archive
+        </span>
       </div>
       {/* Swipe left: Delete. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 right-0 z-0 flex items-center justify-end overflow-hidden"
+        data-armed={armed && swipe.dx < 0 ? "true" : "false"}
+        className="swipe-underlay swipe-underlay-delete pointer-events-none absolute inset-y-0 right-0 z-0 flex items-center justify-end overflow-hidden"
         style={{ width: swipe.dx < 0 ? underlayWidth : 0, opacity: swipe.dx < 0 ? underlayOpacity : 0 }}
       >
-        <span className="shrink-0 px-3 text-[12px] text-rose">Delete</span>
+        <span className="swipe-label flex shrink-0 items-center gap-1.5 px-3.5 text-[12px] font-medium">
+          Delete
+          <Trash2 size={16} strokeWidth={1.9} className="swipe-icon" />
+        </span>
       </div>
       <div
         className="day-task-body relative z-10 flex w-full min-w-0 flex-1 items-center gap-1.5"
@@ -274,11 +295,11 @@ export function TaskRow({
           aria-label={`More options for ${task.title}`}
           aria-expanded={menu}
           aria-haspopup="menu"
-          className={`day-press flex h-11 w-11 shrink-0 items-center justify-center text-faint transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent ${
-            menu ? "text-ink" : ""
+          className={`day-press row-more flex h-11 w-11 shrink-0 items-center justify-center text-faint transition-[color,opacity] hover:text-ink focus-visible:ring-2 focus-visible:ring-accent ${
+            menu ? "is-open" : ""
           }`}
         >
-          <MoreHorizontal size={18} />
+          <MoreHorizontal size={16} strokeWidth={1.8} />
         </button>
         {shown.mounted &&
           createPortal(
