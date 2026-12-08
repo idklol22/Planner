@@ -319,24 +319,24 @@ html[data-theme="contrast"] #scene-dim {
 .theme-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 14px;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--border);
+  gap: 6px;
+  padding: 5px 5px 7px;
+  border-radius: 16px;
+  background: transparent;
   text-align: left;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition: background-color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1), box-shadow var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
 }
 .theme-card:hover {
-  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
 }
 .theme-card[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 75%, transparent);
 }
 .theme-preview {
   position: relative;
   height: 64px;
   overflow: hidden;
-  border-radius: 9px;
-  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.35);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.18);
 }
