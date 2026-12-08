@@ -19,6 +19,7 @@ import { useAndroidBack } from "../state/androidBack";
 import { hasOpenPopup } from "./shared/popup";
 import { rollSelectedOnMidnight } from "./shared/sharedGuards";
 import { useTodayTick } from "./shared/todayTick";
+import { createCoalescer } from "../lib/widgetToggles";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { useEdgeBackSwipe } from "./pageSwipe";
 
@@ -168,7 +169,20 @@ export function AppShell() {
     if (profile !== self) return;
     // `today` is a dependency: without it a midnight tick leaves yesterday's
     // tasks on the native widget until some other edit happens.
-    pushWidgetSnapshot(selfWidgetSnapshot(data, today));
+    const push = () => pushWidgetSnapshot(selfWidgetSnapshot(data, today));
+    // Local store -> widget, never waiting for a hub round-trip. A tiny
+    // debounce only coalesces bursts of edits.
+    const coalescer = createCoalescer(push, 120);
+    coalescer.schedule();
+    // Re-push on resume so the home-screen widget is fresh without any code.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") push();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      coalescer.cancel();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
     // Categories carry the names used by the snapshot's counts.
   }, [widgetTasks, data.categories, profile, self, today]);
 

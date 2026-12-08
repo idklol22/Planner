@@ -16,7 +16,10 @@ import {
   finishWidgetUpload,
   type WidgetUploadItem,
 } from "../lib/widget";
-import { isIOS, reloadWidgets } from "../native/planner-native";
+import { drainToggles } from "../lib/widgetToggles";
+import { PlannerWidget } from "../plugins/planner-widget";
+import type { AppData } from "../domain/model";
+import { isAndroid, isIOS, reloadWidgets } from "../native/planner-native";
 import type { WidgetProfile } from "../storage/hub";
 import { THEMES } from "../theme/themes";
 import { useThemeState } from "../theme/store";
@@ -56,10 +59,37 @@ function useSharedWidgetFeed() {
   }, [client, self]);
 }
 
+/** Apply checkbox taps made on the Android home screen through the normal
+ *  task-toggle path (so they sync like in-app toggles), on start and resume. */
+function useAndroidToggleDrain(ready: boolean, tasks: AppData["tasks"], toggleTask: (id: string) => void) {
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+  useEffect(() => {
+    if (!ready || !isAndroid()) return;
+    let running = false;
+    const drain = () => {
+      if (running) return;
+      running = true;
+      void drainToggles(PlannerWidget, tasksRef.current, toggleTask)
+        .catch(() => {})
+        .finally(() => {
+          running = false;
+        });
+    };
+    drain();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") drain();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [ready, toggleTask]);
+}
+
 /** Mounted once for the app session; renders nothing. */
 export function WidgetRunner() {
   useSharedWidgetFeed();
   const { data, ready, actions } = useStore();
+  useAndroidToggleDrain(ready, data.tasks, actions.toggleTask);
   const sync = useSync();
   const { theme } = useThemeState();
   const themeDef = THEMES[theme];

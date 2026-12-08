@@ -18,6 +18,7 @@ import { useToast } from "../state/toast";
 import { Collapse } from "./Collapse";
 import { HealthSettings } from "./HealthSettings";
 import { ThemePicker } from "./ThemePicker";
+import { isAndroid } from "../native/planner-native";
 import { WidgetSettings } from "./WidgetSettings";
 import { Button, Input, Panel } from "./ui";
 
@@ -362,7 +363,7 @@ export function SettingsView() {
         </div>
       </Panel>
 
-      <WidgetSettings />
+      {!isAndroid() && <WidgetSettings />}
       <HealthSettings />
 
       <Panel className="page-block pg-card">

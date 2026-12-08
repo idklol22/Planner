@@ -71,4 +71,25 @@ class PlannerWidgetPlugin : Plugin() {
         }
         call.resolve(JSObject())
     }
+
+    /** Returns the toggles made on the home screen, without clearing them. */
+    @PluginMethod
+    fun pendingToggles(call: PluginCall) {
+        val out = JSObject()
+        out.put("toggles", com.getcapacitor.JSArray(WidgetData.pendingToggles(context.applicationContext).toString()))
+        call.resolve(out)
+    }
+
+    /** Clears exactly the drained entries (same taskId + timestamp). */
+    @PluginMethod
+    fun clearToggles(call: PluginCall) {
+        val drained = try {
+            org.json.JSONArray(call.getArray("toggles")?.toString() ?: "[]")
+        } catch (_: Exception) {
+            call.reject("toggles must be an array")
+            return
+        }
+        val ok = runBlocking(Dispatchers.IO) { WidgetData.clearPending(context.applicationContext, drained) }
+        if (ok) call.resolve(JSObject()) else call.reject("could not clear toggles")
+    }
 }

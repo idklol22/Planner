@@ -41,8 +41,8 @@ describe("selfWidgetSnapshot", () => {
     expect(snapshot.date).toBe(DATE);
     expect(snapshot.profile).toBe("self");
     expect(snapshot.tasks).toEqual([
-      { title: "Read", time: "09:00", done: true },
-      { title: "Write", time: "", done: false },
+      { id: expect.any(String), title: "Read", time: "09:00", done: true },
+      { id: expect.any(String), title: "Write", time: "", done: false },
     ]);
     expect(snapshot.categories).toEqual([{ name: "Study", done: 1, total: 2 }]);
     expect(snapshot.notes).toEqual([]);
@@ -200,7 +200,7 @@ describe("widget bridge payload", () => {
       date: DATE,
       profile: "self",
       heading: "Today",
-      tasks: Array.from({ length: 1200 }, () => ({ title: "", time: "", done: false })),
+      tasks: Array.from({ length: 1200 }, () => ({ id: "", title: "", time: "", done: false })),
       categories: [],
       notes: [],
     };

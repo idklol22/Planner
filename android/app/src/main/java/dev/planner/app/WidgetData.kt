@@ -67,6 +67,14 @@ data class WidgetCategory(
     val total: Int,
 )
 
+/** A toggleable task row (own day only). `id` is the app's task id. */
+data class WidgetTask(
+    val id: String,
+    val title: String,
+    val time: String,
+    val done: Boolean,
+)
+
 data class WidgetTheme(
     val bg: Color,
     val surface: Color,
@@ -81,12 +89,14 @@ data class WidgetSnapshot(
     val categories: List<WidgetCategory>,
     val notes: List<String>,
     val theme: WidgetTheme,
+    /** Own-day task rows that carry ids; empty for the shared day. */
+    val tasks: List<WidgetTask> = emptyList(),
     /** False until the app has pushed at least one snapshot: shows a loading hint. */
     val received: Boolean,
     /** A stored payload existed but could not be parsed. */
     val corrupt: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = categories.isEmpty() && notes.isEmpty()
+    val isEmpty: Boolean get() = categories.isEmpty() && notes.isEmpty() && tasks.isEmpty()
 }
 
 /** The two independent snapshot slots: the app's own day and the shared day. */
@@ -139,6 +149,12 @@ object WidgetData {
     private const val MAX_NOTE = 120
     private const val MAX_COUNT = 9_999
     private const val MAX_TEXT = 200
+    private const val MAX_TASKS = 12
+    private const val MAX_ID = 64
+
+    /** Pending home-screen toggles awaiting the app: [{taskId, done, timestamp}]. */
+    const val PENDING_KEY = "widget.pendingToggles"
+    private val lock = Any()
 
     // The whole card blends with the wallpaper: the root background sits at
     // ~80% and the row surfaces at ~70%, so both the tile and its rows let
@@ -204,8 +220,9 @@ object WidgetData {
      */
     fun save(context: Context, raw: String, scope: WidgetScope): Boolean {
         val key = if (scope == WidgetScope.SELF) SELF_KEY else SHARED_KEY
+        val value = if (scope == WidgetScope.SELF) overlayPending(raw, pendingToggles(context)) else raw
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(key, raw)
+            .putString(key, value)
             .commit()
             .also { saved -> if (saved) revision.update { it + 1 } }
     }
@@ -282,7 +299,25 @@ object WidgetData {
             }
         }
 
+        val idTasks = mutableListOf<WidgetTask>()
+        val taskArray = json.optJSONArray("tasks")
+        if (taskArray != null) {
+            for (i in 0 until minOf(taskArray.length(), MAX_TASKS)) {
+                val task = taskArray.optJSONObject(i) ?: continue
+                val id = task.optString("id", "").trim().take(MAX_ID)
+                val title = text(task, "title").take(MAX_NOTE)
+                if (id.isEmpty() || title.isEmpty()) continue
+                idTasks.add(
+                    WidgetTask(
+                        id, title, text(task, "time").take(16),
+                        task.optBoolean("done", false),
+                    ),
+                )
+            }
+        }
+
         return WidgetSnapshot(
+            tasks = idTasks,
             date = cleanDate(text(json, "date")),
             heading = text(json, "heading", defaultHeading).take(MAX_HEADING)
                 .ifEmpty { defaultHeading },
@@ -377,5 +412,93 @@ object WidgetData {
         } catch (_: Exception) {
             fallback
         }
+    }
+
+    // -- Pending toggles ------------------------------------------------------
+
+    /** Flip `done` of [taskId] inside a raw self snapshot. Null when absent. */
+    internal fun toggleInRaw(raw: String, taskId: String): Pair<String, Boolean>? {
+        val json = try { JSONObject(raw) } catch (_: Exception) { return null }
+        val tasks = json.optJSONArray("tasks") ?: return null
+        for (i in 0 until tasks.length()) {
+            val task = tasks.optJSONObject(i) ?: continue
+            if (task.optString("id", "") != taskId) continue
+            val done = !task.optBoolean("done", false)
+            task.put("done", done)
+            return json.toString() to done
+        }
+        return null
+    }
+
+    /** Record a toggle; the newest write per task id wins. */
+    internal fun recordPending(pending: JSONArray, taskId: String, done: Boolean, timestamp: Long): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until pending.length()) {
+            val entry = pending.optJSONObject(i) ?: continue
+            if (entry.optString("taskId") != taskId) out.put(entry)
+        }
+        out.put(JSONObject().put("taskId", taskId).put("done", done).put("timestamp", timestamp))
+        return out
+    }
+
+    /** Apply pending toggles on top of an incoming snapshot so a stale push
+     *  from the app cannot undo a tap the app has not drained yet. */
+    internal fun overlayPending(raw: String, pending: JSONArray): String {
+        if (pending.length() == 0) return raw
+        val json = try { JSONObject(raw) } catch (_: Exception) { return raw }
+        val tasks = json.optJSONArray("tasks") ?: return raw
+        val wanted = HashMap<String, Boolean>()
+        for (i in 0 until pending.length()) {
+            val entry = pending.optJSONObject(i) ?: continue
+            wanted[entry.optString("taskId")] = entry.optBoolean("done")
+        }
+        for (i in 0 until tasks.length()) {
+            val task = tasks.optJSONObject(i) ?: continue
+            wanted[task.optString("id", "")]?.let { task.put("done", it) }
+        }
+        return json.toString()
+    }
+
+    /** Remove exactly the entries the app drained (same id and timestamp). */
+    internal fun withoutDrained(pending: JSONArray, drained: JSONArray): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until pending.length()) {
+            val entry = pending.optJSONObject(i) ?: continue
+            var gone = false
+            for (j in 0 until drained.length()) {
+                val d = drained.optJSONObject(j) ?: continue
+                if (d.optString("taskId") == entry.optString("taskId") &&
+                    d.optLong("timestamp") == entry.optLong("timestamp")
+                ) gone = true
+            }
+            if (!gone) out.put(entry)
+        }
+        return out
+    }
+
+    private fun readPending(context: Context): JSONArray = try {
+        JSONArray(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PENDING_KEY, null) ?: "[]",
+        )
+    } catch (_: Exception) {
+        JSONArray()
+    }
+
+    fun pendingToggles(context: Context): JSONArray = synchronized(lock) { readPending(context) }
+
+    /** Optimistically toggle a task in the stored own-day snapshot and queue it. */
+    fun toggleTask(context: Context, taskId: String): Boolean = synchronized(lock) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(SELF_KEY, null) ?: return false
+        val (next, done) = toggleInRaw(raw, taskId) ?: return false
+        val pending = recordPending(readPending(context), taskId, done, System.currentTimeMillis())
+        prefs.edit().putString(SELF_KEY, next).putString(PENDING_KEY, pending.toString()).commit()
+            .also { saved -> if (saved) revision.update { it + 1 } }
+    }
+
+    fun clearPending(context: Context, drained: JSONArray): Boolean = synchronized(lock) {
+        val left = withoutDrained(readPending(context), drained)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(PENDING_KEY, left.toString()).commit()
     }
 }

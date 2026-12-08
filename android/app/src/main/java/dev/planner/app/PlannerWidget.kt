@@ -12,7 +12,13 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.text.TextDecoration
+import kotlinx.coroutines.withContext
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -92,15 +98,21 @@ interface PlannerWidgetHost {
 }
 
 /**
- * Three static layouts: a small tile shows two categories, a medium tile
- * three, and a large tile five plus notes. No sizes are animated; the
- * launcher just picks the closest bucket.
+ * Responsive buckets covering 2x2 up to 4x3+ cells. The launcher picks the
+ * largest bucket that fits the placed size, and [WidgetBody] derives how many
+ * rows fit from that bucket's height, so nothing is ever clipped.
  */
 private val WIDGET_SIZES = SizeMode.Responsive(
     setOf(
-        DpSize(160.dp, 110.dp),
-        DpSize(260.dp, 160.dp),
-        DpSize(380.dp, 230.dp),
+        DpSize(100.dp, 100.dp),
+        DpSize(100.dp, 180.dp),
+        DpSize(100.dp, 270.dp),
+        DpSize(180.dp, 100.dp),
+        DpSize(180.dp, 180.dp),
+        DpSize(180.dp, 270.dp),
+        DpSize(270.dp, 100.dp),
+        DpSize(270.dp, 180.dp),
+        DpSize(270.dp, 270.dp),
     ),
 )
 
@@ -137,20 +149,32 @@ class MyDayWidget : GlanceAppWidget(), PlannerWidgetHost {
 @Composable
 private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
     val size = LocalSize.current
-    val compact = size.width < 230.dp || size.height < 140.dp
-    val large = size.width >= 330.dp && size.height >= 200.dp
+    val compact = size.width < 180.dp || size.height < 140.dp
+    val large = size.width >= 270.dp && size.height >= 180.dp
 
     val padding = if (compact) 8.dp else if (large) 14.dp else 12.dp
     val titleSize = if (compact) 13.sp else if (large) 17.sp else 15.sp
     val captionSize = if (compact) 9.sp else 10.sp
-    val maxRows = if (compact) 2 else if (large) 5 else 3
-    val maxNotes = if (large) 2 else if (size.height >= 180.dp) 1 else 0
+    // Conservative height budget (dp) so rows never overflow the tile.
+    val headerH = if (compact) 38 else 46
+    val rowH = if (compact) 36 else 42
+    val available = size.height.value - 2 * padding.value - headerH
+    val fit = (available / rowH).toInt().coerceAtLeast(1)
+    val maxRows = fit.coerceAtMost(6)
+    val shownRows = snapshot.categories.size.coerceAtMost(maxRows)
+    val leftover = available - shownRows * rowH
+    val maxNotes = if (compact || snapshot.categories.isEmpty()) 0 else ((leftover - 22) / 16).toInt().coerceIn(0, 2)
 
     val theme = snapshot.theme
     val ink = ColorProvider(theme.text)
     val dim = ColorProvider(theme.muted)
     val accent = ColorProvider(theme.accent)
 
+    Box(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .clickable(actionStartActivity<MainActivity>()),
+    ) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -205,6 +229,24 @@ private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
             !snapshot.received -> Hint(loadingHint(scope), dim, compact)
             snapshot.corrupt -> Hint("Couldn't read the latest update", dim, compact)
             snapshot.isEmpty -> Hint(emptyHint(scope), dim, compact)
+            scope == WidgetScope.SELF && snapshot.tasks.isNotEmpty() -> {
+                // Own day: toggleable rows. Each checkbox runs a callback and
+                // never opens the app; the rest of the tile still does.
+                val taskRowH = if (compact) 30 else 34
+                val taskFit = (available / taskRowH).toInt().coerceIn(1, 8)
+                val shown = snapshot.tasks.take(taskFit)
+                for (task in shown) {
+                    TaskRow(task, theme, compact)
+                }
+                val more = snapshot.tasks.size - shown.size
+                if (more > 0 && available - shown.size * taskRowH >= 14) {
+                    Text(
+                        text = "+$more more",
+                        style = TextStyle(color = dim, fontSize = 10.sp),
+                        maxLines = 1,
+                    )
+                }
+            }
             else -> {
                 for (category in snapshot.categories.take(maxRows)) {
                     CategoryRow(category, theme, compact)
@@ -233,6 +275,7 @@ private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
                 }
             }
         }
+    }
     }
 }
 
@@ -266,13 +309,81 @@ private fun headerDescription(snapshot: WidgetSnapshot): String {
 
 /** A per-scope loading hint: "My day" is about your own tasks, not theirs. */
 private fun loadingHint(scope: WidgetScope): String =
-    if (scope == WidgetScope.SELF) "Open Planner to see your day"
-    else "Open Planner to see the shared day"
+    if (scope == WidgetScope.SELF) "Open Planner to set up"
+    else "Open Planner to set up"
 
 /** A per-scope empty hint. */
 private fun emptyHint(scope: WidgetScope): String =
     if (scope == WidgetScope.SELF) "No tasks for today yet"
     else "No shared categories yet"
+
+private val TaskIdKey = ActionParameters.Key<String>("taskId")
+
+/** Toggles a task from the home screen: optimistic local flip + queued for the app. */
+class ToggleTaskAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val id = parameters[TaskIdKey] ?: return
+        val app = context.applicationContext
+        val saved = withContext(Dispatchers.IO) { WidgetData.toggleTask(app, id) }
+        if (saved) {
+            try {
+                PlannerWidget().update(app, glanceId)
+            } catch (_: Exception) {
+                // The revision flow re-renders live sessions anyway.
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskRow(task: WidgetTask, theme: WidgetTheme, compact: Boolean) {
+    val ink = ColorProvider(theme.text)
+    val dim = ColorProvider(theme.muted)
+    val accent = ColorProvider(theme.accent)
+    val box = if (compact) 18.dp else 20.dp
+    Row(
+        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .size(box + 12.dp)
+                .clickable(
+                    actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)),
+                )
+                .semantics {
+                    contentDescription =
+                        (if (task.done) "Mark not done: " else "Mark done: ") + task.title
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .size(box)
+                    .background(if (task.done) accent else ColorProvider(trackColor(theme.surface, theme.muted)))
+                    .cornerRadius(box / 2),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (task.done) {
+                    Text(
+                        text = "✓",
+                        style = TextStyle(color = ColorProvider(Color(0xFF0B0B0A)), fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+        }
+        Text(
+            text = if (task.time.isEmpty() || compact) task.title else "${task.time}  ${task.title}",
+            style = TextStyle(
+                color = if (task.done) dim else ink,
+                fontSize = if (compact) 11.sp else 12.sp,
+                textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None,
+            ),
+            modifier = GlanceModifier.defaultWeight().padding(start = 4.dp),
+            maxLines = 1,
+        )
+    }
+}
 
 @Composable
 private fun Hint(message: String, color: ColorProvider, compact: Boolean) {

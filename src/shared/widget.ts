@@ -29,6 +29,8 @@ import {
 
 /** A row for the legacy task-list parser. Empty `time` means "no time". */
 export interface WidgetTaskRow {
+  /** The app task id; lets the Android widget toggle it from the home screen. */
+  id: string;
   title: string;
   time: string;
   done: boolean;
@@ -206,7 +208,8 @@ export function selfWidgetSnapshot(data: AppData, date: string = todayISO()): Wi
     date,
     profile: "self",
     heading: "Today",
-    tasks: live.slice(0, 5).map((task) => ({
+    tasks: live.slice(0, 8).map((task) => ({
+      id: task.id,
       title: task.title,
       time: task.time ?? "",
       done: task.done,

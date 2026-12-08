@@ -138,4 +138,27 @@ class WidgetDataTest {
         assertEquals(1, snapshot.categories.size)
         assertEquals("Maths", snapshot.categories[0].name)
     }
+
+    @Test
+    fun taskRowsWithIdsAreParsed() {
+        val snapshot = WidgetData.parse(
+            """{"profile":"self","tasks":[{"id":"a","title":"One","time":"","done":true},{"title":"No id"}]}""",
+        )
+        assertEquals(1, snapshot.tasks.size)
+        assertEquals("a", snapshot.tasks[0].id)
+        assertTrue(snapshot.tasks[0].done)
+    }
+
+    @Test
+    fun pendingToggleLastWriteWinsAndOverlays() {
+        val raw = """{"tasks":[{"id":"a","title":"One","done":false}]}"""
+        val (next, done) = WidgetData.toggleInRaw(raw, "a")!!
+        assertTrue(done)
+        var pending = WidgetData.recordPending(org.json.JSONArray(), "a", true, 1L)
+        pending = WidgetData.recordPending(pending, "a", false, 2L)
+        assertEquals(1, pending.length())
+        assertFalse(pending.getJSONObject(0).getBoolean("done"))
+        assertTrue(WidgetData.overlayPending(next, pending).contains("\"done\":false"))
+        assertEquals(0, WidgetData.withoutDrained(pending, pending).length())
+    }
 }

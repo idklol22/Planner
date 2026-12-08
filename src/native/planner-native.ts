@@ -14,6 +14,11 @@ interface PlannerNativePlugin {
 
 const PlannerNative = registerPlugin<PlannerNativePlugin>("PlannerNative");
 
+/** True inside the Android Capacitor shell (widgets need no code there). */
+export function isAndroid(): boolean {
+  return Capacitor.getPlatform() === "android";
+}
+
 export function isIOS(): boolean {
   return Capacitor.getPlatform() === "ios";
 }
