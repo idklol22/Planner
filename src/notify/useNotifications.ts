@@ -15,6 +15,7 @@ import { getNotifier, setNotifierForTests, type Notifier, type NotifierRequest }
 import { useNotifySettings } from "./useNotifySettings";
 
 export const REMINDER_DEBOUNCE_MS = 2_000;
+const ASKED_KEY = "planner.notify.asked.v1";
 
 /** `?e2e=1` only: capture every notifier call on `window.__notifyE2E` and let
  *  the test move the clock. Never active in normal use. */
@@ -50,6 +51,20 @@ export function useNotifications(): void {
   const today = useTodayTick();
   const [settings] = useNotifySettings();
   installE2eHarness();
+
+  // Reminders and partner notices are on by default, so a user who never opens
+  // Settings would never be asked. Ask once, the first time the app runs with
+  // either switch on; the OS remembers a refusal and the toggles ask again.
+  useEffect(() => {
+    if (!ready || !(settings.reminders || settings.partner)) return;
+    try {
+      if (localStorage.getItem(ASKED_KEY)) return;
+      localStorage.setItem(ASKED_KEY, "1");
+    } catch {
+      return;
+    }
+    void getNotifier().requestPermission();
+  }, [ready, settings.reminders, settings.partner]);
 
   useEffect(() => {
     if (!ready) return;
