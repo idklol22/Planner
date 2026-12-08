@@ -16,6 +16,7 @@ import {
   type SharedProfile,
   type SharedViewData,
 } from "../shared/model";
+import { publishPartnerView } from "../notify/bus";
 import { sharedWidgetSnapshot } from "../shared/widget";
 import { useSync } from "../state/sync";
 import { useToast } from "../state/toast";
@@ -141,6 +142,7 @@ export function SharedView({
       const view = normalizeSharedView(await (client as SharedViewClient).sharedView(other, request.signal));
       if (superseded()) return { ok: false, stale: true };
       setData(view);
+      publishPartnerView(view);
       setFilter((current) => validSharedFilter(current, view.categories));
       setError(null);
       setFresh(true);

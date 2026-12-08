@@ -17,6 +17,7 @@ import { useSync } from "../state/sync";
 import { useToast } from "../state/toast";
 import { Collapse } from "./Collapse";
 import { HealthSettings } from "./HealthSettings";
+import { NotificationSettings } from "./NotificationSettings";
 import { ThemePicker } from "./ThemePicker";
 import { isAndroid } from "../native/planner-native";
 import { WidgetSettings } from "./WidgetSettings";
@@ -365,6 +366,7 @@ export function SettingsView() {
 
       {!isAndroid() && <WidgetSettings />}
       <HealthSettings />
+      <NotificationSettings />
 
       <Panel className="page-block pg-card">
         <div className="mb-5 flex items-start gap-3">

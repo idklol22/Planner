@@ -6,6 +6,7 @@ import { useHandoff } from "./lib/handoff";
 import { MOTION_MS, usePresence } from "./lib/motion";
 import { DeeplinkProvider } from "./state/deeplink";
 import { HealthProvider } from "./state/health";
+import { useNotifications } from "./notify/useNotifications";
 import { StoreProvider, useStore } from "./state/store";
 import { SyncProvider } from "./state/sync";
 import { ToastProvider } from "./state/toast";
@@ -16,6 +17,12 @@ import { useThemeState } from "./theme/store";
 /** Keeps the hand-off engine alive for the whole app session. */
 function HandoffRunner() {
   useHandoff();
+  return null;
+}
+
+/** Keeps reminders scheduled and partner notices flowing for the session. */
+function NotifyRunner() {
+  useNotifications();
   return null;
 }
 
@@ -58,6 +65,7 @@ export function App() {
               <Scene />
               <HandoffRunner />
               <WidgetRunner />
+              <NotifyRunner />
               <Routes />
             </DeeplinkProvider>
           </HealthProvider>

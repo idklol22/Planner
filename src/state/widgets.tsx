@@ -17,6 +17,7 @@ import {
   type WidgetUploadItem,
 } from "../lib/widget";
 import { drainToggles } from "../lib/widgetToggles";
+import { publishPartnerView } from "../notify/bus";
 import { PlannerWidget } from "../plugins/planner-widget";
 import type { AppData } from "../domain/model";
 import { isAndroid, isIOS, reloadWidgets } from "../native/planner-native";
@@ -37,13 +38,19 @@ function useSharedWidgetFeed() {
   const { client, currentProfile } = useSync();
   const self = currentProfile();
   useEffect(() => {
-    if (!client || !Capacitor.isNativePlatform()) return;
+    if (!client) return;
+    const native = Capacitor.isNativePlatform();
     let active = true;
     const other = otherProfile(self);
     const push = () => {
       void client.sharedView(other).then(
-        (view) => {
-          if (active) pushWidgetSnapshot(sharedWidgetSnapshot(normalizeSharedView(view), other, todayISO()));
+        (raw) => {
+          if (!active) return;
+          const view = normalizeSharedView(raw);
+          // Widgets are never throttled: every refresh is pushed at once.
+          if (native) pushWidgetSnapshot(sharedWidgetSnapshot(view, other, todayISO()));
+          // The same refresh feeds partner notices (no second polling loop).
+          publishPartnerView(view);
         },
         () => {},
       );

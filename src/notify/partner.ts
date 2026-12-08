@@ -178,6 +178,12 @@ export class PartnerQueue {
     return fresh.length;
   }
 
+  /** What a notice would say if the queue were flushed now, without flushing
+   *  it. Used to schedule the deferred (batched) notice; null when empty. */
+  peek(): NotifyMessage | null {
+    return this.state.items.length === 0 ? null : partnerMessage(this.state.items, this.label);
+  }
+
   /** The one notice due right now, or null while the queue is empty or less
    *  than 2 hours have passed since the last notice. Returning a message
    *  clears the queue and re-arms the 2 hour throttle. */
