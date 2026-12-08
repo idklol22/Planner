@@ -20,7 +20,7 @@ const DAYS: [string, number][] = [
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 const LABEL = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-faint";
-const FIELD = "h-11 w-full border-b border-line bg-transparent text-[16px] text-ink outline-none";
+const FIELD = "habit-field h-11 w-full text-[16px] text-ink outline-none";
 
 /** Bottom sheet on phone, plain sheet on desktop. Creates or edits a habit. */
 export function HabitEditor({
@@ -137,8 +137,8 @@ export function HabitEditor({
                 aria-pressed={on}
                 aria-label={DAY_NAMES[i]}
                 onClick={() => setDays((d) => (on ? d.filter((x) => x !== value) : [...d, value]))}
-                className={`ui-press flex h-11 flex-1 items-center justify-center border-b-2 text-[13px] font-semibold ${
-                  on ? "border-accent text-accent" : "border-line text-muted"
+                className={`ui-press habit-day flex h-11 flex-1 items-center justify-center text-[13px] font-semibold ${
+                  on ? "is-on text-accent" : "text-muted"
                 }`}
               >
                 {label}

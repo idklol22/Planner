@@ -360,7 +360,7 @@ export function SharedView({
           {loading ? (
             <SharedSkeleton pulse={pulse} />
           ) : error || !configured ? null : isEmpty ? (
-            <div className="page-block rounded-xl border border-line px-4 py-6 text-center">
+            <div className="page-block sheet-card px-4 py-5 text-center">
               <p className="text-[14px] font-semibold text-ink">Nothing shared yet</p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted">
                 When they share tasks, goals and notes, they'll appear here.

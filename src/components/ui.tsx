@@ -109,7 +109,7 @@ export function Empty({
   hint?: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center px-4 py-9 text-center">
+    <div className="flex flex-col items-center justify-center px-4 py-5 text-center">
       {icon && <div className="mb-3 text-faint">{icon}</div>}
       <div className="text-[14px] font-medium text-muted">{title}</div>
       {hint && <div className="mt-1 text-[12px] text-faint">{hint}</div>}

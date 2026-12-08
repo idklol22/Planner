@@ -46,7 +46,7 @@ export function DeadlinesCard({ date }: { date: ISODate }) {
   const subjectName = (id: string) => mirror.subjects.find((s) => s.id === id)?.name ?? "";
 
   return (
-    <section aria-label="Deadlines" className={`cal-block mt-4 ${presence.closing ? "is-closing" : ""}`}>
+    <section aria-label="Deadlines" className={`cal-block sheet-card mt-4 ${presence.closing ? "is-closing" : ""}`}>
       <h2 className="px-1 text-[14px] font-semibold">Deadlines</h2>
       <div className="mt-2">
         {groups.map((group) => (

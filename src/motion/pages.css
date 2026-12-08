@@ -231,12 +231,13 @@
   min-height: 0;
 }
 .toast-card {
+  --toast-lift: 0 12px 32px rgb(0 0 0 / 0.32);
   animation: toast-slide-in var(--motion) cubic-bezier(0.32, 0.72, 0, 1) backwards;
   /* A lifted pill with a lit top edge instead of a drawn border. */
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--color-ink) 10%, transparent),
     0 0 0 1px color-mix(in srgb, var(--border-strong) 40%, transparent),
-    0 12px 32px rgb(0 0 0 / 0.32);
+    var(--toast-lift);
 }
 /* Toasts rise from the bottom, above the add bar and the home indicator. */
 .toast-stack {
@@ -378,4 +379,104 @@
 /* Rows in a list card breathe a little more. */
 .pg-list .min-h-14 {
   min-height: 60px;
+}
+
+/* Final polish: quiet cards, habit editor, task page */
+/* A 20px card for blocks that live on the day sheet: lit top edge, no border. */
+.sheet-card {
+  position: relative;
+  border-radius: 20px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-ink) 7%, transparent);
+}
+.sheet-card .border-b:last-child {
+  border-bottom-color: transparent;
+}
+
+/* Habit editor: a 28px bottom sheet with a lit top edge on phones. */
+.habit-sheet {
+  --panel-lift: 0 -14px 40px rgb(0 0 0 / 0.28);
+  border-radius: 28px 28px 0 0;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ink) 9%, transparent),
+    var(--panel-lift);
+}
+@media (min-width: 768px) {
+  .habit-sheet {
+    border-radius: 28px;
+  }
+}
+.habit-field {
+  border: 0;
+  border-radius: 12px;
+  padding: 0 14px;
+  background: color-mix(in srgb, var(--color-ink) 7%, transparent);
+  transition: box-shadow var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
+}
+.habit-field:focus {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 70%, transparent);
+}
+.habit-day {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  transition: background-color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1), color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
+}
+.habit-day.is-on {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+
+/* Task page: properties become quiet pills (44px touch area), the keyboard bar is lit not ruled. */
+.properties .property-control {
+  min-height: 36px;
+  margin-block: 4px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  transition: background-color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
+}
+.properties .property-control:active {
+  background: color-mix(in srgb, var(--color-ink) 11%, transparent);
+}
+.properties .property-control .property-input {
+  inset: -4px 0;
+  height: calc(100% + 8px);
+}
+.properties {
+  column-gap: 8px !important;
+}
+.keyboard-bar {
+  border-top: 0;
+  background: color-mix(in srgb, var(--color-canvas) 92%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-ink) 8%, transparent);
+}
+.bar-button {
+  border-radius: 12px;
+  transition: background-color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1), color var(--motion-fast) cubic-bezier(0.32, 0.72, 0, 1);
+}
+.bar-button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
+}
+.photo-viewer-remove {
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-rose) 14%, transparent);
+}
+/* Theme tiles sit quietly inside the Theme card: the card's pill-button recipe must not tint them. */
+.pg-card button.theme-card.ui-press {
+  padding: 5px 5px 7px;
+  border-radius: 16px;
+  background: transparent;
+}
+.pg-card button.theme-card.ui-press[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+/* Light theme: cool, faint shadows instead of grey haze. */
+html[data-theme="blue"] .habit-sheet {
+  --panel-lift: 0 -10px 32px rgb(40 70 140 / 0.1);
+}
+html[data-theme="blue"] .toast-card {
+  --toast-lift: 0 10px 28px rgb(40 70 140 / 0.14);
 }

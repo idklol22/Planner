@@ -54,7 +54,7 @@ export function WeekSummaryCard({ start }: { start: ISODate }) {
   return (
     <section aria-label="Week summary">
       {/* Replayed when the week changes, without remounting the section itself. */}
-      <div key={start} className="cal-block">
+      <div key={start} className="cal-block sheet-card">
         <h3 className="text-[14px] font-semibold">Week summary</h3>
         <div className="mb-3 text-[12px] text-faint">
           {formatDayTitle(start)} to {formatDayTitle(addDays(start, 6))}
