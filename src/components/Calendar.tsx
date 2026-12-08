@@ -1,6 +1,8 @@
 import {
   memo,
   useCallback,
+  startTransition,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -13,7 +15,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { dayTiles } from "../domain/calendar";
 import {
   addDays,
   addMonths,
@@ -54,9 +55,19 @@ import { isTaskDragActive } from "./useTaskDrag";
 
 export type { CalendarMode } from "./calendarMotion";
 
-const WEEK_TILES = 5;
-const MONTH_TILES = 4;
 const labels = weekdayLabels(1);
+
+/** Building a date formatter per cell was the slowest line of a grid mount. */
+const dayNameFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
+const dayNames = new Map<ISODate, string>();
+function dayName(date: ISODate): string {
+  let name = dayNames.get(date);
+  if (name === undefined) {
+    name = dayNameFormat.format(fromISODate(date));
+    dayNames.set(date, name);
+  }
+  return name;
+}
 
 type CircleBox = { x: number; y: number; w: number; h: number; animate: boolean };
 
@@ -111,20 +122,30 @@ const CalendarGrid = memo(function CalendarGrid({
 
   const { data } = useStore();
   const today = todayISO();
+  // One pass over the tasks for the whole grid, instead of a filter, a sort and
+  // two maps per cell: a day's mark only needs how many tasks are done of how many.
+  const counts = useMemo(() => {
+    const map = new Map<ISODate, { total: number; done: number }>();
+    for (const date of dates) map.set(date, { total: 0, done: 0 });
+    for (const t of data.tasks) {
+      if (t.parentId || t.deletedAt || t.archivedAt) continue;
+      const c = map.get(t.date);
+      if (!c) continue;
+      c.total += 1;
+      if (t.done) c.done += 1;
+    }
+    return map;
+  }, [data.tasks, dates]);
 
   return (
     <div ref={gridRef} className="cal-grid grid grid-cols-[repeat(7,minmax(0,1fr))] gap-x-0.5 gap-y-0.5">
       {dates.map((date, index) => {
-        const info = dayTiles(data.tasks, data.categories, date, week ? WEEK_TILES : MONTH_TILES);
+        const info = counts.get(date) ?? { total: 0, done: 0 };
         const mark = dayMark(info.total, info.done);
         const isSelected = date === selected;
         const isToday = date === today;
         const outside = !week && !sameMonth(date, selected);
-        const name = fromISODate(date).toLocaleDateString("en-GB", {
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-        });
+        const name = dayName(date);
         return (
           <button
             key={date}
@@ -233,6 +254,23 @@ function CalendarPage({
   pagerRef: RefObject<Pager | null>;
 }) {
   const dates = pages.cur;
+  // Only the visible page's own panel must follow a tap at once. The panels
+  // out of sight (neighbours, the other mode's page) catch up at low priority,
+  // so choosing a day never re-renders a whole month grid in the same frame.
+  const lazySelected = useDeferredValue(selected);
+  const lazyPrev = useDeferredValue(prevSelected);
+  const lazyNext = useDeferredValue(nextSelected);
+  const centreSelected = active ? selected : lazySelected;
+  // After a page the neighbour that slid in is already mounted and just moves
+  // over; the one brand-new far neighbour is mounted at low priority instead of
+  // inside the frame that finishes the slide.
+  const lazyPages = useDeferredValue(pages);
+  const mounted = useRef(new Set<string>());
+  const rendered: string[] = [];
+  const showNeighbour = (d: ISODate[]) => lazyPages === pages || mounted.current.has(d[0]);
+  useLayoutEffect(() => {
+    mounted.current = new Set(rendered);
+  });
   const stageRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const gesture = useRef<{
@@ -254,7 +292,8 @@ function CalendarPage({
   // beat after it becomes so: the frame that finishes a fold stays light.
   const [warm, setWarm] = useState(active);
   useEffect(() => {
-    const t = window.setTimeout(() => setWarm(active), active ? 120 : 600);
+    // A transition: mounting a month of neighbours may yield to a touch.
+    const t = window.setTimeout(() => startTransition(() => setWarm(active)), active ? 120 : 600);
     return () => window.clearTimeout(t);
   }, [active]);
 
@@ -428,7 +467,9 @@ function CalendarPage({
     e.stopPropagation();
   }
 
-  const panel = (key: string, d: ISODate[], sel: ISODate, centre: boolean) => (
+  const panel = (key: string, d: ISODate[], sel: ISODate, centre: boolean) => {
+    rendered.push(key);
+    return (
     <div
       key={key}
       className="cal-panel"
@@ -438,7 +479,8 @@ function CalendarPage({
     >
       <CalendarGrid dates={d} mode={mode} selected={sel} onSelect={onSelect} interactive={centre} />
     </div>
-  );
+    );
+  };
   const placeholder = (key: string) => <div key={key} className="cal-panel" aria-hidden inert />;
 
   return (
@@ -457,9 +499,9 @@ function CalendarPage({
           {/* Keyed by each grid's first date: after a page, the neighbour that
               slid in simply becomes the centre, with nothing remounted. */}
           <div ref={trackRef} className="cal-track">
-            {warm ? panel(pages.prev[0], pages.prev, prevSelected, false) : placeholder("ph-prev")}
-            {panel(dates[0], dates, selected, true)}
-            {warm ? panel(pages.next[0], pages.next, nextSelected, false) : placeholder("ph-next")}
+            {warm && showNeighbour(pages.prev) ? panel(pages.prev[0], pages.prev, lazyPrev, false) : placeholder("ph-prev")}
+            {panel(dates[0], dates, centreSelected, true)}
+            {warm && showNeighbour(pages.next) ? panel(pages.next[0], pages.next, lazyNext, false) : placeholder("ph-next")}
           </div>
         </div>
       </div>
@@ -693,11 +735,13 @@ export function Calendar({
     [beginFold, getSheet, paint, resetStyles, setTransitions],
   );
 
-  // Re-read both pages after every render (mode flip, month change, theme
-  // change), before the fold effect below uses the numbers.
+  // Re-read both pages when the selection or the mode changes (the selected
+  // row moves), before the fold effect below uses the numbers. A size change
+  // (fonts, theme, rotation) is the resize/mutation observers' job: reading
+  // layout after every render forced a full reflow each time.
   useLayoutEffect(() => {
     measure();
-  });
+  }, [selected, mode, measure]);
 
   // The mode changed. After our own settle the screen already shows it: just
   // drop the transforms. After a tap on the grabber, nothing has moved yet:

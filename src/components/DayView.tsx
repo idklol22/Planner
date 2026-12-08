@@ -9,6 +9,9 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
+  memo,
+  useDeferredValue,
+  useSyncExternalStore,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Menu, SlidersHorizontal } from "lucide-react";
@@ -517,10 +520,78 @@ function CategorySection({
   );
 }
 
+// Everything below the day header is expensive to render and does not care
+// about the calendar's mode or about a selection that is still settling, so
+// each piece skips a render whose props are unchanged.
+const DeadlinesCardM = memo(DeadlinesCard);
+const WeekSummaryCardM = memo(WeekSummaryCard);
+const CalorieBarM = memo(CalorieBar);
+
+/** The calendar's week/month mode lives outside React state: the fold commits
+ *  it at the end of every settle, and that must re-render only the calendar and
+ *  the grabber, never the whole day. */
+function createModeStore(initial: CalendarMode) {
+  let mode = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => mode,
+    set(next: CalendarMode) {
+      if (next === mode) return;
+      mode = next;
+      listeners.forEach((l) => l());
+    },
+    subscribe(l: () => void) {
+      listeners.add(l);
+      return () => {
+        listeners.delete(l);
+      };
+    },
+  };
+}
+type ModeStore = ReturnType<typeof createModeStore>;
+
+function FoldCalendar({
+  store,
+  selected,
+  onSelect,
+  handleRef,
+}: {
+  store: ModeStore;
+  selected: ISODate;
+  onSelect: (date: ISODate) => void;
+  handleRef: RefObject<HTMLElement | null>;
+}) {
+  const mode = useSyncExternalStore(store.subscribe, store.get);
+  return (
+    <Calendar selected={selected} onSelect={onSelect} mode={mode} onModeChange={store.set} handleRef={handleRef} />
+  );
+}
+
+/** Drag it (or tap it) to fold the calendar between week and month. */
+function FoldGrabber({ store, grabberRef }: { store: ModeStore; grabberRef: RefObject<HTMLButtonElement | null> }) {
+  const mode = useSyncExternalStore(store.subscribe, store.get);
+  return (
+    <button
+      ref={grabberRef}
+      type="button"
+      onClick={() => store.set(store.get() === "week" ? "month" : "week")}
+      aria-label={mode === "week" ? "Switch to month view" : "Switch to week view"}
+      aria-expanded={mode === "month"}
+      className="sheet-grabber lg:hidden"
+    >
+      <span aria-hidden className="sheet-grabber-pill" />
+    </button>
+  );
+}
+
+const openTaskPage = (id: string) => {
+  window.location.hash = `#/task/${id}`;
+};
+
 /** The day's sections live in their own keyed component so a day change starts
  *  a clean presence lifecycle: the whole list slides in, sections do not also
  *  animate as if they were new. */
-function DaySectionList({
+const DaySectionList = memo(function DaySectionList({
   visible,
   selected,
   ...share
@@ -596,7 +667,7 @@ function DaySectionList({
       )}
     </div>
   );
-}
+});
 
 const SUGGESTIONS = ["Study", "Work", "Health", "Personal"];
 
@@ -659,9 +730,14 @@ export function DayView({
   const keyboard = useKeyboardInset();
   const [listMenu, setListMenu] = useState(false);
   const [mainMenu, setMainMenu] = useState(false);
-  const [mode, setMode] = useState<CalendarMode>(() =>
-    typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)").matches ? "month" : "week",
+  const modeStore = useMemo(
+    () =>
+      createModeStore(
+        typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)").matches ? "month" : "week",
+      ),
+    [],
   );
+  const setMode = modeStore.set;
   // Follow viewport changes (resize, rotation, desktop window snapping) the
   // same way the initial media query does, with both listener APIs covered.
   useEffect(() => {
@@ -675,7 +751,7 @@ export function DayView({
     }
     query.addListener(update);
     return () => query.removeListener(update);
-  }, []);
+  }, [setMode]);
   // The sheet's grabber folds the calendar between week and month.
   const grabber = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<EditorState>(null);
@@ -694,11 +770,15 @@ export function DayView({
   // so the shell never closes a page under an open menu.
   const mainKeys = useMenuKeyboard(mainMenu, mainPopover, mainButton, setMainMenu);
   const listKeys = useMenuKeyboard(listMenu, listPopover, listButton, setListMenu);
-  const lastSelected = useRef(selected);
+  // The calendar and the header follow `selected` at once; the heavy list
+  // follows `day`, which React renders at low priority, so a tap or a page in
+  // the calendar never waits on it. The list's slide-in starts when it commits.
+  const day = useDeferredValue(selected);
+  const lastSelected = useRef(day);
   const direction = useRef<ReturnType<typeof daySlideDirection>>(null);
-  if (lastSelected.current !== selected) {
-    direction.current = daySlideDirection(lastSelected.current, selected);
-    lastSelected.current = selected;
+  if (lastSelected.current !== day) {
+    direction.current = daySlideDirection(lastSelected.current, day);
+    lastSelected.current = day;
   }
 
   useEffect(() => {
@@ -738,7 +818,7 @@ export function DayView({
     // Switching lists saves the old draft to the day it was typed for.
     inlineController.current?.commit("switch");
     flushSync(() => {
-      setInline({ id: ++inlineSeq.current, date: selected, target, kind });
+      setInline({ id: ++inlineSeq.current, date: day, target, kind });
     });
   }
 
@@ -782,11 +862,11 @@ export function DayView({
   const today = todayISO();
 
   const visible = useMemo(() => {
-    const base = sectionsForDay(data.tasks, data.categories, selected, {
+    const base = sectionsForDay(data.tasks, data.categories, day, {
       showCompleted: prefs.showCompleted,
     });
     // Habit ghosts are suggestions for today and the future, never for past days.
-    const ghosts = selected >= today ? ghostsFor(selected, data.habits, data.tasks) : [];
+    const ghosts = day >= today ? ghostsFor(day, data.habits, data.tasks) : [];
     const live = new Set(base.map((s) => s.category?.id).filter(Boolean));
     const forSection = (s: Section) =>
       ghosts.filter((h) =>
@@ -798,12 +878,23 @@ export function DayView({
     const withInbox = needsInbox ? [...base, { category: null, tasks: [] } as Section] : base;
     const rows: DaySectionRow[] = withInbox.map((section) => ({ section, ghosts: forSection(section) }));
     return partitionDaySections(rows, data.goals);
-  }, [data.tasks, data.categories, data.habits, data.goals, selected, today, prefs.showCompleted]);
+  }, [data.tasks, data.categories, data.habits, data.goals, day, today, prefs.showCompleted]);
 
-  const dayTasks = tasksForDay(data.tasks, selected);
+  const dayTasks = tasksForDay(data.tasks, day);
   const open = dayTasks.filter((t) => !t.done).length;
-  const canMoveAllToToday = selected < today && unfinishedTopLevelOn(data.tasks, selected).length > 0;
+  const canMoveAllToToday = day < today && unfinishedTopLevelOn(data.tasks, day).length > 0;
   const hasCategories = data.categories.some((c) => !c.archived && !c.deletedAt);
+
+  const openInlineRef = useRef(openInline);
+  openInlineRef.current = openInline;
+  const onAdd = useCallback(
+    (target: string | null, kind: InlineAddKind) => openInlineRef.current(target, kind),
+    [],
+  );
+  const onEditHabit = useCallback((habit: Habit) => {
+    editorKey.current += 1;
+    setEditor(habit);
+  }, []);
 
   // `n` (or a nav signal) opens the field of the first category, or Inbox.
   const lastSignal = useRef(addSignal);
@@ -836,10 +927,10 @@ export function DayView({
         : selected === addDays(today, -1)
           ? "Yesterday"
           : fromISODate(selected).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-  const showWeekSummary = fromISODate(selected).getDay() === 0;
+  const showWeekSummary = fromISODate(day).getDay() === 0;
 
   function moveAllToToday() {
-    const { moved, undo } = actions.moveUnfinishedToToday(selected);
+    const { moved, undo } = actions.moveUnfinishedToToday(day);
     notify(`Moved ${moved} unfinished task${moved === 1 ? "" : "s"} to today`, "success", {
       label: "Undo",
       onClick: undo,
@@ -916,28 +1007,13 @@ export function DayView({
               the month/week nav buttons stay tappable. */}
           <div aria-hidden className="hidden lg:block lg:h-14" />
 
-          <Calendar
-            selected={selected}
-            onSelect={onSelect}
-            mode={mode}
-            onModeChange={setMode}
-            handleRef={grabber}
-          />
+          <FoldCalendar store={modeStore} selected={selected} onSelect={onSelect} handleRef={grabber} />
         </div>
       </div>
 
       <div className="sheet mt-3 flex-1">
         {/* Drag it (or tap it) to fold the calendar between week and month. */}
-        <button
-          ref={grabber}
-          type="button"
-          onClick={() => setMode((m) => (m === "week" ? "month" : "week"))}
-          aria-label={mode === "week" ? "Switch to month view" : "Switch to week view"}
-          aria-expanded={mode === "month"}
-          className="sheet-grabber lg:hidden"
-        >
-          <span aria-hidden className="sheet-grabber-pill" />
-        </button>
+        <FoldGrabber store={modeStore} grabberRef={grabber} />
         <div
           className="mx-auto w-full max-w-[560px] px-3 pb-[calc(104px+var(--safe-bottom))] pt-5 md:px-6 lg:max-w-[1200px] lg:px-8 lg:pt-3"
           style={
@@ -947,7 +1023,7 @@ export function DayView({
           }
         >
           <div
-            key={selected}
+            key={day}
             className={
               direction.current === "next"
                 ? "day-list-next"
@@ -1018,11 +1094,11 @@ export function DayView({
                             Show completed
                             <span className="ml-3 text-[12px] text-faint">{prefs.showCompleted ? "On" : "Off"}</span>
                           </button>
-                          {selected === today && (
+                          {day === today && (
                             <button
                               role="menuitem"
                               onClick={() => {
-                                const n = actions.moveUnfinishedToTomorrow(selected);
+                                const n = actions.moveUnfinishedToTomorrow(day);
                                 listKeys.close();
                                 notify(
                                   n ? `Moved ${n} task${n === 1 ? "" : "s"} to tomorrow` : "No unfinished tasks to move",
@@ -1080,31 +1156,26 @@ export function DayView({
 
             <DaySectionList
               visible={visible}
-              selected={selected}
+              selected={day}
               inline={inline}
               controllerRef={inlineController}
-              onAdd={openInline}
+              onAdd={onAdd}
               onCloseInline={closeInline}
-              onOpenTask={(id) => {
-                window.location.hash = `#/task/${id}`;
-              }}
-              onEditHabit={(habit) => {
-                editorKey.current += 1;
-                setEditor(habit);
-              }}
+              onOpenTask={openTaskPage}
+              onEditHabit={onEditHabit}
             />
           </div>
 
-          <DeadlinesCard date={selected} />
+          <DeadlinesCardM date={day} />
 
           {showWeekSummary && (
             <div className="mt-3">
-              <WeekSummaryCard start={startOfWeek(selected)} />
+              <WeekSummaryCardM start={startOfWeek(day)} />
             </div>
           )}
 
           <div className="mt-3">
-            <CalorieBar date={selected} />
+            <CalorieBarM date={day} />
           </div>
         </div>
       </div>
@@ -1113,7 +1184,7 @@ export function DayView({
         <HabitEditor
           key={editorKey.current}
           habit={shownEditor}
-          date={selected < today ? today : selected}
+          date={day < today ? today : day}
           closing={editorShown.closing}
           onClose={() => setEditor(null)}
         />
