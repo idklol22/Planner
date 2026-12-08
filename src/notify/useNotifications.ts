@@ -33,6 +33,13 @@ function installE2eHarness(): void {
     },
   };
   setNotifierForTests(fake);
+  // `now=HH:MM` pins the notification clock to that local time today.
+  const pinned = /[?&]now=(\d{1,2}):(\d{2})/.exec(window.location.search);
+  if (pinned) {
+    const target = new Date();
+    target.setHours(Number(pinned[1]), Number(pinned[2]), 0, 0);
+    advanceNotifyClock(target.getTime() - Date.now());
+  }
   w.__notifyE2E = { calls, advance: advanceNotifyClock, now: () => notifyNow().toISOString() };
 }
 
