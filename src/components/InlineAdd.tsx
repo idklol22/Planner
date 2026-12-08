@@ -196,7 +196,7 @@ export function InlineAdd({
   }
 
   return (
-    <div className="inline-add-row flex min-h-11 items-center" data-inline-add-field>
+    <div className="inline-add-row relative flex min-h-11 items-center" data-inline-add-field>
       <input
         ref={inputRef}
         value={draft.value}

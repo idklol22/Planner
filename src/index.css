@@ -530,3 +530,10 @@ html[data-theme="contrast"] .sheet {
 }
 
 /* Popovers use day-pop-in in their own motion files. */
+
+/* ── rows polish ──────────────────────────────────────────────────────────
+   Calorie/protein meters: soft ends, calmer fill. */
+section[aria-label="Calories"] .cal-meter-fill {
+  transition-duration: var(--motion-slow);
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
