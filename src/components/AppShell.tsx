@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronLeft } from "lucide-react";
 import { addDays, todayISO, type ISODate } from "../domain/dates";
-import { MOTION_MS, prefersReducedMotion, usePresence } from "../lib/motion";
+import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, useSceneHold } from "../lib/motion";
 import { useNavCommand } from "../state/deeplink";
 import { otherProfile, type SharedProfile } from "../shared/model";
 import { selfWidgetSnapshot } from "../shared/widget";
@@ -21,6 +21,10 @@ import { rollSelectedOnMidnight } from "./shared/sharedGuards";
 import { useTodayTick } from "./shared/todayTick";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { useEdgeBackSwipe } from "./pageSwipe";
+
+/** The day screen is the heaviest tree. Memoised, and handed a deferred `active`, so opening a menu page or the
+ *  task page commits the new screen first and only then (at low priority) re-renders the day beneath it. */
+const DayScreen = memo(DayView);
 
 const TITLES: Record<MenuPage, string> = {
   categories: "Categories",
@@ -52,23 +56,28 @@ function useOnTaskRoute(): boolean {
 }
 
 /** Full-screen page opened from the menu, with a back arrow. It pushes in from
- *  the right, follows an edge drag 1:1, and pops back out on exit. */
+ *  the right, follows an edge drag 1:1 (the hook moves it directly, not through
+ *  state), and pops back out on exit. The page body mounts one frame after the
+ *  slide starts, so the commit that begins the push stays small. */
 function MenuPageView({
   page,
   closing,
-  dragging,
-  dragDx,
   onBack,
   bind,
+  pageRef,
 }: {
   page: MenuPage;
   closing: boolean;
-  dragging: boolean;
-  dragDx: number;
   onBack: () => void;
   bind: ReturnType<typeof useEdgeBackSwipe>["bind"];
+  pageRef: RefObject<HTMLDivElement | null>;
 }) {
   const backRef = useRef<HTMLButtonElement>(null);
+  const bodyReady = useAfterFirstPaint();
+  useSceneHold(MOTION_MS.push);
+  useLayoutEffect(() => {
+    flagMoving(pageRef.current, MOTION_MS.push);
+  }, [pageRef]);
   // The page covers the app, so move focus to its Back button as it opens.
   // AppShell puts focus back on the trigger once the page has closed.
   useEffect(() => {
@@ -77,10 +86,10 @@ function MenuPageView({
   return (
     <div
       {...bind}
+      ref={pageRef}
       className={`page touch-pan-y fixed inset-0 z-50 overflow-y-auto overflow-x-hidden overscroll-contain ${
         closing ? "is-exiting" : ""
-      } ${dragging ? "is-dragging" : ""}`}
-      style={dragging ? { transform: `translateX(${dragDx}px)` } : undefined}
+      }`}
     >
       <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col overscroll-contain">
         <header className="page-header flex shrink-0 flex-col items-start px-2 pb-3 pt-[calc(6px+var(--safe-top))] md:px-4">
@@ -98,7 +107,7 @@ function MenuPageView({
         </header>
         <div className="sheet flex-1">
           <div className="px-4 pb-[max(28px,var(--safe-bottom))] pt-5 md:px-6">
-            {page === "categories" ? (
+            {!bodyReady ? null : page === "categories" ? (
               <CategoriesView />
             ) : page === "habits" ? (
               <HabitsView date={todayISO()} />
@@ -183,7 +192,7 @@ export function AppShell() {
   const lastNav = useRef(0);
 
   // Keep the last page mounted until its pop-out animation has finished.
-  const presence = usePresence(!!page, MOTION_MS.base);
+  const presence = usePresence(!!page, MOTION_MS.slow);
   if (page && page !== shownPage) setShownPage(page);
   const menuTrigger = useRef<HTMLElement | null>(null);
   const openPage = useCallback((next: MenuPage) => {
@@ -192,6 +201,7 @@ export function AppShell() {
     setPage(next);
   }, []);
   const back = useCallback(() => setPage(null), []);
+  const manageCategories = useCallback(() => openPage("categories"), [openPage]);
   // Return focus to whatever opened the page, after the DOM has committed.
   useEffect(() => {
     if (page) return;
@@ -200,7 +210,41 @@ export function AppShell() {
     menuTrigger.current = null;
     trigger.focus();
   }, [page]);
-  const edge = useEdgeBackSwipe({ enabled: presence.mounted && !presence.closing, onBack: back });
+  const pageRef = useRef<HTMLDivElement>(null);
+  const behindRef = useRef<HTMLElement>(null);
+  const edge = useEdgeBackSwipe({ enabled: presence.mounted && !presence.closing, onBack: back, pageRef, behindRef });
+  const dayActive = useDeferredValue(!page && !onTask);
+
+  // The day underneath is parallaxed while a page is pushed or popped. will-change is only set for that long.
+  useLayoutEffect(() => {
+    if (!presence.mounted) return;
+    flagMoving(behindRef.current, presence.closing ? MOTION_MS.slow : MOTION_MS.push);
+  }, [presence.mounted, presence.closing]);
+  useEffect(() => {
+    // The drag leaves its last position behind as the pop's starting point; clear it once the page is gone.
+    if (presence.mounted) return;
+    behindRef.current?.style.removeProperty("--behind-x");
+    behindRef.current?.style.removeProperty("--behind-o");
+  }, [presence.mounted]);
+  useSceneHold(MOTION_MS.slow, presence.closing);
+
+  // The task page slides over the whole shell: give the shell the same parallax and dim, with no React work
+  // (the attribute drives CSS keyframes in motion/composer.css). Layout effect: it must start with the page.
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const wasOnTask = useRef(onTask);
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el || wasOnTask.current === onTask) return;
+    wasOnTask.current = onTask;
+    const ms = onTask ? MOTION_MS.push : MOTION_MS.slow;
+    el.dataset.taskMotion = onTask ? "push" : "pop";
+    const timer = window.setTimeout(() => {
+      delete el.dataset.taskMotion;
+      el.style.removeProperty("--behind-x");
+      el.style.removeProperty("--behind-o");
+    }, ms + 40);
+    return () => window.clearTimeout(timer);
+  }, [onTask]);
 
   // planner://today and planner://calories: show today and leave any menu page.
   useEffect(() => {
@@ -258,12 +302,13 @@ export function AppShell() {
   return (
     /* The task screen is an opaque overlay: keep the day painted so it shows under the slide,
        and so its rows do not replay their entrance on the way back. */
-    <div className="app-viewport overflow-hidden" inert={onTask}>
+    <div ref={viewportRef} className="app-viewport overflow-hidden" inert={onTask}>
       <main
+        ref={behindRef}
         inert={!!page}
         className={`h-full overflow-y-auto overflow-x-hidden overscroll-contain ${
           presence.mounted ? "page-behind" : ""
-        } ${edge.dragging ? "is-page-dragging" : ""} ${presence.closing ? "is-page-exiting" : ""}`}
+        } ${presence.closing ? "is-page-exiting" : ""}`}
       >
         <div
           key={profile}
@@ -277,13 +322,13 @@ export function AppShell() {
               onProfile={switchProfile}
             />
           ) : (
-            <DayView
+            <DayScreen
               selected={selected}
               onSelect={setSelected}
               addSignal={addSignal}
               onOpenPage={openPage}
-              onManageCategories={() => openPage("categories")}
-              active={!page && !onTask}
+              onManageCategories={manageCategories}
+              active={dayActive}
               profile={profile}
               self={self}
               onProfile={switchProfile}
@@ -295,10 +340,9 @@ export function AppShell() {
         <MenuPageView
           page={shownPage}
           closing={presence.closing}
-          dragging={edge.dragging}
-          dragDx={edge.dx}
           onBack={back}
           bind={edge.bind}
+          pageRef={pageRef}
         />
       )}
     </div>

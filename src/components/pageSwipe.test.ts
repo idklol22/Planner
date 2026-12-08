@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EDGE_COMMIT_RATIO, resolveEdgeSwipe } from "./pageSwipe";
+import { BEHIND_DIM, BEHIND_PARALLAX_PCT, EDGE_COMMIT_RATIO, behindAt, resolveEdgeSwipe } from "./pageSwipe";
 
 const WIDTH = 390;
 const sample = (over: Partial<Parameters<typeof resolveEdgeSwipe>[0]>) => ({
@@ -52,5 +52,26 @@ describe("resolveEdgeSwipe", () => {
     const state = resolveEdgeSwipe(sample({ axis: "x", x: 8 + 40, y: 100, pointerDown: false, elapsedMs: 900 }));
     expect(state.commit).toBe(false);
     expect(state.dx).toBe(0);
+  });
+});
+
+describe("the screen underneath a dragged page", () => {
+  it("starts parallaxed and dimmed, and returns as the page leaves", () => {
+    expect(behindAt(0)).toEqual({ x: -BEHIND_PARALLAX_PCT, opacity: BEHIND_DIM });
+    expect(behindAt(1).x).toBeCloseTo(0);
+    expect(behindAt(1).opacity).toBe(1);
+    expect(behindAt(0.5).x).toBeCloseTo(-BEHIND_PARALLAX_PCT / 2);
+    expect(behindAt(-3)).toEqual(behindAt(0));
+    expect(behindAt(9)).toEqual(behindAt(1));
+  });
+
+  it("moves the page through refs, never through React state", async () => {
+    const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
+    const src = readFileSync(new URL("./pageSwipe.ts", import.meta.url), "utf8");
+    expect(src).not.toContain("useState");
+    expect(src).not.toContain("setDx");
+    const row = readFileSync(new URL("./TaskRow.tsx", import.meta.url), "utf8");
+    expect(row).not.toContain("setRubber");
+    expect(row).not.toContain("setSwipe(");
   });
 });

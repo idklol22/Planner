@@ -6,8 +6,41 @@
  *  of repeating the ternary.
  */
 import { useEffect, useState } from "react";
+import { holdScenes } from "../theme/scenes";
 
-export const MOTION_MS = { fast: 140, base: 240, slow: 340 } as const;
+/** `push` is an iOS-style page push, `pop` a popover or toast: same names as the CSS tokens. */
+export const MOTION_MS = { fast: 140, base: 240, slow: 340, push: 400, pop: 200 } as const;
+
+/** True one frame after the first paint of the component that calls it. Heavy children mount behind this so the
+ *  commit that starts a slide stays small and the animation's first frame is not held up by their render. */
+export function useAfterFirstPaint(): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setReady(true));
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
+  }, []);
+  return ready;
+}
+
+/** Marks `el` as moving for `ms` (the CSS promotes it with `will-change: transform` only while the class is on). */
+export function flagMoving(el: HTMLElement | null, ms: number): void {
+  if (!el) return;
+  el.classList.add("is-moving");
+  window.setTimeout(() => el.classList.remove("is-moving"), ms + 60);
+}
+
+/** Holds the animated theme scene still while a slide of `ms` runs. Mount it with the sliding thing. */
+export function useSceneHold(ms: number, active = true): void {
+  useEffect(() => {
+    if (active) holdScenes(ms + 80);
+  }, [ms, active]);
+}
 
 /** One-shot check, safe in tests and during server rendering. */
 export function prefersReducedMotion(): boolean {

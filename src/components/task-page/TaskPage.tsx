@@ -22,7 +22,7 @@ import { TASK_KINDS, type Task } from "../../domain/model";
 import { parseDays, REPEAT_OPTIONS } from "../../domain/recurrence";
 import { activeCategories } from "../../domain/tasks";
 import { useKeyboardInset } from "../../lib/keyboard";
-import { MOTION_MS, prefersReducedMotion, usePresence } from "../../lib/motion";
+import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, useSceneHold } from "../../lib/motion";
 import { addPhoto, resolveFileUrl, scheduleUploads, setFileHubClient } from "../../lib/note-files";
 import { useStore } from "../../state/store";
 import { useSync } from "../../state/sync";
@@ -37,6 +37,7 @@ import { goBack } from "./route";
 import { schema, type PlannerEditor } from "./schema";
 import { TASK_SLASH_TITLE, taskBlockProps, taskSlashAliases } from "./slash";
 import { canStartSwipeBack, shouldCommitSwipe, swipeBackProgress } from "./swipe";
+import { behindAt } from "../pageSwipe";
 import { PLACEHOLDER_TITLE, planSync, type BlockState, type Snapshot, type SubtaskState } from "./sync";
 
 type AnyBlock = { id: string; type: string; props?: Record<string, unknown>; content?: unknown; children?: AnyBlock[] };
@@ -59,17 +60,55 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
   const keyboard = useKeyboardInset();
   const pageRef = useRef<HTMLDivElement>(null);
 
-  // Left-edge swipe: while held, the page follows the finger one to one.
-  const [swipe, setSwipe] = useState<{ x: number; opacity: number; snapping: boolean } | null>(null);
+  // The editor mounts one frame after the page starts to slide: the commit that begins the push stays small
+  // (the compositor keeps the slide going while BlockNote builds itself).
+  const bodyReady = useAfterFirstPaint();
+  useSceneHold(MOTION_MS.push);
+  useLayoutEffect(() => {
+    flagMoving(pageRef.current, MOTION_MS.push);
+  }, []);
+
+  // Left-edge swipe: while held, the page follows the finger one to one. The finger moves the page through
+  // CSS variables written straight to the element (and to the shell underneath), so a pointer move does not
+  // re-render this page; React state only records the mode (none / swiping / snapping).
+  const [swipeMode, setSwipeMode] = useState<"swiping" | "snapping" | null>(null);
   const swipeStart = useRef<{ id: number; x: number; y: number; time: number; active: boolean } | null>(null);
   const snapTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(snapTimer.current), []);
+  const shellRef = useRef<HTMLElement | null>(null);
+  /** Page offset and dim, plus the shell underneath (parallax follows the page). */
+  function moveSwipe(x: number, opacity: number, progress: number, motion: "drag" | "settle" | null) {
+    const page = pageRef.current;
+    if (page) {
+      page.style.setProperty("--swipe-x", `${x}px`);
+      page.style.setProperty("--swipe-opacity", String(opacity));
+    }
+    const shell = (shellRef.current ??= document.querySelector<HTMLElement>(".app-viewport"));
+    if (!shell) return;
+    if (motion) shell.dataset.taskMotion = motion;
+    else delete shell.dataset.taskMotion;
+    const at = behindAt(progress);
+    shell.style.setProperty("--behind-x", `${at.x.toFixed(2)}%`);
+    shell.style.setProperty("--behind-o", at.opacity.toFixed(3));
+  }
+  function endSwipeMotion() {
+    const page = pageRef.current;
+    page?.style.removeProperty("--swipe-x");
+    page?.style.removeProperty("--swipe-opacity");
+  }
+  useEffect(
+    () => () => {
+      window.clearTimeout(snapTimer.current);
+      endSwipeMotion();
+    },
+    [],
+  );
   // Reopening during the slide-out reuses this instance (same key). Drop the
   // committed swipe offset or the page stays translated and dimmed for good.
   useEffect(() => {
     if (closing) return;
     window.clearTimeout(snapTimer.current);
-    setSwipe(null);
+    setSwipeMode(null);
+    endSwipeMotion();
   }, [closing]);
 
   useEffect(() => {
@@ -87,10 +126,20 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
 
   /** A gesture that did not commit settles back with the same short spring. */
   function snapBack() {
-    setSwipe({ x: 0, opacity: 1, snapping: true });
+    setSwipeMode("snapping");
+    moveSwipe(0, 1, 0, "settle");
     window.clearTimeout(snapTimer.current);
     snapTimer.current = window.setTimeout(
-      () => setSwipe(null),
+      () => {
+        setSwipeMode(null);
+        endSwipeMotion();
+        const shell = shellRef.current;
+        if (shell) {
+          delete shell.dataset.taskMotion;
+          shell.style.removeProperty("--behind-x");
+          shell.style.removeProperty("--behind-o");
+        }
+      },
       prefersReducedMotion() ? 0 : MOTION_MS.slow,
     );
   }
@@ -142,7 +191,8 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
       e.preventDefault();
     }
-    setSwipe({ x: dx, opacity: 1 - progress * 0.12, snapping: false });
+    setSwipeMode("swiping");
+    moveSwipe(dx, 1 - progress * 0.12, progress, "drag");
   }
 
   function onSwipeCancel(e: ReactPointerEvent<HTMLDivElement>) {
@@ -162,7 +212,8 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
     const velocityX = dx / Math.max(1, e.timeStamp - start.time);
     if (shouldCommitSwipe(dx, dy, window.innerWidth, velocityX)) {
       // Hold the current offset: App's slide-out starts from exactly here.
-      setSwipe({ x: dx, opacity: 1, snapping: false });
+      setSwipeMode("swiping");
+      moveSwipe(dx, 1, swipeBackProgress(dx, dy, window.innerWidth) || 0, "drag");
       goBack();
     } else {
       snapBack();
@@ -171,14 +222,12 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
 
   const pageStyle = {
     paddingBottom: keyboard ? BAR_SPACE + keyboard : `calc(${BAR_SPACE}px + var(--safe-bottom))`,
-    "--swipe-x": `${swipe?.x ?? 0}px`,
-    "--swipe-opacity": swipe?.opacity ?? 1,
   } as CSSProperties;
   const swipeClass = closing
     ? ""
-    : swipe?.snapping
+    : swipeMode === "snapping"
       ? " is-snapping"
-      : swipe
+      : swipeMode
         ? " is-swiping"
         : "";
 
@@ -206,7 +255,7 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
           </button>
         </div>
       </div>
-      {task ? (
+      {!bodyReady ? null : task ? (
         <TaskDocument key={task.id} task={task} keyboard={keyboard} pageRef={pageRef} closing={closing} />
       ) : (
         <div className="mx-auto max-w-[720px] px-4 pt-16 text-muted">This task no longer exists.</div>

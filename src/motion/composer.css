@@ -8,12 +8,12 @@
    Enter has no fill mode: once it ends there is no transform left on the
    page, so the fixed keyboard bar keeps working on iOS. */
 .task-page {
-  animation: task-page-in var(--motion) var(--ease-out);
+  animation: task-page-in var(--motion-push) var(--ease-ios);
   /* The edge swipe locks to x in JS; let the browser keep vertical scrolling. */
   touch-action: pan-y;
 }
 .task-page--closing {
-  animation: task-page-out var(--motion) var(--ease-in) forwards;
+  animation: task-page-out var(--motion-slow) var(--ease-ios) forwards;
   pointer-events: none;
 }
 @keyframes task-page-in {
@@ -33,7 +33,31 @@
 .task-page.is-snapping {
   transform: translateX(0);
   opacity: 1;
-  transition: transform var(--motion-slow) var(--ease-spring), opacity var(--motion-slow) var(--ease-out);
+  transition: transform var(--motion-slow) var(--ease-ios), opacity var(--motion-slow) var(--ease-ios);
+}
+
+/* The day underneath the note: parallaxed and dimmed like the page under a menu push. AppShell sets the
+   attribute, and TaskPage drives --behind-x / --behind-o while the edge swipe follows the finger. */
+.app-viewport[data-task-motion="push"] {
+  animation: behind-push var(--motion-push) var(--ease-ios);
+}
+.app-viewport[data-task-motion="pop"] {
+  animation: behind-pop var(--motion-slow) var(--ease-ios);
+}
+.app-viewport[data-task-motion="drag"] {
+  transform: translateX(var(--behind-x, var(--push-parallax)));
+  opacity: var(--behind-o, 0.5);
+}
+.app-viewport[data-task-motion="settle"] {
+  transform: translateX(var(--push-parallax));
+  opacity: 0.5;
+  transition: transform var(--motion-slow) var(--ease-ios), opacity var(--motion-slow) var(--ease-ios);
+}
+.task-page.is-moving,
+.task-page--closing,
+.task-page.is-swiping,
+.task-page.is-snapping {
+  will-change: transform;
 }
 
 /* ── Keyboard bar ─────────────────────────────────────────────────────────
