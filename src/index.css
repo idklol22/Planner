@@ -142,10 +142,25 @@ button {
     inset 0 1px 0 color-mix(in srgb, var(--color-ink) 9%, transparent),
     0 -1px 0 color-mix(in srgb, var(--border-strong) 45%, transparent),
     var(--sheet-lift);
-  background: color-mix(in srgb, var(--surface-2) 94%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
-  backdrop-filter: blur(18px) saturate(1.15);
+  /* Solid, with no backdrop blur: behind a flat theme the blur is invisible,
+     yet it is re-rendered every frame the sheet moves on iOS, and a see-through
+     sheet would show the month rows it slides over. Only scene themes (below)
+     turn translucent, with a light blur. */
+  background: var(--surface-2);
   color: var(--color-ink);
+}
+/* Pulled by a finger or settling: promoted only now, and its surface runs on
+   below the bottom edge so nothing shows beneath it when it slides up. */
+.sheet[data-folding="true"] {
+  will-change: transform;
+}
+.sheet[data-folding="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto 0;
+  height: 100vh;
+  background: inherit;
+  pointer-events: none;
 }
 html[data-theme="blue"] .sheet {
   --sheet-lift: 0 -10px 32px rgb(40 70 140 / 0.09);

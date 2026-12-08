@@ -10,17 +10,32 @@ async function css(): Promise<string> {
 }
 
 describe("the one content sheet", () => {
-  it("defines one opaque, blurred surface with 28px top corners and a lit edge", async () => {
+  it("defines one solid surface with 28px top corners and a lit edge", async () => {
     const styles = await css();
     const sheet = /\.sheet\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
     expect(sheet).not.toContain("border-top:");
     expect(sheet).toContain("border-radius: 28px 28px 0 0");
     expect(sheet).toContain("inset 0 1px 0 color-mix(");
-    expect(sheet).toContain("color-mix(in srgb, var(--surface-2) 94%, transparent)");
-    expect(sheet).toContain("backdrop-filter: blur(");
-    // Light and high-contrast themes get a fully solid surface.
+    expect(sheet).toContain("background: var(--surface-2)");
     expect(styles).toContain('html[data-theme="contrast"] .sheet');
-    expect(styles).toContain("background: var(--surface-2)");
+  });
+
+  it("blurs only on scene themes: a flat theme's sheet costs nothing to composite", async () => {
+    const styles = await css();
+    const sheet = /\.sheet\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
+    expect(sheet).not.toContain("backdrop-filter");
+    expect(sheet).not.toContain("will-change");
+    const scene = /html\[data-scene="1"\] \.sheet\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
+    expect(scene).toContain("backdrop-filter: blur(2px)");
+    expect(scene).toContain("color-mix(in srgb, var(--surface-2) 49%, transparent)");
+  });
+
+  it("promotes the sheet only while it is pulled, and keeps its surface under its bottom edge", async () => {
+    const styles = await css();
+    expect(/\.sheet\[data-folding="true"\]\s*\{([^}]*)\}/.exec(styles)?.[1]).toContain("will-change: transform");
+    const tail = /\.sheet\[data-folding="true"\]::after\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
+    expect(tail).toContain("height: 100vh");
+    expect(tail).toContain("background: inherit");
   });
 
   it("keeps menu page content on a sheet but the header on the background", async () => {
