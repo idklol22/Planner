@@ -176,3 +176,24 @@ export function sharedNotesFor(notes: SharedNote[], target: SharedProfile): Shar
     .filter((note) => !note.deletedAt && note.target === target)
     .sort((a, b) => String(a.updatedAt ?? "").localeCompare(String(b.updatedAt ?? "")));
 }
+
+/** Display label for a note author. The hub stores the author's profile id;
+ *  anything unrecognised is shown as-is rather than guessed. */
+export function noteAuthorLabel(author: string): string {
+  return author === "me" || author === "her" ? profileLabel(author) : author;
+}
+
+/** Notes addressed to `own`, newest first, deleted ones hidden. */
+export function notesForMe(notes: SharedNote[], own: SharedProfile): SharedNote[] {
+  return sharedNotesFor(notes, own).reverse();
+}
+
+/** Short "8 Dec, 14:05" stamp; empty when the date is unusable. */
+export function formatNoteStamp(iso: string | undefined): string {
+  const d = new Date(iso ?? "");
+  if (Number.isNaN(d.getTime())) return "";
+  const month = d.toLocaleString("en-GB", { month: "short" });
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${d.getDate()} ${month}, ${hh}:${mm}`;
+}

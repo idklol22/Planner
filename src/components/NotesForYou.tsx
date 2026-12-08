@@ -1,0 +1,91 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  formatNoteStamp,
+  noteAuthorLabel,
+  normalizeSharedView,
+  notesForMe,
+  type SharedNote,
+} from "../shared/model";
+import { useSync } from "../state/sync";
+
+export const NOTES_FOR_ME_KEY = "planner.notesForMe.v1";
+
+export function readCachedNotes(storage: Pick<Storage, "getItem"> = localStorage): SharedNote[] {
+  try {
+    const raw = JSON.parse(storage.getItem(NOTES_FOR_ME_KEY) ?? "[]");
+    return Array.isArray(raw) ? (raw as SharedNote[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Read-only list; renders nothing when there are no notes. */
+export function NotesList({ notes }: { notes: SharedNote[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <section className="mt-6 px-1" aria-label="Notes for you">
+      <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+        Notes for you
+      </h2>
+      {notes.map((note) => {
+        const stamp = formatNoteStamp(note.createdAt);
+        return (
+          <div key={note.id} className="border-b border-line-2 py-2.5">
+            <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
+              {note.text}
+            </div>
+            <div className="mt-1 text-[11px] text-muted">
+              From {noteAuthorLabel(note.author)}
+              {stamp ? ` · ${stamp}` : ""}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+export function NotesForYou() {
+  const { client, configured, currentProfile, status } = useSync();
+  const own = currentProfile();
+  const [notes, setNotes] = useState<SharedNote[]>(() => readCachedNotes());
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const bump = () => {
+      if (document.visibilityState !== "hidden") setTick((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", bump);
+    window.addEventListener("focus", bump);
+    return () => {
+      document.removeEventListener("visibilitychange", bump);
+      window.removeEventListener("focus", bump);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!client || !configured) return;
+    let live = true;
+    client
+      .sharedView(own)
+      .then((view) => {
+        if (!live) return;
+        const mine = notesForMe(normalizeSharedView(view).notes, own);
+        setNotes(mine);
+        try {
+          localStorage.setItem(NOTES_FOR_ME_KEY, JSON.stringify(mine));
+        } catch {
+          /* cache is best-effort */
+        }
+      })
+      .catch(() => {
+        /* keep the cached list */
+      });
+    return () => {
+      live = false;
+    };
+  }, [client, configured, own, tick, status.lastSyncedAt]);
+
+  const shown = useMemo(() => (configured ? notesForMe(notes, own) : []), [configured, notes, own]);
+  return <NotesList notes={shown} />;
+}

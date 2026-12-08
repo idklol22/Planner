@@ -58,6 +58,7 @@ import { useToast } from "../state/toast";
 import { Calendar, type CalendarMode } from "./Calendar";
 import { CalorieBar } from "./CalorieBar";
 import { ProfileSwitcher } from "./ProfileSwitcher";
+import { NotesForYou } from "./NotesForYou";
 import { DeadlinesCard } from "./DeadlinesCard";
 import { TaskMark } from "./TaskMark";
 import { HabitEditor } from "./HabitEditor";
@@ -1177,6 +1178,8 @@ export function DayView({
           <div className="mt-3">
             <CalorieBarM date={day} />
           </div>
+
+          <NotesForYou />
         </div>
       </div>
 

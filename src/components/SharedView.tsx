@@ -7,6 +7,7 @@ import {
   groupSharedTasks,
   isSharedCategory,
   normalizeSharedView,
+  noteAuthorLabel,
   otherProfile,
   profileLabel,
   sharedGoalLabel,
@@ -490,7 +491,7 @@ export function SharedView({
                       <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
                         {note.text}
                       </div>
-                      <div className="mt-1 text-[11px] text-muted">From {note.author}</div>
+                      <div className="mt-1 text-[11px] text-muted">From {noteAuthorLabel(note.author)}</div>
                     </div>
                   ))
                 )}
