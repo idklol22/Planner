@@ -162,3 +162,68 @@ export function heightDiffers(a: number | null, b: number | null): boolean {
 export function pageInFlow(mode: CalendarMode, page: CalendarMode): boolean {
   return mode === page;
 }
+
+/* ── Pull-the-sheet fold and the paging carousel ──────────────────────────── */
+
+/** The iOS sheet curve: quick to start, a long soft landing. Every settle uses it. */
+export const SHEET_CURVE = "cubic-bezier(0.32, 0.72, 0, 1)";
+/** Duration of an unhurried settle; a flick shortens it. */
+export const SHEET_MS = 400;
+/** The quickest a settle may be, however hard the flick. */
+export const SHEET_MS_MIN = 240;
+/** A carousel release faster than this (px/ms) pages even a short drag. */
+export const PAGE_FLICK = 0.35;
+/** A carousel drag past this share of the width pages without a flick. */
+export const PAGE_COMMIT_RATIO = 0.25;
+
+/** How long a settle takes: the full sheet duration, or less when the finger
+ *  was already moving that way, so the release carries its speed on. */
+export function settleDuration(distance: number, velocity: number): number {
+  const speed = Math.abs(velocity);
+  if (speed < MODE_FLICK || !(distance > 0)) return SHEET_MS;
+  return Math.round(Math.min(SHEET_MS, Math.max(SHEET_MS_MIN, (distance / speed) * 1.6)));
+}
+
+/** Pixels the sheet sits away from its laid-out spot while the fold is at
+ *  `progress` (0 = week, 1 = month). The layout stays frozen until the settle
+ *  ends, so only this offset moves, and it is a compositor-only transform. */
+export function foldOffset(progress: number, layoutProgress: number, range: number): number {
+  return range > 0 ? (progress - layoutProgress) * range : 0;
+}
+
+export interface FoldPaint {
+  weekY: number;
+  weekOpacity: number;
+  /** Opacity of the week strip's own weekday letters. */
+  weekLetters: number;
+  monthY: number;
+  monthOpacity: number;
+}
+
+/** What the two pages look like at fold progress `p`. The week's row slides
+ *  down into its month row (`offset` px) while the other weeks fade in around
+ *  it. Overshoot from a rubber-banded drag is clamped: pages never leave 0..1. */
+export function foldPaint(p: number, offset: number): FoldPaint {
+  const q = Math.min(1, Math.max(0, p));
+  return {
+    weekY: offset * q,
+    weekOpacity: 1 - Math.min(1, q * 1.6),
+    weekLetters: Math.max(0, 1 - q * 6),
+    monthY: -offset * (1 - q),
+    monthOpacity: Math.min(1, Math.max(0, (q - 0.1) / 0.9)),
+  };
+}
+
+/** A carousel drag moves the track 1:1, but never further than one page. */
+export function clampTrack(dx: number, width: number): number {
+  return Math.max(-width, Math.min(width, dx));
+}
+
+/** Where a released carousel drag lands: -1 previous, 1 next, 0 back to centre.
+ *  A flick decides by direction; otherwise it takes a quarter of the width. */
+export function pageSettleStep(dx: number, width: number, velocity: number): PageStep {
+  if (!(width > 0)) return 0;
+  if (Math.abs(velocity) >= PAGE_FLICK && dx !== 0) return velocity < 0 ? 1 : -1;
+  if (Math.abs(dx) >= width * PAGE_COMMIT_RATIO) return dx < 0 ? 1 : -1;
+  return 0;
+}

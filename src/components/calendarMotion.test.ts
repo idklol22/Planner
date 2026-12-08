@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   activeHeight,
+  clampTrack,
+  foldOffset,
+  foldPaint,
+  PAGE_COMMIT_RATIO,
+  PAGE_FLICK,
+  pageSettleStep,
+  settleDuration,
+  SHEET_CURVE,
+  SHEET_MS,
+  SHEET_MS_MIN,
   heightDiffers,
   isTapMovement,
   claimsModeDrag,
@@ -201,13 +211,37 @@ describe("measured calendar height", () => {
 });
 
 describe("calendar stylesheet", () => {
-  it("does not use fr rows to collapse the calendar", async () => {
+  it("does not use fr rows to collapse the calendar, and never animates its height", async () => {
     const styles = await calendarCss();
     const pages = /\.cal-pages\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
     expect(pages).not.toMatch(/\b\d+(?:\.\d+)?fr\b/);
     expect(styles).not.toMatch(/\.cal-pages\[data-mode[^\]]*\]\s*\{[^}]*\b\d+(?:\.\d+)?fr\b/);
     expect(pages).toContain("position: relative");
-    expect(styles).toContain("transition: height 380ms cubic-bezier(0.32, 0.72, 0, 1)");
+    expect(pages).toContain("isolation: isolate");
+    expect(styles).not.toMatch(/transition:\s*height/);
+    expect(styles).not.toContain("data-measured");
+  });
+
+  it("lifts the clip only while the fold runs, and keeps the header uncovered", async () => {
+    const styles = await calendarCss();
+    const fold = /\.cal-pages\[data-fold\]\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
+    expect(fold).toContain("overflow: visible");
+    expect(fold).toContain("clip-path: inset(0 0 -100vh 0)");
+    const promoted = /\.cal-pages\[data-fold\] \.cal-page\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
+    expect(promoted).toContain("will-change: transform, opacity");
+    // Layers are not promoted at rest.
+    const page = /\.cal-page\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
+    expect(page).not.toContain("will-change");
+  });
+
+  it("pages as a three-panel carousel moved by transform alone, with no fade", async () => {
+    const styles = await calendarCss();
+    const track = /\.cal-track\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
+    expect(track).toContain("display: flex");
+    expect(track).toContain("translate3d(-100%, 0, 0)");
+    expect(/\.cal-panel\s*\{([^}]*)\}/.exec(styles)?.[1]).toContain("flex: 0 0 100%");
+    expect(styles).not.toContain("cal-enter");
+    expect(styles).not.toContain("cal-exit");
   });
 
   it("takes the inactive page out of flow, hit testing and the accessibility tree", async () => {
@@ -218,5 +252,85 @@ describe("calendar stylesheet", () => {
     expect(inactive).toContain("position: absolute");
     expect(inactive).toContain("pointer-events: none");
     expect(inactive).toContain("visibility: hidden");
+  });
+});
+
+describe("fold paint and settle", () => {
+  it("uses the iOS sheet curve and a 380-420ms settle", () => {
+    expect(SHEET_CURVE).toBe("cubic-bezier(0.32, 0.72, 0, 1)");
+    expect(SHEET_MS).toBeGreaterThanOrEqual(380);
+    expect(SHEET_MS).toBeLessThanOrEqual(420);
+  });
+
+  it("settles in full time unless the release was a flick, which carries its speed on", () => {
+    expect(settleDuration(200, 0)).toBe(SHEET_MS);
+    expect(settleDuration(200, MODE_FLICK - 0.01)).toBe(SHEET_MS);
+    expect(settleDuration(0, 2)).toBe(SHEET_MS);
+    const flick = settleDuration(200, 1);
+    expect(flick).toBeLessThan(SHEET_MS);
+    expect(flick).toBeGreaterThanOrEqual(SHEET_MS_MIN);
+    expect(settleDuration(200, -1)).toBe(flick);
+    expect(settleDuration(10, 5)).toBe(SHEET_MS_MIN);
+  });
+
+  it("moves the sheet by the progress it has travelled from the laid-out spot", () => {
+    expect(foldOffset(0.5, 0, 280)).toBeCloseTo(140);
+    expect(foldOffset(1, 0, 280)).toBeCloseTo(280);
+    // Laid out as a month: closing pulls the sheet up (negative).
+    expect(foldOffset(0, 1, 280)).toBeCloseTo(-280);
+    expect(foldOffset(1, 1, 280)).toBe(0);
+    expect(foldOffset(0.5, 0, 0)).toBe(0);
+    // A rubber-banded drag overshoots a little.
+    expect(foldOffset(1.1, 0, 200)).toBeCloseTo(220);
+  });
+
+  it("slides the week row into its month row while the month fades in", () => {
+    const week = foldPaint(0, 80);
+    expect(week).toMatchObject({ weekY: 0, weekOpacity: 1, weekLetters: 1, monthOpacity: 0 });
+    expect(week.monthY).toBeCloseTo(-80);
+    const month = foldPaint(1, 80);
+    expect(month.weekY).toBeCloseTo(80);
+    expect(month.weekOpacity).toBe(0);
+    expect(month.weekLetters).toBe(0);
+    expect(month.monthY).toBeCloseTo(0);
+    expect(month.monthOpacity).toBe(1);
+    const mid = foldPaint(0.5, 80);
+    expect(mid.weekY).toBeCloseTo(40);
+    expect(mid.monthOpacity).toBeGreaterThan(0);
+    expect(mid.monthOpacity).toBeLessThan(1);
+  });
+
+  it("never paints the pages outside week..month, even when the drag overshoots", () => {
+    expect(foldPaint(1.2, 80)).toEqual(foldPaint(1, 80));
+    expect(foldPaint(-0.2, 80)).toEqual(foldPaint(0, 80));
+  });
+});
+
+describe("carousel paging", () => {
+  const W = 390;
+
+  it("keeps the track within one page of centre", () => {
+    expect(clampTrack(120, W)).toBe(120);
+    expect(clampTrack(-900, W)).toBe(-W);
+    expect(clampTrack(900, W)).toBe(W);
+  });
+
+  it("commits past a quarter of the width, and springs back below it", () => {
+    expect(PAGE_COMMIT_RATIO).toBe(0.25);
+    expect(pageSettleStep(-(W * 0.25), W, 0)).toBe(1);
+    expect(pageSettleStep(-(W * 0.25 - 1), W, 0)).toBe(0);
+    expect(pageSettleStep(W * 0.25, W, 0)).toBe(-1);
+    expect(pageSettleStep(W * 0.1, W, 0)).toBe(0);
+  });
+
+  it("pages a short drag on a flick, in the direction of the flick", () => {
+    expect(pageSettleStep(-20, W, -PAGE_FLICK)).toBe(1);
+    expect(pageSettleStep(20, W, PAGE_FLICK)).toBe(-1);
+    expect(pageSettleStep(-20, W, -(PAGE_FLICK - 0.05))).toBe(0);
+  });
+
+  it("does nothing without a width or a drag", () => {
+    expect(pageSettleStep(-100, 0, -1)).toBe(0);
+    expect(pageSettleStep(0, W, -1)).toBe(0);
   });
 });
