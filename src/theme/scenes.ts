@@ -27,6 +27,74 @@ interface LoopHandle {
   setReduced(reduced: boolean): void;
 }
 
+// -- Busy gate: scenes yield the main thread to touches and UI transitions ------------------------
+/** The animated scenes are soft backgrounds behind blurred surfaces. On iOS every scene frame competes with
+ *  gestures and page pushes for the main thread, so drawing stops while a finger is down, while the app
+ *  reports a transition (`holdScenes`), and for `TOUCH_SETTLE_MS` after the last touch ends. Drawing resumes
+ *  by itself; the canvas simply keeps its last frame in the meantime. */
+export const TOUCH_SETTLE_MS = 400;
+let touching = 0;
+let holdUntil = 0;
+let gateTimer = 0;
+const gateListeners = new Set<() => void>();
+
+function gateOpen(): boolean {
+  return touching <= 0 && performance.now() >= holdUntil;
+}
+function wakeScenes() {
+  clearTimeout(gateTimer);
+  gateTimer = 0;
+  if (!gateOpen()) {
+    // Still held by a later deadline: check again when it passes.
+    if (touching <= 0) gateTimer = window.setTimeout(wakeScenes, Math.max(0, holdUntil - performance.now()) + 4);
+    return;
+  }
+  gateListeners.forEach((l) => l());
+}
+/** Stop scene drawing for `ms` (e.g. during a page push). Calls extend, never shorten, the hold. */
+export function holdScenes(ms: number): void {
+  holdUntil = Math.max(holdUntil, performance.now() + ms);
+  clearTimeout(gateTimer);
+  if (touching <= 0) gateTimer = window.setTimeout(wakeScenes, Math.max(0, holdUntil - performance.now()) + 4);
+}
+/** Pause until `resumeScenes()`; calls nest, so a finger and a transition can overlap. */
+export function pauseScenes(): void {
+  touching++;
+}
+/** Release one `pauseScenes()`; drawing restarts `delayMs` after the last release. */
+export function resumeScenes(delayMs = 0): void {
+  touching = Math.max(0, touching - 1);
+  if (touching > 0) return;
+  holdUntil = Math.max(holdUntil, performance.now() + delayMs);
+  clearTimeout(gateTimer);
+  gateTimer = window.setTimeout(wakeScenes, Math.max(0, holdUntil - performance.now()) + 4);
+}
+/** Pause while any finger is on the screen and for a moment after. Returns the cleanup. */
+export function trackTouchGate(target: Document | Window = window): () => void {
+  let fingers = 0;
+  const down = (e: Event) => {
+    const n = (e as TouchEvent).touches?.length ?? 1;
+    if (fingers === 0) pauseScenes();
+    fingers = Math.max(fingers, n);
+  };
+  const up = (e: Event) => {
+    const n = (e as TouchEvent).touches?.length ?? 0;
+    if (n > 0) return;
+    if (fingers > 0) resumeScenes(TOUCH_SETTLE_MS);
+    fingers = 0;
+  };
+  const opts = { passive: true, capture: true } as const;
+  target.addEventListener("touchstart", down, opts);
+  target.addEventListener("touchend", up, opts);
+  target.addEventListener("touchcancel", up, opts);
+  return () => {
+    target.removeEventListener("touchstart", down, opts);
+    target.removeEventListener("touchend", up, opts);
+    target.removeEventListener("touchcancel", up, opts);
+    if (fingers > 0) resumeScenes(0);
+  };
+}
+
 function loop(draw: (dt: number) => void, fps: number, animate: boolean): LoopHandle {
   let raf = 0;
   let last = 0;
@@ -35,6 +103,11 @@ function loop(draw: (dt: number) => void, fps: number, animate: boolean): LoopHa
   const tick = (t: number) => {
     raf = 0;
     if (dead || !running || document.hidden) return;
+    // A touch or a page transition is in flight: leave the frame alone; the gate wakes the loop afterwards.
+    if (!gateOpen()) {
+      last = 0;
+      return;
+    }
     if (t - last >= 1000 / fps) {
       draw(Math.min(0.2, last ? (t - last) / 1000 : 0.05));
       last = t;
@@ -42,7 +115,7 @@ function loop(draw: (dt: number) => void, fps: number, animate: boolean): LoopHa
     raf = requestAnimationFrame(tick);
   };
   const kick = () => {
-    if (running && !raf && !dead && !document.hidden) raf = requestAnimationFrame(tick);
+    if (running && !raf && !dead && !document.hidden && gateOpen()) raf = requestAnimationFrame(tick);
   };
   const pause = () => {
     running = false;
@@ -52,6 +125,7 @@ function loop(draw: (dt: number) => void, fps: number, animate: boolean): LoopHa
     draw(0);
   };
   document.addEventListener("visibilitychange", kick);
+  gateListeners.add(kick);
   if (running) kick();
   return {
     stop() {
@@ -59,6 +133,7 @@ function loop(draw: (dt: number) => void, fps: number, animate: boolean): LoopHa
       running = false;
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", kick);
+      gateListeners.delete(kick);
     },
     setReduced(reduced: boolean) {
       if (dead || !animate) return;

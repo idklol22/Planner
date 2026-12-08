@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useReducedMotion } from "../lib/motion";
-import { startScene, type SceneHandle } from "./scenes";
+import { startScene, trackTouchGate, type SceneHandle } from "./scenes";
 import { useThemeState } from "./store";
 import { THEMES } from "./themes";
 
@@ -27,7 +27,10 @@ export function Scene() {
       timer = window.setTimeout(() => handle.resize(), 150);
     };
     window.addEventListener("resize", onResize);
+    // Frames go to the finger first: no scene drawing while touching, nor for a moment after.
+    const untrack = trackTouchGate();
     return () => {
+      untrack();
       clearTimeout(timer);
       window.removeEventListener("resize", onResize);
       handle.stop();
