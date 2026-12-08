@@ -382,3 +382,23 @@ describe("library ordering", () => {
     expect(sorted.map((m) => m.id)).toEqual(["a", "c", "n"]);
   });
 });
+
+
+describe("start() re-arms the engine", () => {
+  it("pulls and pushes queued ops after start()", async () => {
+    const s = setup();
+    s.outbox.enqueue({ table: "task", row: taskToRow(makeTask(TODAY, "Queued", 0)) });
+    s.controller.start(3_600_000);
+    await s.controller.engine.syncNow();
+    expect(s.client.push).toHaveBeenCalled();
+    expect(s.client.pull).toHaveBeenCalled();
+    s.client.push.mockClear();
+    s.outbox.enqueue({ table: "task", row: taskToRow(makeTask(TODAY, "Later", 1)) });
+    await s.controller.engine.push();
+    expect(s.client.push).toHaveBeenCalledTimes(1);
+    s.controller.stop();
+    s.client.pull.mockClear();
+    await s.controller.engine.syncNow();
+    expect(s.client.pull).not.toHaveBeenCalled();
+  });
+});

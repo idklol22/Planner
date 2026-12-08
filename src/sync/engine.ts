@@ -150,6 +150,13 @@ export class SyncEngine {
     }
   }
 
+  /** Re-arm after stop() WITHOUT the engine's own interval or listeners, for a
+   *  caller (the controller) that already drives periodic sync through
+   *  syncNow(). Without this a stopped engine stays inert. */
+  resume(): void {
+    this.stopped = false;
+  }
+
   stop(): void {
     // Permanent until start(): anything that still holds this engine (a stale
     // debounce timer, a retry) can no longer push or pull on any identity.

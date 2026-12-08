@@ -359,6 +359,9 @@ export class SyncController {
   start(intervalMs: number): void {
     this.stop();
     this.stopped = false;
+    // stop() above also stopped the engine permanently; re-arm it (no second
+    // timer: kick() drives periodic sync) or push/pull would silently no-op.
+    this.engine.resume();
     this.timer = setInterval(this.kick, intervalMs);
     if (typeof window !== "undefined") window.addEventListener("online", this.kick);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.kick);
