@@ -9,6 +9,8 @@ import { useSync } from "../state/sync";
 import { subscribePartnerView } from "./bus";
 import { advanceNotifyClock, notifyNow } from "./clock";
 import { handlePartnerView, syncReminders } from "./controller";
+import { PartnerQueue } from "./partner";
+import { absorbRunnerState, configureRunner, pushRunnerState } from "./runnerBridge";
 import { getNotifier, setNotifierForTests, type Notifier, type NotifierRequest } from "./notifier";
 import { useNotifySettings } from "./useNotifySettings";
 
@@ -55,7 +57,19 @@ export function useNotifications(): void {
   settingsRef.current = settings;
   useEffect(() => {
     return subscribePartnerView((view, at) => {
-      void handlePartnerView(getNotifier(), self, view, settingsRef.current, at);
+      void (async () => {
+        const queue = new PartnerQueue(self);
+        await absorbRunnerState(queue); // what the runner announced while we were away
+        await handlePartnerView(getNotifier(), self, view, settingsRef.current, at, queue);
+        await pushRunnerState(queue); // and tell it what we just announced
+      })();
     });
   }, [self]);
+
+  // The runner needs the hub url, token and settings; refresh them on change.
+  const { config } = sync;
+  useEffect(() => {
+    if (!sync.configured) return;
+    void configureRunner(config, self, settings);
+  }, [config, sync.configured, self, settings]);
 }

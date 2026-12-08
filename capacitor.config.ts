@@ -1,3 +1,4 @@
+/// <reference types="@capacitor/background-runner" />
 import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
@@ -13,6 +14,18 @@ const config: CapacitorConfig = {
   ios: {
     contentInset: "never",
     backgroundColor: "#000000",
+  },
+  plugins: {
+    // Partner-activity check while the app is closed. iOS runs it when the
+    // system allows (not on a schedule); Android at best every 15 minutes.
+    BackgroundRunner: {
+      label: "dev.planner.app.check",
+      src: "runners/background.js",
+      event: "check",
+      repeat: true,
+      interval: 30,
+      autoStart: true,
+    },
   },
 };
 

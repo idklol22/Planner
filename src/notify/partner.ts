@@ -178,6 +178,31 @@ export class PartnerQueue {
     return fresh.length;
   }
 
+  /** The persisted state, for handing to the background runner. */
+  exportState(): PartnerQueueState {
+    return { ...this.state, items: [...this.state.items], notified: [...this.state.notified] };
+  }
+
+  /** Merges what the background runner knows (it may have announced things
+   *  while the app was closed): announced ids are never announced again, and
+   *  the later of the two last-notice times wins. */
+  absorb(remote: unknown): void {
+    const other = reviveQueueState(remote);
+    const notified = [...new Set([...this.state.notified, ...other.notified])].slice(-NOTIFIED_CAP);
+    const seen = new Set(notified);
+    const items: PartnerQueueItem[] = [];
+    for (const item of [...this.state.items, ...other.items]) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      items.push(item);
+    }
+    const a = this.state.lastShownAt;
+    const b = other.lastShownAt;
+    const lastShownAt = a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : (a ?? b);
+    this.state = { items, lastShownAt, notified };
+    this.persist();
+  }
+
   /** What a notice would say if the queue were flushed now, without flushing
    *  it. Used to schedule the deferred (batched) notice; null when empty. */
   peek(): NotifyMessage | null {

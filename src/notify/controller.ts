@@ -38,21 +38,24 @@ export async function syncReminders(
  *  while the app was closed can still be diffed. */
 export const PARTNER_SNAPSHOT_KEY = "planner.notify.snapshot.v1";
 
-interface Snapshot {
+export interface Snapshot {
   date: ISODate;
+  /** ISO time saved; the newer of the app's and the runner's copy wins. */
+  savedAt?: string;
   tasks: { id: string; title: string; date: string; done: boolean; parentId?: string | null }[];
 }
 
-function reduce(view: SharedViewData, today: ISODate): Snapshot {
+function reduce(view: SharedViewData, today: ISODate, now: Date): Snapshot {
   return {
     date: today,
+    savedAt: now.toISOString(),
     tasks: view.tasks
       .filter((t) => t.date === today && !t.deletedAt && !t.archivedAt)
       .map((t) => ({ id: t.id, title: t.title, date: t.date, done: t.done === true, parentId: t.parentId })),
   };
 }
 
-function loadSnapshot(): Snapshot | null {
+export function loadSnapshot(): Snapshot | null {
   try {
     const raw = localStorage.getItem(PARTNER_SNAPSHOT_KEY);
     const parsed = raw ? (JSON.parse(raw) as Snapshot) : null;
@@ -62,7 +65,7 @@ function loadSnapshot(): Snapshot | null {
   }
 }
 
-function saveSnapshot(snapshot: Snapshot): void {
+export function saveSnapshot(snapshot: Snapshot): void {
   try {
     localStorage.setItem(PARTNER_SNAPSHOT_KEY, JSON.stringify(snapshot));
   } catch {
@@ -85,7 +88,7 @@ export async function handlePartnerView(
 ): Promise<void> {
   const today = toISODate(now);
   const previous = loadSnapshot();
-  const next = reduce(view, today);
+  const next = reduce(view, today, now);
   saveSnapshot(next);
   if (!settings.partner) {
     await notifier.cancel([PARTNER_ID]);
