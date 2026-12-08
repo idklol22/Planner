@@ -48,8 +48,8 @@ In **Settings → Cloud / Hub**:
 - **Device token:** the token minted for this device (`her Mac` on the Mac,
   `her Android` on the phone). Tokens are shown once; keep them safe.
 - Press **Test connection**, then **Save**.
-- **Settings → This device is** switches to **her** by itself once the hub
-  answers (the token decides it). If it still says "me", select **her**.
+- **Settings → This device is** switches to **SA** by itself once the hub
+  answers (the token decides it). If it still says "SJ", select **SA**.
 
 The token stays in this browser/app only. To revoke a device later, run in the Supabase SQL
 editor, using the **device id printed by the mint script** (not the name — names are not unique):
@@ -73,7 +73,7 @@ cd android
 The APK appears at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 Open the app → Settings → enter the **Hub URL** and the **her Android** token →
-press **Save**; the profile switches to **her** by itself. After a successful sync, add the **Shared day**
+press **Save**; the profile switches to **SA** by itself. After a successful sync, add the **Shared day**
 home-screen widget from the launcher; it shows the other person's shared
 categories and completed-task counts.
 

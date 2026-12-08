@@ -121,7 +121,7 @@ describe("sharedWidgetSnapshot", () => {
     expect(snapshot).toEqual({
       date: DATE,
       profile: "other",
-      heading: "Their day",
+      heading: "SA's day",
       tasks: [],
       categories: [
         { name: "Study", done: 1, total: 2 },
@@ -135,7 +135,7 @@ describe("sharedWidgetSnapshot", () => {
     expect(sharedWidgetSnapshot(emptySharedView(), "her", DATE)).toEqual({
       date: DATE,
       profile: "other",
-      heading: "Their day",
+      heading: "SA's day",
       tasks: [],
       categories: [],
       notes: [],

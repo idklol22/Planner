@@ -112,11 +112,10 @@ describe("profile arrow keys", () => {
 });
 
 describe("privacy target copy", () => {
-  it("names the view relative to the device owner instead of hardcoding her", () => {
-    expect(privacyViewLabel("me", "me")).toBe("my view");
-    expect(privacyViewLabel("her", "me")).toBe("their view");
-    // On a "her" device the labels flip with the owner.
-    expect(privacyViewLabel("her", "her")).toBe("my view");
-    expect(privacyViewLabel("me", "her")).toBe("their view");
+  it("names the view with the fixed profile initials on every device", () => {
+    expect(privacyViewLabel("me", "me")).toBe("SJ's view");
+    expect(privacyViewLabel("her", "me")).toBe("SA's view");
+    expect(privacyViewLabel("her", "her")).toBe("SA's view");
+    expect(privacyViewLabel("me", "her")).toBe("SJ's view");
   });
 });

@@ -20,6 +20,7 @@ import { activeCategories } from "../domain/tasks";
 import type { AppData } from "../domain/model";
 import {
   groupSharedTasks,
+  profileLabel,
   sharedNotesFor,
   tasksForSharedDate,
   type SharedProfile,
@@ -226,7 +227,7 @@ export function sharedWidgetSnapshot(
   return {
     date,
     profile: "other",
-    heading: "Their day",
+    heading: `${profileLabel(profile)}'s day`,
     // An empty list keeps older widget parsers from showing yesterday's self
     // tasks while the other profile is on screen.
     tasks: [],

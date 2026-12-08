@@ -3,7 +3,7 @@
  *  checked the same way as sheet-ui.test.ts: against the shipped source. */
 
 import { describe, expect, it } from "vitest";
-import { profileLabel } from "./ProfileSwitcher";
+import { profileLabel } from "../shared/model";
 
 async function source(path: string): Promise<string> {
   const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
@@ -29,14 +29,12 @@ describe("profile circles", () => {
     expect(s).toContain("event.stopPropagation();"); // keep the day's arrow shortcuts from firing too
     expect(s).toContain("onChange(SHARED_PROFILES[next]);");
     expect(s).toContain("aria-pressed={active}");
-    expect(s).toContain('aria-label={`View ${label} profile`}');
+    expect(s).toContain("aria-label={`View ${label}'s day`}");
   });
 
-  it("names the circles relative to the device and uses the theme token", async () => {
-    expect(profileLabel("me", "me")).toBe("self");
-    expect(profileLabel("her", "me")).toBe("other");
-    expect(profileLabel("her", "her")).toBe("self");
-    expect(profileLabel("me", "her")).toBe("other");
+  it("labels the circles with fixed initials and uses the theme token", async () => {
+    expect(profileLabel("me")).toBe("SJ");
+    expect(profileLabel("her")).toBe("SA");
     const s = await switcher();
     expect(s).toContain("ui-press");
     expect(s).toContain("transition-colors");
@@ -79,7 +77,7 @@ describe("switching profiles", () => {
     expect(s).toContain("<SharedView");
 
     const v = await day();
-    expect(v).toContain("<ProfileSwitcher value={profile} self={self} onChange={onProfile} />");
+    expect(v).toContain("<ProfileSwitcher value={profile} onChange={onProfile} />");
     expect(v).toContain("focus-visible:ring-2 focus-visible:ring-accent");
   });
 });
@@ -94,7 +92,7 @@ describe("shared view states", () => {
     expect(s).toContain("bg-[var(--hover)]");
     expect(s).toContain('aria-hidden="true"');
     expect(s).toContain("aria-busy={busy}");
-    expect(s).toContain('"Loading their planner…"');
+    expect(s).toContain("`Loading ${profileLabel(other)}'s planner…`");
     expect(s).toContain("refreshing && (");
     expect(s).toContain("Refreshing…");
     // A refresh never replaces the tree: only `loading` shows the skeleton.
@@ -106,11 +104,11 @@ describe("shared view states", () => {
   it("names an unreachable hub, with a retry, instead of a silent empty view", async () => {
     const s = await shared();
     expect(s).toContain('role="alert"');
-    expect(s).toContain("Couldn't reach their planner. {error}");
+    expect(s).toContain("Couldn't reach {profileLabel(other)}'s planner. {error}");
     expect(s).toContain("Unavailable");
     expect(s).toContain("Try again");
     expect(s).toContain("setError(friendlyHubError(cause));");
-    expect(s).toContain("Connect a hub in Settings to see the other planner and leave notes.");
+    expect(s).toContain("Connect a hub in Settings to see {profileLabel(other)}'s planner and leave notes.");
   });
 
   it("keeps chips, task groups and notes usable on a narrow screen", async () => {
@@ -232,7 +230,7 @@ describe("round-2 cross-profile audit", () => {
     expect(s).toContain("SHARED_PROFILES.map((profile)");
     expect(s).toContain("sync.setCurrentProfile(profile)");
     expect(s).toContain("const self = sync.currentProfile();");
-    expect(s).toContain("Current: {self}");
+    expect(s).toContain("Current: {profileLabel(self)}");
     expect(s).toContain("Ownership follows the device token");
     expect(s).toContain("no data is cleared");
     expect(s).toContain("device profile and Hub URL/token");

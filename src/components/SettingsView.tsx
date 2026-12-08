@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Cloud, EyeOff, Link2, Palette, PlugZap, Power, RefreshCw, Target } from "lucide-react";
 import { defaultData } from "../domain/model";
-import { SHARED_PROFILES } from "../shared/model";
+import { SHARED_PROFILES, profileLabel } from "../shared/model";
 import { isTauri, storage } from "../storage";
 import { clearPlannerLocalData } from "../storage/reset";
 import {
@@ -232,8 +232,7 @@ export function SettingsView() {
             <h3 className="text-sm font-semibold text-ink">This device is</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted">
               Choose whose device this is. Ownership follows the device token below, so this must
-              match that token's profile — otherwise this device discards its own rows as the other
-              person's. Changing it only switches which planner is yours; no data is cleared.
+              match that token's profile — otherwise this device discards its own rows as the other profile's. Changing it only switches which planner is yours; no data is cleared.
             </p>
           </div>
         </div>
@@ -246,15 +245,15 @@ export function SettingsView() {
               onClick={() => {
                 if (profile === self) return;
                 sync.setCurrentProfile(profile);
-                notify(`This device is ${profile}`, "success");
+                notify(`This device is ${profileLabel(profile)}`, "success");
               }}
             >
-              {profile}
+              {profileLabel(profile)}
             </Button>
           ))}
         </div>
         <p role="status" className="mt-2 text-[11.5px] text-muted">
-          Current: {self}
+          Current: {profileLabel(self)}
         </p>
       </Panel>
 

@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
-/** One of the two home-screen widgets: "My day" (own tasks) or "Their progress" (shared day). */
+/** One of the two home-screen widgets: "My day" (own tasks) or "Shared day" (shared day). */
 interface PlannerWidgetHost {
     /** Which stored snapshot this widget renders. */
     val scope: WidgetScope
@@ -107,7 +107,7 @@ private val WIDGET_SIZES = SizeMode.Responsive(
 /** Home-screen widget showing the other person's shared categories and progress. */
 class PlannerWidget : GlanceAppWidget(), PlannerWidgetHost {
     override val scope = WidgetScope.SHARED
-    override fun describe(): String = "Their progress"
+    override fun describe(): String = "Shared day"
     override val sizeMode: SizeMode = WIDGET_SIZES
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -267,7 +267,7 @@ private fun headerDescription(snapshot: WidgetSnapshot): String {
 /** A per-scope loading hint: "My day" is about your own tasks, not theirs. */
 private fun loadingHint(scope: WidgetScope): String =
     if (scope == WidgetScope.SELF) "Open Planner to see your day"
-    else "Open Planner to see their progress"
+    else "Open Planner to see the shared day"
 
 /** A per-scope empty hint. */
 private fun emptyHint(scope: WidgetScope): String =

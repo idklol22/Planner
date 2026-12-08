@@ -97,9 +97,9 @@ struct SharedWidgetView: View {
                                    : (own ? "Nothing due today" : "Nothing shared yet"),
             detail: snapshot == nil
                 ? (own ? "Open Planner to send your day to this widget."
-                       : "Open Planner to send their plan to this widget.")
+                       : "Open Planner to send the shared plan to this widget.")
                 : (own ? "Your tasks and progress appear here once the Planner app has run."
-                       : "Their categories and notes will appear here once they are shared."),
+                       : "Shared categories and notes will appear here once they are shared."),
             palette: palette
         )
     }

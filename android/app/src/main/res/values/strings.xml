@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Planner</string>
     <string name="title_activity_main">Planner</string>
-    <string name="widget_name">Their progress</string>
+    <string name="widget_name">Shared day</string>
     <string name="widget_description">Shared categories and completed tasks from the other person.</string>
     <string name="myday_widget_name">My day</string>
     <string name="myday_widget_description">Your own tasks and category progress for today.</string>

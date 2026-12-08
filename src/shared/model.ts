@@ -8,6 +8,11 @@
 export const SHARED_PROFILES = ["me", "her"] as const;
 export type SharedProfile = (typeof SHARED_PROFILES)[number];
 
+/** What a person sees for a profile. The ids stay "me"/"her" (database, hub,
+ *  storage); these labels are fixed per profile, never relative to the device. */
+export const PROFILE_LABELS: Record<SharedProfile, string> = { me: "SJ", her: "SA" };
+export const profileLabel = (profile: SharedProfile): string => PROFILE_LABELS[profile];
+
 /** The profile not currently being viewed (me <-> her). */
 export const otherProfile = (profile: SharedProfile): SharedProfile =>
   profile === "me" ? "her" : "me";

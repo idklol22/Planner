@@ -1,11 +1,10 @@
 import { useId } from "react";
-import type { SharedProfile } from "../../shared/model";
+import { profileLabel, type SharedProfile } from "../../shared/model";
 
-/** Plain-language name of the view the copy is talking about. Nothing is
- *  hardcoded to "her": the device owner is the person reading this switch, so
- *  their own profile is "my view" and the paired one is "their view". */
+/** Name of the view the copy is talking about: "SJ's view" / "SA's view". */
 export function privacyViewLabel(target: SharedProfile, self: SharedProfile): string {
-  return target === self ? "my view" : "their view";
+  void self;
+  return `${profileLabel(target)}'s view`;
 }
 
 /** The category privacy switch.

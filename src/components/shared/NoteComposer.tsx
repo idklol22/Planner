@@ -1,5 +1,5 @@
 import { useId, type FormEvent } from "react";
-import type { SharedProfile } from "../../shared/model";
+import { profileLabel, type SharedProfile } from "../../shared/model";
 
 /** The hub caps a note at 20,000 Unicode code points (docs/SHARING.md). Keep the
  *  client in step so a draft never fails on submit for a reason the user could
@@ -29,7 +29,6 @@ export function canSubmitSharedNote(
  *  so it can be dropped into any profile view without owning sync state. */
 export function NoteComposer({
   target,
-  self,
   value,
   onChange,
   onSubmit,
@@ -40,8 +39,8 @@ export function NoteComposer({
   limit = SHARED_NOTE_MAX,
 }: {
   target: SharedProfile;
-  /** Device owner: "her" devices address the "me" profile and vice versa. */
-  self: SharedProfile;
+  /** Device owner. Kept for callers; the label is the target's fixed initials. */
+  self?: SharedProfile;
   value: string;
   onChange: (value: string) => void;
   onSubmit: (text: string) => void | Promise<void>;
@@ -62,7 +61,7 @@ export function NoteComposer({
   const count = sharedNoteLength(value);
   const over = count > limit;
   const ready = canSubmitSharedNote(value, { saving, disabled, limit });
-  const who = target === self ? "yourself" : "the other person";
+  const who = profileLabel(target);
 
   function submit(event: FormEvent) {
     event.preventDefault();

@@ -277,7 +277,7 @@ extension SharedSnapshot {
     static var sample: SharedSnapshot {
         SharedSnapshot(
             date: WidgetLogic.dayString(Date()),
-            heading: "Their day",
+            heading: "SA's day",
             categories: [
                 SharedCategory(name: "Mathematics", done: 3, total: 5),
                 SharedCategory(name: "Reading", done: 2, total: 2),

@@ -58,7 +58,7 @@ privately. One token per device.
 ## 5. Second person
 
 - Send her the same APK (built with `npm run build:share`, so it carries no token).
-- Settings: paste her token, Save. "This device is" changes to **her** by itself.
+- Settings: paste her token, Save. "This device is" changes to **SA** by itself.
 - If she ever used the owner's token on that phone, clear the app's storage first, so the owner's
   tasks are not left on it.
 - Tap **O** in the header to see the other person. Add the Planner widget to the home screen and

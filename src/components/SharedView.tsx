@@ -8,6 +8,7 @@ import {
   isSharedCategory,
   normalizeSharedView,
   otherProfile,
+  profileLabel,
   sharedGoalLabel,
   sharedNotesFor,
   tasksForSharedDate,
@@ -259,11 +260,11 @@ export function SharedView({
                 {formatDayTitle(date)}
               </h1>
               <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-                {date === today ? "Their day · Today" : "Their day"}
+                {date === today ? `${profileLabel(other)}'s day · Today` : `${profileLabel(other)}'s day`}
               </div>
             </div>
             <div className="relative flex shrink-0 items-center gap-2 lg:fixed lg:right-6 lg:top-5 lg:z-30">
-              <ProfileSwitcher value={other} self={self} onChange={onProfile} />
+              <ProfileSwitcher value={other} onChange={onProfile} />
               <button
                 onClick={() => void load()}
                 disabled={busy || saving}
@@ -308,7 +309,7 @@ export function SharedView({
         >
           {!configured && (
             <p role="status" className="page-block mb-4 text-[12px] text-muted">
-              Connect a hub in Settings to see the other planner and leave notes.
+              Connect a hub in Settings to see {profileLabel(other)}'s planner and leave notes.
             </p>
           )}
           {/* The composer is hidden by an error or a missing hub, so its inline
@@ -325,7 +326,7 @@ export function SharedView({
             >
               <AlertCircle size={16} aria-hidden className="shrink-0 text-rose" />
               <span className="min-w-0 flex-1 text-[12px] leading-snug text-rose">
-                Couldn't reach their planner. {error}
+                Couldn't reach {profileLabel(other)}'s planner. {error}
               </span>
               <button
                 onClick={() => void load()}
@@ -340,7 +341,7 @@ export function SharedView({
           <div className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
             <span role="status" aria-live="polite" className="text-[12px] text-muted">
               {loading
-                ? "Loading their planner…"
+                ? `Loading ${profileLabel(other)}'s planner…`
                 : error
                   ? "Unavailable"
                   : dayTasks.length === 0

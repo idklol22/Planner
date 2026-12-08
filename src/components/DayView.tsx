@@ -948,7 +948,7 @@ export function DayView({
             </div>
             <div className="relative flex shrink-0 items-center gap-2 lg:fixed lg:right-6 lg:top-5 lg:z-30">
               {profile && self && onProfile && (
-                <ProfileSwitcher value={profile} self={self} onChange={onProfile} />
+                <ProfileSwitcher value={profile} onChange={onProfile} />
               )}
               {selected !== today && (
                 <button

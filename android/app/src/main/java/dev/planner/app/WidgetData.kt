@@ -131,7 +131,7 @@ object WidgetData {
     val revision = MutableStateFlow(0)
 
     private const val DEFAULT_SELF_HEADING = "My day"
-    private const val DEFAULT_SHARED_HEADING = "Their day"
+    private const val DEFAULT_SHARED_HEADING = "Shared day"
     private const val MAX_CATEGORIES = 6
     private const val MAX_NOTES = 4
     private const val MAX_NAME = 32

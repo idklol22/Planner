@@ -30,7 +30,7 @@ describe("category privacy toggle", () => {
     expect(toggle).toContain("hidden from ${view}.");
     expect(toggle).toContain("export function privacyViewLabel(");
     expect(toggle).toContain("target: SharedProfile, self: SharedProfile");
-    expect(toggle).toContain("target === self");
+    expect(toggle).toContain("profileLabel(target)");
     expect(toggle).not.toContain('"her view"');
   });
 
@@ -106,7 +106,7 @@ describe("shared note draft", () => {
     expect(composer).toContain('role="alert"');
     // The underline is the contrast-safe strong border token.
     expect(composer).toContain("border-b border-line-2");
-    // Copy follows the device rather than a hardcoded profile name.
-    expect(composer).toContain("target === self");
+    // Copy uses the fixed SJ / SA initials, never a raw profile id.
+    expect(composer).toContain("profileLabel(target)");
   });
 });

@@ -167,7 +167,7 @@ Authorization: Bearer <user-role token>
 
 ## Both widgets
 
-**Android** — two home-screen widgets: **"Their progress"** (the other person's
+**Android** — two home-screen widgets: **"Shared day"** (the other person's
 shared day) and **"My day"** (the owner's own tasks for today). The web app pushes a
 JSON snapshot through the Capacitor bridge `PlannerWidget.update({ snapshot })`
 (`src/plugins/planner-widget.ts`); native code routes it by its `profile` field into
@@ -283,7 +283,7 @@ The profile UI is ordinary React in `src`, so all platforms get the same behavio
   task rows plus category counts), which feeds the Android **"My day"** widget and the iOS
   `planner.self.snapshot.v1` key. While `her` is selected, `SharedView` pushes their
   `categories` with `done`/`total` counts and the `notes` texts through `PlannerWidget.update`,
-  which feeds the **"Their progress"** / shared widgets.
+  which feeds the **"Shared day"** / shared widgets.
   It re-pushes after every load, refresh, date change and added note. Both snapshots include
   the legacy `tasks` array, so the Android bridge's task-list fallback and the current
   category-count widget can coexist without a second bridge method. Each snapshot must also carry
