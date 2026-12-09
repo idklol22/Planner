@@ -208,7 +208,7 @@ export function selfWidgetSnapshot(data: AppData, date: string = todayISO()): Wi
     date,
     profile: "self",
     heading: "Today",
-    tasks: live.slice(0, 8).map((task) => ({
+    tasks: live.slice(0, 20).map((task) => ({
       id: task.id,
       title: task.title,
       time: task.time ?? "",

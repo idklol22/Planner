@@ -6,7 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -15,16 +15,15 @@ import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
-import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.text.TextDecoration
-import kotlinx.coroutines.withContext
-import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -36,18 +35,22 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
+import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.glance.action.clickable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 /** One of the two home-screen widgets: "My day" (own tasks) or "Shared day" (shared day). */
@@ -97,30 +100,11 @@ interface PlannerWidgetHost {
     }
 }
 
-/**
- * Responsive buckets covering 2x2 up to 4x3+ cells. The launcher picks the
- * largest bucket that fits the placed size, and [WidgetBody] derives how many
- * rows fit from that bucket's height, so nothing is ever clipped.
- */
-private val WIDGET_SIZES = SizeMode.Responsive(
-    setOf(
-        DpSize(100.dp, 100.dp),
-        DpSize(100.dp, 180.dp),
-        DpSize(100.dp, 270.dp),
-        DpSize(180.dp, 100.dp),
-        DpSize(180.dp, 180.dp),
-        DpSize(180.dp, 270.dp),
-        DpSize(270.dp, 100.dp),
-        DpSize(270.dp, 180.dp),
-        DpSize(270.dp, 270.dp),
-    ),
-)
-
 /** Home-screen widget showing the other person's shared categories and progress. */
 class PlannerWidget : GlanceAppWidget(), PlannerWidgetHost {
     override val scope = WidgetScope.SHARED
     override fun describe(): String = "Shared day"
-    override val sizeMode: SizeMode = WIDGET_SIZES
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
@@ -136,7 +120,7 @@ class PlannerWidget : GlanceAppWidget(), PlannerWidgetHost {
 class MyDayWidget : GlanceAppWidget(), PlannerWidgetHost {
     override val scope = WidgetScope.SELF
     override fun describe(): String = "My day"
-    override val sizeMode: SizeMode = WIDGET_SIZES
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
@@ -149,21 +133,17 @@ class MyDayWidget : GlanceAppWidget(), PlannerWidgetHost {
 @Composable
 private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
     val size = LocalSize.current
-    val compact = size.width < 180.dp || size.height < 140.dp
-    val large = size.width >= 270.dp && size.height >= 180.dp
+    val m = widgetMetrics(size.width.value, size.height.value)
+    val compact = m.compact
+    val large = !m.compact && size.width >= 270.dp && size.height >= 180.dp
 
-    val padding = if (compact) 8.dp else if (large) 14.dp else 12.dp
+    val padding = m.paddingDp.dp
     val titleSize = if (compact) 13.sp else if (large) 17.sp else 15.sp
     val captionSize = if (compact) 9.sp else 10.sp
-    // Conservative height budget (dp) so rows never overflow the tile.
-    val headerH = if (compact) 38 else 46
-    val rowH = if (compact) 36 else 42
-    val available = size.height.value - 2 * padding.value - headerH
-    val fit = (available / rowH).toInt().coerceAtLeast(1)
-    val maxRows = fit.coerceAtMost(6)
-    val shownRows = snapshot.categories.size.coerceAtMost(maxRows)
-    val leftover = available - shownRows * rowH
-    val maxNotes = if (compact || snapshot.categories.isEmpty()) 0 else ((leftover - 22) / 16).toInt().coerceIn(0, 2)
+    val headerH = m.headerDp
+    val usable = size.height.value - 2 * m.paddingDp - headerH
+    val shownCategories = snapshot.categories.size.coerceAtMost(m.categoryRows)
+    val maxNotes = ((usable - shownCategories * m.categoryRowDp - 22) / 16).toInt().coerceIn(0, 2)
 
     val theme = snapshot.theme
     val ink = ColorProvider(theme.text)
@@ -189,7 +169,7 @@ private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
         Row(
             modifier = GlanceModifier
                 .fillMaxWidth()
-                .padding(bottom = if (compact) 5.dp else 8.dp)
+                .padding(bottom = 4.dp)
                 .semantics { contentDescription = headerDescription(snapshot) },
             verticalAlignment = Alignment.Vertical.CenterVertically,
         ) {
@@ -232,24 +212,27 @@ private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
             scope == WidgetScope.SELF && snapshot.tasks.isNotEmpty() -> {
                 // Own day: toggleable rows. Each checkbox runs a callback and
                 // never opens the app; the rest of the tile still does.
-                val taskRowH = if (compact) 30 else 34
-                val taskFit = (available / taskRowH).toInt().coerceIn(1, 8)
-                val shown = snapshot.tasks.take(taskFit)
-                for (task in shown) {
-                    TaskRow(task, theme, compact)
-                }
-                val more = snapshot.tasks.size - shown.size
-                if (more > 0 && available - shown.size * taskRowH >= 14) {
-                    Text(
-                        text = "+$more more",
-                        style = TextStyle(color = dim, fontSize = 10.sp),
-                        maxLines = 1,
-                    )
+                LazyColumn(
+                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+                ) {
+                    items(snapshot.tasks) { task ->
+                        TaskRow(task, theme, m.compact, m.taskRowDp.dp)
+                    }
+                    if (snapshot.tasks.size > m.taskRows) {
+                        item {
+                            Text(
+                                text = "+${snapshot.tasks.size - m.taskRows} more",
+                                style = TextStyle(color = dim, fontSize = 10.sp),
+                                modifier = GlanceModifier.clickable(actionStartActivity<MainActivity>()),
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
             else -> {
-                for (category in snapshot.categories.take(maxRows)) {
-                    CategoryRow(category, theme, compact)
+                for (category in snapshot.categories.take(m.categoryRows)) {
+                    CategoryRow(category, theme, compact, m.categoryRowDp.dp)
                 }
 
                 val notes = snapshot.notes.take(maxNotes)
@@ -336,18 +319,19 @@ class ToggleTaskAction : ActionCallback {
 }
 
 @Composable
-private fun TaskRow(task: WidgetTask, theme: WidgetTheme, compact: Boolean) {
+private fun TaskRow(task: WidgetTask, theme: WidgetTheme, compact: Boolean, rowHeight: Dp) {
     val ink = ColorProvider(theme.text)
     val dim = ColorProvider(theme.muted)
     val accent = ColorProvider(theme.accent)
     val box = if (compact) 18.dp else 20.dp
     Row(
-        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp),
+        modifier = GlanceModifier.fillMaxWidth().height(rowHeight),
         verticalAlignment = Alignment.Vertical.CenterVertically,
     ) {
         Box(
             modifier = GlanceModifier
-                .size(box + 12.dp)
+                .width(48.dp)
+                .height(rowHeight)
                 .clickable(
                     actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)),
                 )
@@ -396,7 +380,7 @@ private fun Hint(message: String, color: ColorProvider, compact: Boolean) {
 }
 
 @Composable
-private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: Boolean) {
+private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: Boolean, rowHeight: Dp) {
     val ink = ColorProvider(theme.text)
     val dim = ColorProvider(theme.muted)
     val accent = ColorProvider(theme.accent)
@@ -405,6 +389,7 @@ private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: B
     Column(
         modifier = GlanceModifier
             .fillMaxWidth()
+            .height(rowHeight)
             .background(ColorProvider(theme.surface))
             .cornerRadius(10.dp)
             .padding(

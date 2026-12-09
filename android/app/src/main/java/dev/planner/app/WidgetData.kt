@@ -149,7 +149,7 @@ object WidgetData {
     private const val MAX_NOTE = 120
     private const val MAX_COUNT = 9_999
     private const val MAX_TEXT = 200
-    private const val MAX_TASKS = 12
+    private const val MAX_TASKS = 24
     private const val MAX_ID = 64
 
     /** Pending home-screen toggles awaiting the app: [{taskId, done, timestamp}]. */

@@ -66,7 +66,7 @@ describe("selfWidgetSnapshot", () => {
       { name: "Second", done: 1, total: 1 },
       { name: "Inbox", done: 0, total: 2 },
     ]);
-    // The legacy row list is still in author order and capped at five.
+    // The legacy row list is still in author order and capped at twenty.
     expect(snapshot.tasks.map((row) => row.title)).toEqual(["B", "Loose", "A", "Unknown"]);
   });
 
@@ -80,6 +80,20 @@ describe("selfWidgetSnapshot", () => {
       tasks: [{ ...makeTask(DATE, "Old", 0), id: "old", categoryId: "archived" }],
     };
     expect(selfWidgetSnapshot(data, DATE).categories).toEqual([{ name: "Inbox", done: 0, total: 1 }]);
+  });
+
+  it("caps self task rows at 20 so the tile can scroll the rest", () => {
+    const data = {
+      ...defaultData(),
+      tasks: Array.from({ length: 25 }, (_, i) => ({
+        ...makeTask(DATE, `Task ${i + 1}`, i),
+        id: `t${i + 1}`,
+      })),
+    };
+    const snapshot = selfWidgetSnapshot(data, DATE);
+    expect(snapshot.tasks).toHaveLength(20);
+    expect(snapshot.tasks[0].title).toBe("Task 1");
+    expect(snapshot.tasks[19].title).toBe("Task 20");
   });
 });
 
