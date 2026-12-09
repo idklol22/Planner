@@ -135,15 +135,28 @@ private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
     val size = LocalSize.current
     val m = widgetMetrics(size.width.value, size.height.value)
     val compact = m.compact
+    val tightHeader = m.headerDp < 36
     val large = !m.compact && size.width >= 270.dp && size.height >= 180.dp
 
     val padding = m.paddingDp.dp
-    val titleSize = if (compact) 13.sp else if (large) 17.sp else 15.sp
-    val captionSize = if (compact) 9.sp else 10.sp
+    val titleSize = when {
+        tightHeader -> 12.sp
+        compact -> 13.sp
+        large -> 17.sp
+        else -> 15.sp
+    }
+    val captionSize = if (tightHeader || compact) 8.sp else 10.sp
+    val headerGap = if (tightHeader) 2.dp else 4.dp
     val headerH = m.headerDp
     val usable = size.height.value - 2 * m.paddingDp - headerH
     val shownCategories = snapshot.categories.size.coerceAtMost(m.categoryRows)
     val maxNotes = ((usable - shownCategories * m.categoryRowDp - 22) / 16).toInt().coerceIn(0, 2)
+    // The "+N more" count lives in the header so it is visible without
+    // scrolling the LazyColumn.
+    val moreTasks =
+        if (scope == WidgetScope.SELF) (snapshot.tasks.size - m.taskRows).coerceAtLeast(0) else 0
+    val heading = snapshot.heading + if (moreTasks > 0) " · +$moreTasks" else ""
+    val taskTextWidth = (size.width.value - 2 * m.paddingDp - 52f).coerceAtLeast(40f)
 
     val theme = snapshot.theme
     val ink = ColorProvider(theme.text)
@@ -169,13 +182,16 @@ private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
         Row(
             modifier = GlanceModifier
                 .fillMaxWidth()
-                .padding(bottom = 4.dp)
-                .semantics { contentDescription = headerDescription(snapshot) },
+                .padding(bottom = headerGap)
+                .semantics {
+                    contentDescription = headerDescription(snapshot) +
+                        if (moreTasks > 0) ", $moreTasks more tasks" else ""
+                },
             verticalAlignment = Alignment.Vertical.CenterVertically,
         ) {
             Column(modifier = GlanceModifier.defaultWeight()) {
                 Text(
-                    text = snapshot.heading,
+                    text = heading,
                     style = TextStyle(
                         color = ink,
                         fontSize = titleSize,
@@ -216,17 +232,7 @@ private fun WidgetBody(snapshot: WidgetSnapshot, scope: WidgetScope) {
                     modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
                 ) {
                     items(snapshot.tasks) { task ->
-                        TaskRow(task, theme, m.compact, m.taskRowDp.dp)
-                    }
-                    if (snapshot.tasks.size > m.taskRows) {
-                        item {
-                            Text(
-                                text = "+${snapshot.tasks.size - m.taskRows} more",
-                                style = TextStyle(color = dim, fontSize = 10.sp),
-                                modifier = GlanceModifier.clickable(actionStartActivity<MainActivity>()),
-                                maxLines = 1,
-                            )
-                        }
+                        TaskRow(task, theme, m.compact, m.taskRowDp.dp, taskTextWidth)
                     }
                 }
             }
@@ -319,11 +325,27 @@ class ToggleTaskAction : ActionCallback {
 }
 
 @Composable
-private fun TaskRow(task: WidgetTask, theme: WidgetTheme, compact: Boolean, rowHeight: Dp) {
+private fun TaskRow(
+    task: WidgetTask,
+    theme: WidgetTheme,
+    compact: Boolean,
+    rowHeight: Dp,
+    textWidthDp: Float,
+) {
     val ink = ColorProvider(theme.text)
     val dim = ColorProvider(theme.muted)
     val accent = ColorProvider(theme.accent)
     val box = if (compact) 18.dp else 20.dp
+    val fontSize = when {
+        rowHeight < 36.dp -> 10.sp
+        compact -> 11.sp
+        else -> 12.sp
+    }
+    val label = if (task.time.isEmpty() || compact) task.title else "${task.time}  ${task.title}"
+    // Glance's Text has no overflow parameter, so ellipsize to the space the
+    // text column actually gets (roughly 0.55em per character).
+    val maxChars = (textWidthDp / (fontSize.value * 0.55f)).toInt().coerceAtLeast(6)
+    val labelText = if (label.length <= maxChars) label else label.take(maxChars - 1).trimEnd() + "…"
     Row(
         modifier = GlanceModifier.fillMaxWidth().height(rowHeight),
         verticalAlignment = Alignment.Vertical.CenterVertically,
@@ -357,10 +379,10 @@ private fun TaskRow(task: WidgetTask, theme: WidgetTheme, compact: Boolean, rowH
             }
         }
         Text(
-            text = if (task.time.isEmpty() || compact) task.title else "${task.time}  ${task.title}",
+            text = labelText,
             style = TextStyle(
                 color = if (task.done) dim else ink,
-                fontSize = if (compact) 11.sp else 12.sp,
+                fontSize = fontSize,
                 textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None,
             ),
             modifier = GlanceModifier.defaultWeight().padding(start = 4.dp),
@@ -385,6 +407,9 @@ private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: B
     val dim = ColorProvider(theme.muted)
     val accent = ColorProvider(theme.accent)
     val summary = "${category.name}, ${category.done} of ${category.total} done"
+    // The row budget can shrink to 26dp; trim the padding and progress bar
+    // with it so the two text lines are never clipped.
+    val tight = rowHeight < 32.dp
 
     Column(
         modifier = GlanceModifier
@@ -395,8 +420,8 @@ private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: B
             .padding(
                 start = 8.dp,
                 end = 8.dp,
-                top = if (compact) 4.dp else 6.dp,
-                bottom = if (compact) 6.dp else 9.dp,
+                top = if (tight) 2.dp else if (compact) 4.dp else 5.dp,
+                bottom = if (tight) 2.dp else if (compact) 4.dp else 6.dp,
             )
             .semantics { contentDescription = summary },
     ) {
@@ -425,8 +450,8 @@ private fun CategoryRow(category: WidgetCategory, theme: WidgetTheme, compact: B
                 progress = (category.done.toFloat() / category.total.toFloat()).coerceIn(0f, 1f),
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .height(if (compact) 3.dp else 4.dp)
-                    .padding(top = 3.dp)
+                    .height(if (tight) 2.dp else if (compact) 3.dp else 4.dp)
+                    .padding(top = if (tight) 1.dp else 3.dp)
                     .semantics {
                         contentDescription = "Progress: ${category.done} of ${category.total} done"
                     },

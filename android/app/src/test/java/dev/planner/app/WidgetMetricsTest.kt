@@ -8,19 +8,38 @@ import org.junit.Test
 class WidgetMetricsTest {
 
     @Test
-    fun taskRowsFillShortAndTallTiles() {
-        assertEquals(1, widgetMetrics(110f, 110f).taskRows)
-        assertEquals(1, widgetMetrics(180f, 100f).taskRows)
-        assertEquals(1, widgetMetrics(270f, 100f).taskRows)
-        assertEquals(2, widgetMetrics(110f, 180f).taskRows)
-        assertEquals(2, widgetMetrics(180f, 180f).taskRows)
-        assertEquals(2, widgetMetrics(270f, 180f).taskRows)
-        assertTrue(widgetMetrics(270f, 270f).taskRows >= 4)
+    fun twoByTwoShowsAtLeastThreeTaskRows() {
+        for (h in listOf(110f, 130f, 150f)) {
+            val m = widgetMetrics(110f, h)
+            assertTrue("h=$h rows=${m.taskRows}", m.taskRows >= 3)
+            assertTrue("h=$h rowDp=${m.taskRowDp}", m.taskRowDp >= 26)
+        }
+    }
+
+    @Test
+    fun tallWidgetsKeepFullHeightRows() {
+        for (h in listOf(250f, 270f, 320f, 400f)) {
+            for (w in listOf(110f, 180f, 270f)) {
+                val m = widgetMetrics(w, h)
+                assertEquals("w=$w h=$h rowDp=${m.taskRowDp}", 48, m.taskRowDp)
+            }
+        }
+    }
+
+    @Test
+    fun shortTilesUseTheCompactHeader() {
+        val short = widgetMetrics(180f, 150f)
+        assertEquals(24, short.headerDp)
+        assertEquals(6, short.paddingDp)
+
+        val tall = widgetMetrics(180f, 200f)
+        assertEquals(36, tall.headerDp)
+        assertEquals(8, tall.paddingDp)
     }
 
     @Test
     fun degenerateSizesStillFitAtLeastOneRow() {
-        assertEquals(1, widgetMetrics(0f, 0f).taskRows)
+        assertTrue(widgetMetrics(0f, 0f).taskRows >= 1)
         assertTrue(widgetMetrics(-10f, -10f).taskRows >= 1)
         assertTrue(widgetMetrics(Float.NaN, Float.NaN).taskRows >= 1)
         assertTrue(widgetMetrics(Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY).taskRows >= 1)
@@ -42,7 +61,9 @@ class WidgetMetricsTest {
     fun categoryRowsHaveAFloorAndFitTallTiles() {
         for (w in listOf(110f, 180f, 270f)) {
             for (h in listOf(0f, -10f, 80f, 100f, 110f, 180f, 270f, Float.NaN)) {
-                assertTrue(widgetMetrics(w, h).categoryRows >= 1)
+                val m = widgetMetrics(w, h)
+                assertTrue(m.categoryRows >= 1)
+                assertTrue("w=$w h=$h rowDp=${m.categoryRowDp}", m.categoryRowDp in 26..40)
             }
         }
         assertTrue(widgetMetrics(110f, 180f).categoryRows >= 3)
