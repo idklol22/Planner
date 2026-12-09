@@ -20,12 +20,12 @@ fun widgetMetrics(widthDp: Float, heightDp: Float): WidgetMetrics {
     val w = if (widthDp.isFinite()) widthDp.coerceAtLeast(80f) else 80f
     val h = if (heightDp.isFinite()) heightDp.coerceAtLeast(80f) else 80f
     val compact = w < 180f || h < 150f
-    // Fixed sizes (do not band them: a band jump would make a taller widget show
+    // Task rows are 48dp so the check target meets the 48dp minimum. Fixed sizes (do not band them: a band jump would make a taller widget show
     // fewer rows).
     val paddingDp = 8
     val headerDp = 36
-    val taskRowDp = 24
-    val categoryRowDp = 32
+    val taskRowDp = 48
+    val categoryRowDp = 40
     val usable = (h - 2 * paddingDp - headerDp).coerceAtLeast(taskRowDp.toFloat())
     val taskRows = (usable / taskRowDp).toInt().coerceIn(1, 12)
     val categoryRows = (usable / categoryRowDp).toInt().coerceIn(1, 6)

@@ -9,13 +9,13 @@ class WidgetMetricsTest {
 
     @Test
     fun taskRowsFillShortAndTallTiles() {
-        assertEquals(2, widgetMetrics(110f, 110f).taskRows)
-        assertEquals(2, widgetMetrics(180f, 100f).taskRows)
-        assertEquals(2, widgetMetrics(270f, 100f).taskRows)
-        assertEquals(5, widgetMetrics(110f, 180f).taskRows)
-        assertEquals(5, widgetMetrics(180f, 180f).taskRows)
-        assertEquals(5, widgetMetrics(270f, 180f).taskRows)
-        assertTrue(widgetMetrics(270f, 270f).taskRows >= 8)
+        assertEquals(1, widgetMetrics(110f, 110f).taskRows)
+        assertEquals(1, widgetMetrics(180f, 100f).taskRows)
+        assertEquals(1, widgetMetrics(270f, 100f).taskRows)
+        assertEquals(2, widgetMetrics(110f, 180f).taskRows)
+        assertEquals(2, widgetMetrics(180f, 180f).taskRows)
+        assertEquals(2, widgetMetrics(270f, 180f).taskRows)
+        assertTrue(widgetMetrics(270f, 270f).taskRows >= 4)
     }
 
     @Test
@@ -45,6 +45,6 @@ class WidgetMetricsTest {
                 assertTrue(widgetMetrics(w, h).categoryRows >= 1)
             }
         }
-        assertTrue(widgetMetrics(110f, 180f).categoryRows >= 4)
+        assertTrue(widgetMetrics(110f, 180f).categoryRows >= 3)
     }
 }
