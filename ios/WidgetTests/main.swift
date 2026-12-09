@@ -56,6 +56,11 @@ repeating.tasks = [-1, 0, 1, 2].map { offset in
 }
 check(model(repeating, .all).rows.map(\.id) == ["r0"], "one occurrence per repeating task")
 
+// Tap targets
+check(WidgetLogic.tapRowHeight(30) == 44, "small rows keep a 44pt target")
+check(WidgetLogic.tapRowHeight(36) == 44, "medium rows keep a 44pt target")
+check(WidgetLogic.tapRowHeight(52) == 52, "taller rows are not shrunk")
+
 // Taps
 let tick = PendingAction.setDone(taskId: "t2", done: true, at: "2026-11-27T10:00:00.000Z")
 let ticked = WidgetLogic.apply(tick, to: sample)

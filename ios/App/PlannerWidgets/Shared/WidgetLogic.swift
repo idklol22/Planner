@@ -106,6 +106,9 @@ enum WidgetLogic {
 
     // MARK: Tasks
 
+    /// The smallest height a tappable row may have: Apple's 44 pt target.
+    static func tapRowHeight(_ visual: CGFloat) -> CGFloat { max(visual, 44) }
+
     /// Show one occurrence per repeating task: today's if open, else the next one, else the latest missed one.
     private static func collapseRepeats(_ tasks: [TaskItem], today: String) -> [TaskItem] {
         var chosen: [String: TaskItem] = [:]

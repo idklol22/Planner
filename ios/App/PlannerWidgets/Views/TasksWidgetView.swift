@@ -24,6 +24,7 @@ struct TasksWidgetView: View {
         case .small: return 30
         }
     }
+    private var tapRowHeight: CGFloat { WidgetLogic.tapRowHeight(rowHeight) }
     private var headerHeight: CGFloat { layout == .large ? 28 : 32 }
     private var inset: CGFloat { 12 }
     private var titleSize: CGFloat {
@@ -48,7 +49,7 @@ struct TasksWidgetView: View {
     var body: some View {
         GeometryReader { geometry in
             let height = max(geometry.size.height - inset * 2 - headerHeight - 4, 0)
-            let capacity = max(Int(height / rowHeight), 1)
+            let capacity = max(Int(height / tapRowHeight), 1)
             // Small and medium page from the header, so every line holds a task.
             let headerPaged: Page<TaskRowModel>? = layout == .large ? nil : WidgetLogic.page(
                 model.rows, capacity: capacity, requested: page, reservePager: false)
@@ -196,7 +197,7 @@ struct TasksWidgetView: View {
                 .foregroundColor(palette.muted)
                 .frame(maxWidth: .infinity, maxHeight: max(height, 0), alignment: .top)
         } else {
-            let room = max(Int(height / rowHeight), 1)
+            let room = max(Int(height / tapRowHeight), 1)
             let result = WidgetLogic.page(model.rows, capacity: room, requested: page,
                                           reservePager: layout == .large)
             VStack(alignment: .leading, spacing: 0) {
@@ -259,7 +260,7 @@ struct TasksWidgetView: View {
                     .lineLimit(1)
             }
         }
-        .frame(height: rowHeight)
+        .frame(maxWidth: .infinity, minHeight: tapRowHeight, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
