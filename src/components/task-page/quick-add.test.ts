@@ -1,0 +1,178 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { keyboardInset } from "../../lib/keyboard";
+import {
+  QUICK_BAR_HEIGHT,
+  TASK_ITEM_KEYBOARD,
+  pastedTaskConversions,
+  quickAddReferenceId,
+  quickAddTaskBlock,
+  taskToggleUpdate,
+} from "./quick-add";
+import { schema } from "./schema";
+
+interface TestBlock {
+  id: string;
+  type: string;
+  props?: Record<string, unknown>;
+  content: { type: string; text: string; styles: Record<string, never> }[];
+  children?: TestBlock[];
+}
+
+const block = (id: string, type: string, props?: Record<string, unknown>, children?: TestBlock[]): TestBlock => ({
+  id,
+  type,
+  ...(props ? { props } : {}),
+  content: [{ type: "text", text: id, styles: {} }],
+  ...(children ? { children } : {}),
+});
+
+describe("TASK_ITEM_KEYBOARD (Enter / Backspace on a task line)", () => {
+  it("keeps the type on Enter, so the next line is a task too", () => {
+    expect(TASK_ITEM_KEYBOARD.splitKeepsType).toBe(true);
+  });
+
+  it("resets an empty task to plain text on Enter and on Backspace at its start", () => {
+    expect(TASK_ITEM_KEYBOARD.emptyEnterResets).toBe(true);
+    expect(TASK_ITEM_KEYBOARD.resetsTo).toEqual({ type: "paragraph" });
+  });
+
+  it("is what the editor schema actually resolves for taskItem blocks", () => {
+    type Resolved = {
+      keyboard: (block: unknown) => { splitKeepsType: boolean; emptyEnterResets: boolean; resetsTo: { type: string } };
+    };
+    const impl = (schema.blockSpecs as unknown as Record<string, { implementation: Resolved }>).taskItem
+      .implementation;
+    const resolved = impl.keyboard({
+      type: "taskItem",
+      props: { subtaskId: "", checked: false },
+      content: [],
+      children: [],
+    });
+    expect(resolved.splitKeepsType).toBe(true);
+    expect(resolved.emptyEnterResets).toBe(true);
+    expect(resolved.resetsTo).toEqual({ type: "paragraph" });
+  });
+});
+
+describe("taskToggleUpdate (the toolbar Task button)", () => {
+  it("turns a paragraph into an unchecked subtask-bound task", () => {
+    expect(taskToggleUpdate({ type: "paragraph" })).toEqual({
+      type: "taskItem",
+      props: { subtaskId: "", checked: false },
+    });
+  });
+
+  it("turns list and heading lines into tasks too", () => {
+    for (const type of ["bulletListItem", "numberedListItem", "heading", "quote"]) {
+      expect(taskToggleUpdate({ type })?.type, type).toBe("taskItem");
+    }
+  });
+
+  it("preserves the checked state of a checklist line", () => {
+    expect(taskToggleUpdate({ type: "checkListItem", props: { checked: true } })).toEqual({
+      type: "taskItem",
+      props: { subtaskId: "", checked: true },
+    });
+  });
+
+  it("turns a task line back into plain text", () => {
+    expect(taskToggleUpdate({ type: "taskItem", props: { subtaskId: "s1", checked: true } })).toEqual({
+      type: "paragraph",
+    });
+  });
+
+  it("leaves non-text blocks alone", () => {
+    for (const type of ["image", "codeBlock", "table", "displayMath", "divider"]) {
+      expect(taskToggleUpdate({ type }), type).toBeNull();
+    }
+  });
+});
+
+describe("quickAddTaskBlock (+ Task row)", () => {
+  it("is a fresh unchecked task with no subtask bound yet", () => {
+    expect(quickAddTaskBlock()).toEqual({ type: "taskItem", props: { subtaskId: "", checked: false } });
+    expect(quickAddTaskBlock()).not.toBe(quickAddTaskBlock());
+  });
+});
+
+describe("quickAddReferenceId", () => {
+  const doc = [
+    block("a", "paragraph"),
+    block("b", "paragraph", undefined, [block("b1", "paragraph")]),
+    block("c", "paragraph"),
+  ];
+
+  it("inserts after the edited line, including a nested one", () => {
+    expect(quickAddReferenceId(doc, "a")).toBe("a");
+    expect(quickAddReferenceId(doc, "b1")).toBe("b1");
+  });
+
+  it("appends after the last top-level block when nothing was focused", () => {
+    expect(quickAddReferenceId(doc)).toBe("c");
+    expect(quickAddReferenceId(doc, null)).toBe("c");
+  });
+
+  it("falls back to the bottom for a stale cursor, and handles an empty board", () => {
+    expect(quickAddReferenceId(doc, "gone")).toBe("c");
+    expect(quickAddReferenceId([])).toBeUndefined();
+  });
+});
+
+describe("pastedTaskConversions", () => {
+  it("only converts blocks the paste just inserted, never pre-existing bullets", () => {
+    const before = new Set(["old-bullet"]);
+    const after = [
+      block("old-bullet", "bulletListItem"),
+      block("new-bullet", "bulletListItem", undefined, [block("new-child", "checkListItem", { checked: true })]),
+      block("new-p", "paragraph"),
+      block("new-num", "numberedListItem"),
+    ];
+    expect(pastedTaskConversions(before, after)).toEqual([
+      { blockId: "new-bullet", checked: false },
+      { blockId: "new-child", checked: true },
+    ]);
+  });
+});
+
+describe("keyboard-bar positioning (Android and iOS visual viewports)", () => {
+  // Android shrinks the visual viewport with the keyboard up (offsetTop 0);
+  // iOS does the same and then scrolls it a little. Both must lift the bar
+  // by the hidden height so it sits just above the keyboard.
+  it("reports the keyboard height on both platforms", () => {
+    expect(keyboardInset(812, 375, 0)).toBe(437); // Android shell
+    expect(keyboardInset(812, 375, 10)).toBe(427); // iOS shell, slight scroll
+    expect(keyboardInset(812, 812, 0)).toBe(0); // keyboard down on either
+  });
+
+  it("is two 44px touch rows tall, so page padding clears it exactly", () => {
+    expect(QUICK_BAR_HEIGHT).toBe(88);
+  });
+});
+
+describe("wiring (source)", () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8").split("\r\n").join("\n");
+
+  it("keeps slash commands working alongside the buttons", () => {
+    const page = read("./TaskPage.tsx");
+    expect(page).toContain('triggerCharacter="/"');
+    expect(page).toContain("TASK_SLASH_TITLE");
+    expect(page).toContain("+ Task");
+  });
+
+  it("docks the safe-area quick toolbar above the keyboard", () => {
+    const bar = read("./KeyboardBar.tsx");
+    for (const label of ['label="Task"', 'label="Indent"', 'label="Outdent"', 'label="Heading"']) {
+      expect(bar, label).toContain(label);
+    }
+    expect(bar).toContain("canNestBlock");
+    expect(bar).toContain("canUnnestBlock");
+    expect(bar).toContain("var(--safe-bottom)");
+    expect(bar).toContain("translateY(${-keyboard}px)");
+  });
+
+  it("gives the task block its Enter/Backspace keyboard behaviour", () => {
+    const schemaSource = read("./schema.tsx");
+    expect(schemaSource).toContain("experimental_keyboard: TASK_ITEM_KEYBOARD");
+  });
+});

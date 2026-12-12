@@ -209,7 +209,7 @@
   cursor: pointer;
 }
 
-/* Keyboard bar: one flat 44px row above the keyboard. */
+/* Keyboard bar: two flat 44px rows above the keyboard. */
 .keyboard-bar {
   position: fixed;
   left: 0;
@@ -220,11 +220,43 @@
 }
 .keyboard-bar-row {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr)) auto;
   align-items: center;
   gap: 2px;
   height: 44px;
   padding-inline: 4px;
+}
+.keyboard-bar-quick-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+}
+.keyboard-bar-format-row {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.bar-quick-button {
+  gap: 5px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Persistent quick-add row at the bottom of the board: no slash command
+   needed to start a task, one thumb tap and the keyboard opens on it. */
+.quick-add-row {
+  padding-top: 4px;
+}
+.quick-add-task {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding-inline: 4px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 15px;
+  line-height: 1;
+}
+.quick-add-task:active {
+  color: var(--color-ink);
+  opacity: 0.7;
 }
 .bar-button {
   display: flex;

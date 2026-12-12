@@ -1,6 +1,7 @@
 import { useEffect, useReducer, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { Camera, Images } from "lucide-react";
+import { Camera, Images, IndentDecrease, IndentIncrease, ListTodo } from "lucide-react";
 import { nextHeading, toggledBlockType, type ListType } from "./formatting";
+import { taskToggleUpdate } from "./quick-add";
 import type { PlannerEditor } from "./schema";
 
 type AnyBlock = { id: string; type: string; props?: Record<string, unknown> };
@@ -42,9 +43,12 @@ function BarButton({
 }
 
 /**
- * The only toolbar on the note screen. Flat, 44px tall, pinned just above the
- * keyboard; every control keeps focus in the editor so formatting never needs
- * a second tap to bring the keyboard back.
+ * The only toolbar on the note screen. Two flat 44px rows pinned just above
+ * the keyboard (safe-area aware when the keyboard is down): quick actions
+ * (Task, Indent, Outdent, Heading) first, then formatting. Every control
+ * keeps focus in the editor so formatting never needs a second tap to bring
+ * the keyboard back. Positioning follows the visualViewport inset (see
+ * useKeyboardInset), which both the Android and iOS shells report.
  */
 export function KeyboardBar({
   editor,
@@ -101,6 +105,42 @@ export function KeyboardBar({
     });
   }
 
+  /** One tap turns the current line into a real (subtask-bound) task. */
+  function toggleTask() {
+    const block = currentBlock();
+    if (!block) return;
+    const next = taskToggleUpdate(block);
+    if (!next) return;
+    editor.updateBlock(block.id, next as never);
+    editor.focus();
+  }
+
+  function canNest(): boolean {
+    try {
+      return editor.canNestBlock();
+    } catch {
+      return false;
+    }
+  }
+
+  function canUnnest(): boolean {
+    try {
+      return editor.canUnnestBlock();
+    } catch {
+      return false;
+    }
+  }
+
+  function nest() {
+    if (canNest()) editor.nestBlock();
+    editor.focus();
+  }
+
+  function unnest() {
+    if (canUnnest()) editor.unnestBlock();
+    editor.focus();
+  }
+
   const type = currentBlock()?.type ?? "paragraph";
   const level = currentBlock()?.props?.level as number | undefined;
   const styles = activeStyles();
@@ -111,17 +151,43 @@ export function KeyboardBar({
       style={{ transform: keyboard ? `translateY(${-keyboard}px)` : undefined }}
     >
       <div className="keyboard-bar" style={{ paddingBottom: keyboard ? 0 : "var(--safe-bottom)" }}>
-        <div className="keyboard-bar-row">
-        <BarButton
-          label="Heading"
-          pressed={type === "heading"}
-          onAction={() => {
-            const next = nextHeading(type, level);
-            update({ type: next.type, ...(next.type === "heading" ? { props: { level: next.level } } : {}) });
-          }}
-        >
-          H
-        </BarButton>
+        {/* Quick actions first: thumb-reachable while the keyboard is up, no typing. */}
+        <div className="keyboard-bar-row keyboard-bar-quick-row">
+          <BarButton
+            label="Task"
+            pressed={type === "taskItem"}
+            onAction={toggleTask}
+            className="bar-quick-button"
+          >
+            <ListTodo size={16} aria-hidden />
+            Task
+          </BarButton>
+          <BarButton label="Indent" disabled={!canNest()} onAction={nest} className="bar-quick-button">
+            <IndentIncrease size={16} aria-hidden />
+            Indent
+          </BarButton>
+          <BarButton label="Outdent" disabled={!canUnnest()} onAction={unnest} className="bar-quick-button">
+            <IndentDecrease size={16} aria-hidden />
+            Outdent
+          </BarButton>
+          <BarButton
+            label="Heading"
+            pressed={type === "heading"}
+            onAction={() => {
+              const next = nextHeading(type, level);
+              update({ type: next.type, ...(next.type === "heading" ? { props: { level: next.level } } : {}) });
+            }}
+            className="bar-quick-button"
+          >
+            Heading
+          </BarButton>
+          {keyboard > 0 && (
+            <BarButton label="Done" onAction={() => editor.blur()} className="bar-done">
+              Done
+            </BarButton>
+          )}
+        </div>
+        <div className="keyboard-bar-row keyboard-bar-format-row">
         <BarButton
           label="Bullet list"
           pressed={type === "bulletListItem"}
@@ -171,11 +237,6 @@ export function KeyboardBar({
         <BarButton label="Photos" disabled={busy} onAction={onPhotos}>
           <Images size={18} aria-hidden />
         </BarButton>
-        {keyboard > 0 && (
-          <BarButton label="Done" onAction={() => editor.blur()} className="bar-done">
-            Done
-          </BarButton>
-        )}
         </div>
       </div>
     </div>
