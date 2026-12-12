@@ -5,6 +5,8 @@
  *  habits are not in the hub contract, so both stay local-only.
  *  Fields the hub row does not carry (task.habitId, category.linkedTopicId,
  *  meal slot) are preserved from the local copy when a remote row is applied.
+ *  task.goalGroupId (GG-01) does ride along when the hub has the column; a
+ *  missing key (older hub) keeps the local link, an explicit null clears it.
  *  Meal protein is also preserved when a row comes back from a hub that predates
  *  the column: a missing `protein` key means "keep", an explicit null means
  *  "clear". */
@@ -66,6 +68,7 @@ export function taskToRow(t: Task): TaskRow {
     updatedAt: t.updatedAt,
     deletedAt: t.deletedAt ?? null,
     archivedAt: t.archivedAt ?? null,
+    goalGroupId: t.goalGroupId ?? null,
   };
 }
 
@@ -212,6 +215,10 @@ export function applyRemoteRow(
         parentId: r.parentId,
         seriesId: r.seriesId,
         habitId: old?.habitId ?? null,
+        // Like meal protein: a hub that predates the column omits the key, so
+        // keep the local group link; an explicit null clears it.
+        goalGroupId:
+          "goalGroupId" in r ? (r.goalGroupId ?? undefined) : (old?.goalGroupId ?? undefined),
         order: r.order,
         done: r.done,
         completedAt: r.completedAt ?? undefined,

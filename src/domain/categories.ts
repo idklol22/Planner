@@ -58,6 +58,9 @@ export function deleteCategory(data: AppData, id: string, now: string): AppData 
     goals: data.goals.map((g) =>
       g.categoryId === id ? { ...g, deletedAt: now, updatedAt: now } : g,
     ),
+    goalGroups: (data.goalGroups ?? []).map((g) =>
+      g.categoryId === id && !g.deletedAt ? { ...g, deletedAt: now, updatedAt: now } : g,
+    ),
     habits: data.habits.map((h) =>
       h.categoryId === id ? { ...h, categoryId: null, updatedAt: now } : h,
     ),
@@ -93,6 +96,7 @@ export function undoCategoryDelete(
     categories: revive(current.categories, before.categories, after.categories),
     tasks: revive(current.tasks, before.tasks, after.tasks),
     goals: revive(current.goals, before.goals, after.goals),
+    goalGroups: revive(current.goalGroups ?? [], before.goalGroups ?? [], after.goalGroups ?? []),
     habits: revive(current.habits, before.habits, after.habits),
     settings:
       before.settings.letcodeCategoryId !== after.settings.letcodeCategoryId

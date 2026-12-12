@@ -478,9 +478,11 @@ function CategorySection({
         <CategoryGoals
           categoryId={cat.id}
           color={color}
+          date={date}
           inline={inline}
           controllerRef={controllerRef}
           onCloseInline={onCloseInline}
+          onOpenTask={onOpenTask}
         />
       )}
       <div data-drop-list>

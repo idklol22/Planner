@@ -55,6 +55,9 @@ export interface TaskRow {
   deletedAt: string | null;
   /** Archive tombstone; null = live. */
   archivedAt: string | null;
+  /** Goal-group link (GG-01); absent on hubs that predate the column, where
+   *  absent means "keep the local link" and explicit null means "unlinked". */
+  goalGroupId?: string | null;
 }
 
 export interface GoalRow {

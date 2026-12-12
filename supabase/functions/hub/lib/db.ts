@@ -82,6 +82,8 @@ export interface TaskRow {
   updatedAt: string;
   deletedAt: string | null;
   archivedAt?: string | null;
+  /** Goal-group link (GG-01); null/absent when the task is not in a group. */
+  goalGroupId?: string | null;
 }
 
 export interface GoalRow {
