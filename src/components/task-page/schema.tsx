@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import katex from "katex";
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from "@blocknote/core";
 import { createReactBlockSpec, createReactInlineContentSpec } from "@blocknote/react";
+import { TASK_ITEM_KEYBOARD } from "./quick-add";
 
 /** A checklist row that is bound to a real subtask (`subtaskId`). */
 export const taskItemBlock = createReactBlockSpec(
@@ -15,6 +16,9 @@ export const taskItemBlock = createReactBlockSpec(
     content: "inline",
   },
   {
+    // Enter on a task line starts the next task line; Enter/Backspace
+    // resetting an empty task line turns it back into plain text.
+    experimental_keyboard: TASK_ITEM_KEYBOARD,
     render: ({ block, editor, contentRef }) => (
       <div className="task-block" data-checked={block.props.checked ? "true" : "false"}>
         <button
