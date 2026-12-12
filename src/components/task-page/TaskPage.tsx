@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
@@ -35,7 +36,7 @@ import { blocksToMarkdown } from "./markdown";
 import { matchInlineMath, mathifyParsedBlocks } from "./math";
 import { goBack } from "./route";
 import { schema, type PlannerEditor } from "./schema";
-import { QUICK_BAR_HEIGHT, pastedTaskConversions, quickAddReferenceId, quickAddTaskBlock } from "./quick-add";
+import { barSpaceForKeyboard, blockSnapshotById, keyboardBarHeight, pastedTaskConversions, quickAddReferenceId, quickAddTaskBlock } from "./quick-add";
 import { TASK_SLASH_TITLE, taskBlockProps, taskSlashAliases } from "./slash";
 import { canStartSwipeBack, shouldCommitSwipe, swipeBackProgress } from "./swipe";
 import { behindAt } from "../pageSwipe";
@@ -51,9 +52,6 @@ function plainText(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content.map((n: { type: string; text?: string }) => (n.type === "text" ? (n.text ?? "") : "")).join("");
 }
-
-/** Docked bar height + a little breathing room; the bar adds the safe area itself. */
-const BAR_SPACE = QUICK_BAR_HEIGHT + 8;
 
 export function TaskPage({ taskId, closing = false }: { taskId: string; closing?: boolean }) {
   const { data } = useStore();
@@ -221,8 +219,12 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
     }
   }
 
+  // Reserve exactly the docked bar height rendered in this keyboard state
+  // (one 44px row with the keyboard down, two rows above it when up), plus
+  // breathing room; the bar adds the safe area itself while down.
+  const barSpace = barSpaceForKeyboard(keyboard);
   const pageStyle = {
-    paddingBottom: keyboard ? BAR_SPACE + keyboard : `calc(${BAR_SPACE}px + var(--safe-bottom))`,
+    paddingBottom: keyboard ? barSpace + keyboard : `calc(${barSpace}px + var(--safe-bottom))`,
   } as CSSProperties;
   const swipeClass = closing
     ? ""
@@ -357,7 +359,7 @@ const TaskDocument = memo(function TaskDocument({
   const insertAfter = useRef<string | undefined>(undefined);
   /** True once the notes have had focus, so a cursor position means something. */
   const wrote = useRef(false);
-  /** Last block the cursor was in; tapping "+ Task" blurs the editor first. */
+  /** Last block the cursor was in, captured on press before any blur. */
   const cursorBlockId = useRef<string | undefined>(undefined);
   const keyboardRef = useRef(keyboard);
   keyboardRef.current = keyboard;
@@ -490,7 +492,9 @@ const TaskDocument = memo(function TaskDocument({
       // inserted become tasks, so a pasted "- [ ]" list is tickable subtasks;
       // pre-existing bullets elsewhere in the note are left alone.
       pasteHandler: ({ editor: pasteEditor, defaultPasteHandler }) => {
-        const before = new Set(flatten(pasteEditor.document as unknown as AnyBlock[]).map((b) => b.id));
+        // Snapshot id -> type/content first: the first pasted bullet may reuse
+        // the cursor block's id, so an id-set diff alone would miss it.
+        const before = blockSnapshotById(pasteEditor.document as unknown as AnyBlock[]);
         const handled = defaultPasteHandler({ prioritizeMarkdownOverHTML: true, plainTextAsMarkdown: true });
         if (handled === false) return handled;
         for (const conversion of pastedTaskConversions(before, pasteEditor.document as unknown as AnyBlock[])) {
@@ -527,7 +531,7 @@ const TaskDocument = memo(function TaskDocument({
     } catch {
       return;
     }
-    const bottom = window.innerHeight - keyboardRef.current - QUICK_BAR_HEIGHT - 8;
+    const bottom = window.innerHeight - keyboardRef.current - keyboardBarHeight(keyboardRef.current) - 8;
     if (coords.bottom > bottom) page.scrollTop += coords.bottom - bottom + 12;
     else if (coords.top < 64) page.scrollTop -= 64 - coords.top + 8;
   }, [editor, pageRef]);
@@ -623,21 +627,35 @@ const TaskDocument = memo(function TaskDocument({
     persist(editor);
   }
 
+  /** Remember the cursor block while the editor still has focus (on press,
+   *  before a tap could blur it — the unreliable blur-first refocus on iOS). */
+  function captureCursorBlockId() {
+    try {
+      const id = (editor.getTextCursorPosition().block as unknown as AnyBlock | undefined)?.id;
+      if (id) {
+        cursorBlockId.current = id;
+        wrote.current = true;
+      }
+    } catch {
+      // No live cursor (never focused): "+ Task" appends at the bottom.
+    }
+  }
+
+  /** "+ Task" keeps editor focus: capturing the cursor and preventing the
+   *  default on pointer/mouse down (as every KeyboardBar control does) means
+   *  the keyboard never dismisses/reopens around the tap. */
+  function keepFocusOnQuickAdd(event: ReactPointerEvent<HTMLButtonElement> | ReactMouseEvent<HTMLButtonElement>) {
+    captureCursorBlockId();
+    event.preventDefault();
+  }
+
   /** "+ Task" quick-add: a new task line after the cursor (or at the bottom
    *  of the board when nothing was focused), focused so the keyboard names
-   *  it immediately. The board sync binds it to a real subtask on change. */
+   *  it immediately. The board sync binds it to a real subtask on change.
+   *  The keyboard-inset effect re-reveals the new cursor once it arrives. */
   function addTaskLine() {
-    let cursorId: string | undefined;
-    if (wrote.current) {
-      cursorId = cursorBlockId.current;
-      if (!cursorId) {
-        try {
-          cursorId = (editor.getTextCursorPosition().block as unknown as AnyBlock | undefined)?.id;
-        } catch {
-          cursorId = undefined;
-        }
-      }
-    }
+    if (!cursorBlockId.current) captureCursorBlockId();
+    const cursorId = wrote.current ? cursorBlockId.current : undefined;
     const document = editor.document as unknown as AnyBlock[];
     const reference = quickAddReferenceId(document, cursorId);
     let inserted: AnyBlock[];
@@ -928,7 +946,14 @@ const TaskDocument = memo(function TaskDocument({
             </BlockNoteView>
           </div>
           <div className="quick-add-row">
-            <button type="button" className="quick-add-task" onClick={addTaskLine} aria-label="Add task">
+            <button
+              type="button"
+              className="quick-add-task"
+              onPointerDown={keepFocusOnQuickAdd}
+              onMouseDown={keepFocusOnQuickAdd}
+              onClick={addTaskLine}
+              aria-label="Add task"
+            >
               + Task
             </button>
           </div>
@@ -964,6 +989,8 @@ const TaskDocument = memo(function TaskDocument({
         busy={busy}
         onCamera={() => openPicker(cameraInput)}
         onPhotos={() => openPicker(photosInput)}
+        onAddTask={addTaskLine}
+        onAddTaskStart={captureCursorBlockId}
       />
 
       {viewerPresence.mounted && shownViewer && (

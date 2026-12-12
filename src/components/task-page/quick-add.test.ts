@@ -4,9 +4,13 @@ import { keyboardInset } from "../../lib/keyboard";
 import {
   QUICK_BAR_HEIGHT,
   TASK_ITEM_KEYBOARD,
+  barSpaceForKeyboard,
+  blockSnapshotById,
+  keyboardBarHeight,
   pastedTaskConversions,
   quickAddReferenceId,
   quickAddTaskBlock,
+  quickButtonsIconOnly,
   taskToggleUpdate,
 } from "./quick-add";
 import { schema } from "./schema";
@@ -76,10 +80,8 @@ describe("taskToggleUpdate (the toolbar Task button)", () => {
     });
   });
 
-  it("turns a task line back into plain text", () => {
-    expect(taskToggleUpdate({ type: "taskItem", props: { subtaskId: "s1", checked: true } })).toEqual({
-      type: "paragraph",
-    });
+  it("is a no-op on a line that is already a task, so a mis-tap cannot delete its subtask", () => {
+    expect(taskToggleUpdate({ type: "taskItem", props: { subtaskId: "s1", checked: true } })).toBeNull();
   });
 
   it("leaves non-text blocks alone", () => {
@@ -133,6 +135,30 @@ describe("pastedTaskConversions", () => {
       { blockId: "new-child", checked: true },
     ]);
   });
+
+  it("converts a reused cursor id whose type became a bullet during the paste", () => {
+    const beforeBlocks = [block("cursor-line", "paragraph"), block("old-bullet", "bulletListItem")];
+    const after = [
+      block("cursor-line", "bulletListItem"),
+      block("old-bullet", "bulletListItem"),
+      block("new-check", "checkListItem", { checked: true }),
+    ];
+    expect(pastedTaskConversions(blockSnapshotById(beforeBlocks), after)).toEqual([
+      { blockId: "cursor-line", checked: false },
+      { blockId: "new-check", checked: true },
+    ]);
+    // The blocks themselves (not just the snapshot map) diff the same way.
+    expect(pastedTaskConversions(beforeBlocks, after)).toEqual([
+      { blockId: "cursor-line", checked: false },
+      { blockId: "new-check", checked: true },
+    ]);
+  });
+
+  it("leaves a pre-existing bullet alone when the paste did not change it", () => {
+    const beforeBlocks = [block("old-bullet", "bulletListItem")];
+    const after = [block("old-bullet", "bulletListItem")];
+    expect(pastedTaskConversions(blockSnapshotById(beforeBlocks), after)).toEqual([]);
+  });
 });
 
 describe("keyboard-bar positioning (Android and iOS visual viewports)", () => {
@@ -145,8 +171,25 @@ describe("keyboard-bar positioning (Android and iOS visual viewports)", () => {
     expect(keyboardInset(812, 812, 0)).toBe(0); // keyboard down on either
   });
 
-  it("is two 44px touch rows tall, so page padding clears it exactly", () => {
+  it("is two 44px touch rows tall when expanded, so page padding clears it exactly", () => {
     expect(QUICK_BAR_HEIGHT).toBe(88);
+  });
+
+  it("collapses to one 44px row while the keyboard is down and expands above the keyboard", () => {
+    expect(keyboardBarHeight(0)).toBe(44);
+    expect(keyboardBarHeight(437)).toBe(88);
+    expect(barSpaceForKeyboard(0)).toBe(52);
+    expect(barSpaceForKeyboard(437)).toBe(96);
+  });
+
+  it("goes icon-only below 380px, keeping every 320px target at least 44px wide", () => {
+    expect(quickButtonsIconOnly(320)).toBe(true);
+    expect(quickButtonsIconOnly(379)).toBe(true);
+    expect(quickButtonsIconOnly(380)).toBe(false);
+    // At 320px with the narrow row padding/gaps removed: 7 format columns and
+    // 5 quick columns (plus an auto Done) each clear the 44px minimum.
+    expect(320 / 7).toBeGreaterThanOrEqual(44);
+    expect(320 / 5).toBeGreaterThanOrEqual(44);
   });
 });
 
@@ -169,6 +212,51 @@ describe("wiring (source)", () => {
     expect(bar).toContain("canUnnestBlock");
     expect(bar).toContain("var(--safe-bottom)");
     expect(bar).toContain("translateY(${-keyboard}px)");
+  });
+
+  it("docks '+ Task' in the keyboard bar at keyboard > 0, adjacent to the keys", () => {
+    const bar = read("./KeyboardBar.tsx");
+    const page = read("./TaskPage.tsx");
+    expect(bar).toContain('label="Add task"');
+    expect(bar).toContain("+ Task");
+    expect(bar).toContain("onAddTask");
+    expect(page).toContain("onAddTask={addTaskLine}");
+    // The formatting row expands only while the keyboard is up, and renders
+    // before (above) the quick row, so quick actions + Done sit by the keys.
+    expect(bar).toContain("keyboard > 0");
+    expect(bar.indexOf("keyboard-bar-format-row")).toBeLessThan(bar.indexOf("keyboard-bar-quick-row"));
+    // Page padding / cursor reveal derive from the height actually rendered.
+    expect(page).toContain("barSpaceForKeyboard(keyboard)");
+    expect(page).toContain("keyboardBarHeight(keyboardRef.current)");
+    expect(page).not.toContain("QUICK_BAR_HEIGHT");
+  });
+
+  it("keeps editor focus when '+ Task' is tapped, capturing the cursor first", () => {
+    const bar = read("./KeyboardBar.tsx");
+    const page = read("./TaskPage.tsx");
+    expect(bar).toContain("onPressStart={onAddTaskStart}");
+    expect(page).toContain("onAddTaskStart={captureCursorBlockId}");
+    expect(page).toContain("onPointerDown={keepFocusOnQuickAdd}");
+    expect(page).toContain("onMouseDown={keepFocusOnQuickAdd}");
+    expect(page).toContain("captureCursorBlockId();");
+    expect(page).toContain("event.preventDefault()");
+    // The keyboard-inset effect re-reveals the cursor once the inset arrives.
+    expect(page).toContain("if (keyboard) revealCursor()");
+  });
+
+  it("makes the toolbar Task button one-way", () => {
+    const bar = read("./KeyboardBar.tsx");
+    expect(bar).toContain('disabled={type === "taskItem"}');
+  });
+
+  it("keeps quick labels from overflowing on narrow phones", () => {
+    const css = read("./task-page.css");
+    expect(css).toContain("@media (max-width: 379px)");
+    expect(css).toContain(".bar-button-label");
+    expect(css).toContain("display: none");
+    expect(css).toContain("min-height: 44px");
+    expect(css).toContain("overflow: hidden");
+    expect(css).toContain("repeat(5, minmax(0, 1fr)) auto");
   });
 
   it("gives the task block its Enter/Backspace keyboard behaviour", () => {

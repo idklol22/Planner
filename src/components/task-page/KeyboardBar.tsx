@@ -17,6 +17,7 @@ function BarButton({
   pressed,
   disabled,
   onAction,
+  onPressStart,
   className = "",
 }: {
   label: string;
@@ -24,16 +25,22 @@ function BarButton({
   pressed?: boolean;
   disabled?: boolean;
   onAction: () => void;
+  /** Runs on pointer/mouse down, before focus can move (e.g. capturing the cursor). */
+  onPressStart?: () => void;
   className?: string;
 }) {
+  function keepFocusOnPress(event: MouseEvent | PointerEvent) {
+    onPressStart?.();
+    keepFocus(event);
+  }
   return (
     <button
       type="button"
       aria-label={label}
       aria-pressed={pressed}
       disabled={disabled}
-      onMouseDown={keepFocus}
-      onPointerDown={keepFocus}
+      onMouseDown={keepFocusOnPress}
+      onPointerDown={keepFocusOnPress}
       onClick={onAction}
       className={`bar-button ${className}`}
     >
@@ -43,11 +50,14 @@ function BarButton({
 }
 
 /**
- * The only toolbar on the note screen. Two flat 44px rows pinned just above
- * the keyboard (safe-area aware when the keyboard is down): quick actions
- * (Task, Indent, Outdent, Heading) first, then formatting. Every control
- * keeps focus in the editor so formatting never needs a second tap to bring
- * the keyboard back. Positioning follows the visualViewport inset (see
+ * The only toolbar on the note screen, docked just above the keyboard
+ * (safe-area aware when the keyboard is down). While the keyboard is down
+ * it collapses to the single 44px quick row — including the docked
+ * "+ Task" new-line button, so adding a task is always one tap away.
+ * While the keyboard is up an extra formatting row expands above it and
+ * the quick row (with Done) sits adjacent to the keys. Every control keeps
+ * focus in the editor so formatting never needs a second tap to bring the
+ * keyboard back. Positioning follows the visualViewport inset (see
  * useKeyboardInset), which both the Android and iOS shells report.
  */
 export function KeyboardBar({
@@ -56,12 +66,18 @@ export function KeyboardBar({
   busy,
   onCamera,
   onPhotos,
+  onAddTask,
+  onAddTaskStart,
 }: {
   editor: PlannerEditor;
   keyboard: number;
   busy: boolean;
   onCamera: () => void;
   onPhotos: () => void;
+  /** Docked "+ Task": insert a new task line at the cursor and focus it. */
+  onAddTask: () => void;
+  /** Captures the cursor block on press, before focus can move. */
+  onAddTaskStart?: () => void;
 }) {
   // Selection/content changes must repaint the active glyphs.
   const [, repaint] = useReducer((n: number) => n + 1, 0);
@@ -105,7 +121,7 @@ export function KeyboardBar({
     });
   }
 
-  /** One tap turns the current line into a real (subtask-bound) task. */
+  /** One tap turns the current line into a real (subtask-bound) task; no-op on a task line. */
   function toggleTask() {
     const block = currentBlock();
     if (!block) return;
@@ -151,42 +167,9 @@ export function KeyboardBar({
       style={{ transform: keyboard ? `translateY(${-keyboard}px)` : undefined }}
     >
       <div className="keyboard-bar" style={{ paddingBottom: keyboard ? 0 : "var(--safe-bottom)" }}>
-        {/* Quick actions first: thumb-reachable while the keyboard is up, no typing. */}
-        <div className="keyboard-bar-row keyboard-bar-quick-row">
-          <BarButton
-            label="Task"
-            pressed={type === "taskItem"}
-            onAction={toggleTask}
-            className="bar-quick-button"
-          >
-            <ListTodo size={16} aria-hidden />
-            Task
-          </BarButton>
-          <BarButton label="Indent" disabled={!canNest()} onAction={nest} className="bar-quick-button">
-            <IndentIncrease size={16} aria-hidden />
-            Indent
-          </BarButton>
-          <BarButton label="Outdent" disabled={!canUnnest()} onAction={unnest} className="bar-quick-button">
-            <IndentDecrease size={16} aria-hidden />
-            Outdent
-          </BarButton>
-          <BarButton
-            label="Heading"
-            pressed={type === "heading"}
-            onAction={() => {
-              const next = nextHeading(type, level);
-              update({ type: next.type, ...(next.type === "heading" ? { props: { level: next.level } } : {}) });
-            }}
-            className="bar-quick-button"
-          >
-            Heading
-          </BarButton>
-          {keyboard > 0 && (
-            <BarButton label="Done" onAction={() => editor.blur()} className="bar-done">
-              Done
-            </BarButton>
-          )}
-        </div>
+        {/* Formatting expands above the quick row only while the keyboard is
+            up; with the keyboard down the bar is the single quick row. */}
+        {keyboard > 0 && (
         <div className="keyboard-bar-row keyboard-bar-format-row">
         <BarButton
           label="Bullet list"
@@ -237,6 +220,61 @@ export function KeyboardBar({
         <BarButton label="Photos" disabled={busy} onAction={onPhotos}>
           <Images size={18} aria-hidden />
         </BarButton>
+        </div>
+        )}
+
+        {/* Quick row adjacent to the keyboard (or docked at the bottom,
+            safe-area aware, while the keyboard is down): the always-visible
+            "+ Task" new line, then turning the current line into a task. */}
+        <div className="keyboard-bar-row keyboard-bar-quick-row">
+          <BarButton
+            label="Add task"
+            onAction={onAddTask}
+            onPressStart={onAddTaskStart}
+            className="bar-quick-button bar-add-task"
+          >
+            <span className="bar-button-label">+ Task</span>
+            <span className="bar-button-icon-only" aria-hidden>
+              +
+            </span>
+          </BarButton>
+          <BarButton
+            label="Task"
+            pressed={type === "taskItem"}
+            disabled={type === "taskItem"}
+            onAction={toggleTask}
+            className="bar-quick-button"
+          >
+            <ListTodo size={16} aria-hidden />
+            <span className="bar-button-label">Task</span>
+          </BarButton>
+          <BarButton label="Indent" disabled={!canNest()} onAction={nest} className="bar-quick-button">
+            <IndentIncrease size={16} aria-hidden />
+            <span className="bar-button-label">Indent</span>
+          </BarButton>
+          <BarButton label="Outdent" disabled={!canUnnest()} onAction={unnest} className="bar-quick-button">
+            <IndentDecrease size={16} aria-hidden />
+            <span className="bar-button-label">Outdent</span>
+          </BarButton>
+          <BarButton
+            label="Heading"
+            pressed={type === "heading"}
+            onAction={() => {
+              const next = nextHeading(type, level);
+              update({ type: next.type, ...(next.type === "heading" ? { props: { level: next.level } } : {}) });
+            }}
+            className="bar-quick-button"
+          >
+            <span className="bar-button-icon-only" aria-hidden>
+              H
+            </span>
+            <span className="bar-button-label">Heading</span>
+          </BarButton>
+          {keyboard > 0 && (
+            <BarButton label="Done" onAction={() => editor.blur()} className="bar-done">
+              Done
+            </BarButton>
+          )}
         </div>
       </div>
     </div>

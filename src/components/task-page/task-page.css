@@ -209,7 +209,9 @@
   cursor: pointer;
 }
 
-/* Keyboard bar: two flat 44px rows above the keyboard. */
+/* Keyboard bar: one flat 44px quick row docked at the bottom (safe-area
+   aware) while the keyboard is down; a second 44px formatting row expands
+   above it while the keyboard is up, leaving the quick row just above the keys. */
 .keyboard-bar {
   position: fixed;
   left: 0;
@@ -226,7 +228,7 @@
   padding-inline: 4px;
 }
 .keyboard-bar-quick-row {
-  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
 }
 .keyboard-bar-format-row {
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -235,6 +237,33 @@
   gap: 5px;
   font-size: 13px;
   white-space: nowrap;
+}
+.bar-button-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar-button-icon-only {
+  display: none;
+}
+
+/* Narrow phones (~320px): labels would overflow their columns, so the quick
+   buttons go icon-only (aria-labels still carry the names) and the rows drop
+   their padding/gaps so every target stays at least 44px wide. */
+@media (max-width: 379px) {
+  .keyboard-bar-row {
+    gap: 0;
+    padding-inline: 0;
+  }
+  .bar-button-label {
+    display: none;
+  }
+  .bar-button-icon-only {
+    display: inline;
+  }
+  .bar-quick-button {
+    gap: 0;
+  }
 }
 
 /* Persistent quick-add row at the bottom of the board: no slash command
@@ -261,7 +290,9 @@
 .bar-button {
   display: flex;
   min-width: 0;
+  min-height: 44px;
   height: 44px;
+  overflow: hidden;
   align-items: center;
   justify-content: center;
   border: 0;
@@ -272,11 +303,18 @@
   font-size: 15px;
   line-height: 1;
 }
+.bar-button svg {
+  flex: none;
+}
 .bar-button[aria-pressed="true"] {
   color: var(--color-accent);
 }
 .bar-button:disabled {
   opacity: 0.4;
+}
+/* The one-way Task button is disabled on a task line but stays visibly pressed. */
+.bar-button:disabled[aria-pressed="true"] {
+  opacity: 1;
 }
 .bar-button.bar-bold {
   font-weight: 700;
