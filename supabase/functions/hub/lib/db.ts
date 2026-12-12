@@ -82,8 +82,8 @@ export interface TaskRow {
   updatedAt: string;
   deletedAt: string | null;
   archivedAt?: string | null;
-  /** Goal-group link (GG-01); null/absent when the task is not in a group. */
-  goalGroupId?: string | null;
+  // No goalGroupId (GG-01 review 8): the goal-group link is local-only on the
+  // device and never rides the hub wire, so the hub needs no such column.
 }
 
 export interface GoalRow {

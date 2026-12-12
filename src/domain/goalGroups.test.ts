@@ -4,12 +4,18 @@ import {
   achievedGoals,
   achievedGoalsInGroup,
   deleteGoalGroup,
+  findUntouchedNewGroup,
+  goalGroupDeleteSnapshot,
   goalGroupProgress,
   groupsForCategory,
+  isGoalGroupExpanded,
   moveGoalToGroup,
   moveTaskToGoalGroup,
   openGoals,
   openGoalsInGroup,
+  pruneOrphanGoalGroupLinks,
+  restoreGoal,
+  restoreGoalGroupDelete,
   tasksInGroup,
 } from "./goals";
 import {
@@ -206,6 +212,151 @@ describe("deleting a group", () => {
     const data = fixture();
     expect(deleteGoalGroup(data, "missing", "keep", NOW)).toBe(data);
     expect(deleteGoalGroup(data, "g2", "delete", NOW)).toBe(data);
+  });
+});
+
+describe("review 7: grouped tasks are scoped to the day on screen", () => {
+  it("tasksInGroup with a date lists only that day's tasks", () => {
+    const data = fixture();
+    const otherDay: AppData = {
+      ...data,
+      tasks: [...data.tasks, task("grouped-other-day", { goalGroupId: "g1", date: "2026-12-13", order: 9 })],
+    };
+    expect(tasksInGroup(otherDay.tasks, "g1").map((t) => t.id)).toContain("grouped-other-day");
+    expect(tasksInGroup(otherDay.tasks, "g1", DAY).map((t) => t.id)).not.toContain("grouped-other-day");
+    expect(tasksInGroup(otherDay.tasks, "g1", "2026-12-13").map((t) => t.id)).toEqual(["grouped-other-day"]);
+  });
+
+  it("goalGroupProgress with a date counts only that day's tasks, matching the list", () => {
+    const data = fixture();
+    const otherDay: AppData = {
+      ...data,
+      tasks: [
+        ...data.tasks,
+        task("grouped-other-day-done", { goalGroupId: "g1", date: "2026-12-13", done: true, order: 9 }),
+      ],
+    };
+    expect(goalGroupProgress(otherDay, "g1", DAY)).toEqual({
+      goalsTotal: 2,
+      goalsDone: 1,
+      tasksTotal: 2,
+      tasksDone: 1,
+      total: 4,
+      done: 2,
+    });
+    expect(goalGroupProgress(otherDay, "g1", "2026-12-13").tasksTotal).toBe(1);
+    expect(goalGroupProgress(otherDay, "g1").tasksTotal).toBe(3);
+  });
+});
+
+describe("review 9: collapsed state has one source of truth", () => {
+  it("absent collapsed means expanded; only an explicit true collapses", () => {
+    expect(isGoalGroupExpanded(group("gx", "c1", 0, { collapsed: undefined }))).toBe(true);
+    expect(isGoalGroupExpanded(group("gx", "c1", 0, { collapsed: false }))).toBe(true);
+    expect(isGoalGroupExpanded(group("gx", "c1", 0, { collapsed: true }))).toBe(false);
+  });
+
+  it("collapsed persists across a reload (parse round-trip)", () => {
+    const data: AppData = {
+      ...fixture(),
+      goalGroups: [group("g1", "c1", 0, { collapsed: true }), group("g9", "c1", 1, { collapsed: false })],
+    };
+    const parsed = parseAppData(JSON.parse(JSON.stringify(data)));
+    const byId = new Map((parsed.goalGroups ?? []).map((g) => [g.id, g]));
+    expect(isGoalGroupExpanded(byId.get("g1")!)).toBe(false);
+    expect(isGoalGroupExpanded(byId.get("g9")!)).toBe(true);
+    // And the persisted flag is what a reload renders, with no override needed.
+    expect(byId.get("g1")?.collapsed).toBe(true);
+  });
+});
+
+describe("review 8: orphan links are pruned", () => {
+  it("pruneOrphanGoalGroupLinks unlinks tasks and standalone-ifies goals whose group is missing", () => {
+    const data: AppData = {
+      ...fixture(),
+      tasks: [
+        ...fixture().tasks,
+        task("orphan-task", { goalGroupId: "nope", order: 8 }),
+        task("linked-task", { goalGroupId: "g1", order: 9 }),
+      ],
+      goals: [...fixture().goals, goal("orphan-goal", "c1", 7, { groupId: "nope" })],
+    };
+    const pruned = pruneOrphanGoalGroupLinks(data);
+    expect(pruned.tasks.find((t) => t.id === "orphan-task")?.goalGroupId).toBeUndefined();
+    expect(pruned.tasks.find((t) => t.id === "linked-task")?.goalGroupId).toBe("g1");
+    expect(pruned.goals.find((g) => g.id === "orphan-goal")?.groupId).toBeUndefined();
+    expect(openGoals(pruned.goals, "c1").map((g) => g.id)).toContain("orphan-goal");
+    // No orphans -> same object (no needless re-render/sync churn).
+    expect(pruneOrphanGoalGroupLinks(pruned)).toBe(pruned);
+  });
+});
+
+describe("review 4: untouched New group reuse", () => {
+  it("findUntouchedNewGroup finds an empty New group and rejects a used one", () => {
+    const empty: AppData = {
+      ...fixture(),
+      goalGroups: [...(fixture().goalGroups ?? []), group("fresh", "c1", 5, { title: "New group" })],
+    };
+    expect(findUntouchedNewGroup(empty, "c1")?.id).toBe("fresh");
+
+    const withGoal: AppData = {
+      ...empty,
+      goals: [...empty.goals, goal("fresh-goal", "c1", 9, { groupId: "fresh" })],
+    };
+    expect(findUntouchedNewGroup(withGoal, "c1")).toBeNull();
+
+    // Wrong category / renamed groups never match.
+    expect(findUntouchedNewGroup(empty, "c2")).toBeNull();
+  });
+});
+
+describe("review 6: undo snapshots for goal and group deletion", () => {
+  it("restoreGoal brings back only the deleted goal", () => {
+    const data = fixture();
+    const solo = data.goals.find((g) => g.id === "solo")!;
+    const deleted = deleteGoalGroup(data, "g1", "keep", NOW); // unrelated change
+    void deleted;
+    const afterDelete: AppData = {
+      ...data,
+      goals: data.goals.map((g) => (g.id === "solo" ? { ...g, deletedAt: NOW } : g)),
+    };
+    const restored = restoreGoal(afterDelete, solo, "2026-12-12T11:00:00.000Z");
+    const back = restored.goals.find((g) => g.id === "solo")!;
+    expect(back.deletedAt).toBeUndefined();
+    expect(back.title).toBe("solo");
+    expect(openGoals(restored.goals, "c1").map((g) => g.id)).toEqual(["solo"]);
+  });
+
+  it("goalGroupDeleteSnapshot + restoreGoalGroupDelete undo a delete-items deletion", () => {
+    const data = fixture();
+    const snapshot = goalGroupDeleteSnapshot(data, "g1")!;
+    expect(snapshot.group.id).toBe("g1");
+    expect(snapshot.goals.map((g) => g.id).sort()).toEqual(["in-group", "in-group-done"]);
+    expect(snapshot.tasks.map((t) => t.id)).toContain("grouped-sub");
+
+    const deleted = deleteGoalGroup(data, "g1", "delete", NOW);
+    expect(deleted.goals.find((g) => g.id === "in-group")?.deletedAt).toBe(NOW);
+
+    const restored = restoreGoalGroupDelete(deleted, snapshot, "2026-12-12T11:00:00.000Z");
+    expect(restored.goalGroups?.find((g) => g.id === "g1")?.deletedAt).toBeUndefined();
+    expect(restored.goals.find((g) => g.id === "in-group")?.deletedAt).toBeUndefined();
+    expect(restored.goals.find((g) => g.id === "in-group")?.groupId).toBe("g1");
+    for (const id of ["grouped", "grouped-done", "grouped-sub", "grouped-archived"]) {
+      expect(restored.tasks.find((t) => t.id === id)?.deletedAt).toBeUndefined();
+    }
+    // Untouched records stay untouched.
+    expect(restored.tasks.find((t) => t.id === "plain")?.deletedAt).toBeUndefined();
+    expect(restored.goals.find((g) => g.id === "solo")?.deletedAt).toBeUndefined();
+  });
+
+  it("undoing a keep-items deletion relinks tasks and re-groups goals", () => {
+    const data = fixture();
+    const snapshot = goalGroupDeleteSnapshot(data, "g1")!;
+    const kept = deleteGoalGroup(data, "g1", "keep", NOW);
+    expect(kept.tasks.find((t) => t.id === "grouped")?.goalGroupId).toBeUndefined();
+    const restored = restoreGoalGroupDelete(kept, snapshot, "2026-12-12T11:00:00.000Z");
+    expect(restored.tasks.find((t) => t.id === "grouped")?.goalGroupId).toBe("g1");
+    expect(restored.goals.find((g) => g.id === "in-group")?.groupId).toBe("g1");
   });
 });
 

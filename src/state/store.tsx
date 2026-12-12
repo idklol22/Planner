@@ -14,9 +14,15 @@ import { addDays, todayISO, type ISODate } from "../domain/dates";
 import { deleteCategory as deleteCategoryData, undoCategoryDelete } from "../domain/categories";
 import {
   deleteGoalGroup as deleteGoalGroupData,
+  findUntouchedNewGroup,
+  goalGroupDeleteSnapshot,
   moveGoalToGroup as moveGoalToGroupData,
   moveTaskToGoalGroup as moveTaskToGoalGroupData,
+  pruneOrphanGoalGroupLinks,
+  restoreGoal as restoreGoalData,
+  restoreGoalGroupDelete,
   type GoalGroupDeleteMode,
+  type GoalGroupDeleteSnapshot,
 } from "../domain/goals";
 import {
   defaultData,
@@ -294,6 +300,10 @@ export interface Actions {
   achieveGoal(id: string): void;
   unachieveGoal(id: string): void;
   deleteGoal(id: string): void;
+  /** Snapshot for a goal-delete Undo toast, captured by `deleteGoal`. */
+  snapshotGoalChange(): CategoryGoal | null;
+  /** Undo a goal delete by restoring only that goal (later edits survive). */
+  undoGoalChange(snapshot?: CategoryGoal): void;
   /** Move a goal into a group, or back out to the main list with `null`. */
   moveGoalToGroup(id: string, groupId: string | null): void;
   /** Link/unlink a task to/from a goal group (the task stays on the day board). */
@@ -305,6 +315,10 @@ export interface Actions {
   setGoalGroupCollapsed(id: string, collapsed: boolean): void;
   /** "keep" moves the group's items out first; "delete" tombstones them too. */
   deleteGoalGroup(id: string, mode: GoalGroupDeleteMode): void;
+  /** Snapshot for a group-delete Undo toast, captured by `deleteGoalGroup`. */
+  snapshotGoalGroupDelete(): GoalGroupDeleteSnapshot | null;
+  /** Undo a group deletion, restoring only the snapshotted records. */
+  undoDeleteGoalGroup(snapshot?: GoalGroupDeleteSnapshot): void;
 
   /** Log calories, protein or both in one entry (existing kcal-only callers stay valid). */
   addCalorie(date: ISODate, kcal: number, protein?: number): void;
@@ -341,6 +355,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const taskChangeSnapshot = useRef<Task[] | null>(null);
   /** Snapshot captured by the last `deleteCategory`, consumed by undo. */
   const deleteSnapshot = useRef<CategoryDeleteSnapshot | null>(null);
+  /** Snapshot captured by the last `deleteGoal`, consumed by its Undo toast. */
+  const goalChangeSnapshot = useRef<CategoryGoal | null>(null);
+  /** Snapshot captured by the last `deleteGoalGroup`, consumed by its Undo toast. */
+  const goalGroupDeleteSnapshotRef = useRef<GoalGroupDeleteSnapshot | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -350,7 +368,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     loading
       .then((loaded) => {
         if (!alive) return;
-        if (loaded.data) setData(loaded.data);
+        // Rescue links orphaned by the pre-fix sync (review 8): a group link
+        // to a group that does not live here can never be unlinked in the UI.
+        if (loaded.data) setData(pruneOrphanGoalGroupLinks(loaded.data));
         if (loaded.issue) setLoadIssue(loaded.issue);
         if (loaded.readFailed) setBlockReason("read");
         else if (loaded.blocked) setBlockReason("backup");
@@ -400,8 +420,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (loaded.readFailed) return;
           if (loaded.data) {
             // The recovered store wins over defaults or edits made meanwhile.
-            dataRef.current = loaded.data;
-            setData(loaded.data);
+            const pruned = pruneOrphanGoalGroupLinks(loaded.data);
+            dataRef.current = pruned;
+            setData(pruned);
           }
           if (loaded.issue) setLoadIssue(loaded.issue);
           setBlockReason(loaded.blocked ? "backup" : null);
@@ -924,10 +945,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((d) => mapGoal(d, id, (g) => ({ ...g, achievedAt: undefined })));
       },
       deleteGoal(id) {
+        const goal = dataRef.current.goals.find((g) => g.id === id && !g.deletedAt);
+        if (!goal) return;
+        goalChangeSnapshot.current = goal;
         update((d) => {
           const stamp = nowISO();
           return mapGoal(d, id, (g) => ({ ...g, deletedAt: stamp, updatedAt: stamp }));
         });
+      },
+      snapshotGoalChange() {
+        return goalChangeSnapshot.current;
+      },
+      undoGoalChange(snapshot) {
+        const use = snapshot ?? goalChangeSnapshot.current;
+        if (!use) return;
+        if (!snapshot || goalChangeSnapshot.current === use) goalChangeSnapshot.current = null;
+        update((d) => restoreGoalData(d, use, nowISO()));
       },
       moveGoalToGroup(id, groupId) {
         update((d) => moveGoalToGroupData(d, id, groupId, nowISO()));
@@ -937,6 +970,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       addGoalGroup(categoryId, title) {
         const clean = title.trim() || "New group";
+        // Reuse an untouched "New group" (review 4): repeated "+ Group" taps
+        // must not pile up identically-named empty groups.
+        if (clean === "New group") {
+          const existing = findUntouchedNewGroup(dataRef.current, categoryId);
+          if (existing) return existing.id;
+        }
         const id = uid("goalgroup");
         update((d) => {
           const order = (d.goalGroups ?? [])
@@ -958,7 +997,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((d) => mapGoalGroup(d, id, (g) => ({ ...g, collapsed })));
       },
       deleteGoalGroup(id, mode) {
+        const snapshot = goalGroupDeleteSnapshot(dataRef.current, id);
+        if (!snapshot) return;
+        goalGroupDeleteSnapshotRef.current = snapshot;
         update((d) => deleteGoalGroupData(d, id, mode, nowISO()));
+      },
+      snapshotGoalGroupDelete() {
+        return goalGroupDeleteSnapshotRef.current;
+      },
+      undoDeleteGoalGroup(snapshot) {
+        const use = snapshot ?? goalGroupDeleteSnapshotRef.current;
+        if (!use) return;
+        if (!snapshot || goalGroupDeleteSnapshotRef.current === use) {
+          goalGroupDeleteSnapshotRef.current = null;
+        }
+        update((d) => restoreGoalGroupDelete(d, use, nowISO()));
       },
 
       addCalorie(date, kcal, protein) {

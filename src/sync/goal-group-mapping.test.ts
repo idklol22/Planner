@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultData, makeTask, type Task } from "../domain/model";
+import { defaultData, makeGoalGroup, makeTask, type AppData, type Task } from "../domain/model";
 import type { TaskRow } from "../storage/hub";
 import { applyRemoteRow, taskToRow } from "./mapping";
 
@@ -12,28 +12,52 @@ const task = (extra: Partial<Task> = {}): Task => ({
   ...extra,
 });
 
-describe("task goalGroupId sync mapping (GG-01)", () => {
-  it("taskToRow emits the link, and null when ungrouped", () => {
-    expect(taskToRow(task({ goalGroupId: "g1" })).goalGroupId).toBe("g1");
-    expect(taskToRow(task()).goalGroupId).toBeNull();
+const withGroup = (data: AppData): AppData => ({
+  ...data,
+  goalGroups: [{ ...makeGoalGroup("c1", "Group", 0), id: "g1" }],
+});
+
+describe("task goalGroupId sync mapping (GG-01 review 8: local-only)", () => {
+  it("taskToRow never emits the link — it does not ride the hub wire", () => {
+    expect(taskToRow(task({ goalGroupId: "g1" })).goalGroupId).toBeUndefined();
+    expect("goalGroupId" in taskToRow(task({ goalGroupId: "g1" }))).toBe(false);
+    expect(taskToRow(task()).goalGroupId).toBeUndefined();
   });
 
-  it("a remote row carrying the link sets it locally", () => {
-    const row = taskToRow(task({ goalGroupId: "g1" }));
+  it("a remote row carrying an orphan link (group exists only on the other device) is pruned", () => {
+    // Cross-device orphan: this device has no group g1, so the task must land
+    // ungrouped on the main board — never stranded with an unreachable link.
+    const row: TaskRow = { ...taskToRow(task({ title: "Remote" })), goalGroupId: "g1" };
     const next = applyRemoteRow(defaultData(), "task", row, NOW);
-    expect(next.tasks[0].goalGroupId).toBe("g1");
+    expect(next.tasks[0].title).toBe("Remote");
+    expect(next.tasks[0].goalGroupId).toBeUndefined();
   });
 
-  it("an explicit null on the wire clears the local link", () => {
+  it("an explicit null on the wire does not clear a live local link", () => {
     const local = task({ goalGroupId: "g1" });
-    const data = { ...defaultData(), tasks: [local] };
+    const data = withGroup({ ...defaultData(), tasks: [local] });
     const row: TaskRow = { ...taskToRow(task()), goalGroupId: null };
-    expect(applyRemoteRow(data, "task", row, NOW).tasks[0].goalGroupId).toBeUndefined();
+    expect(applyRemoteRow(data, "task", row, NOW).tasks[0].goalGroupId).toBe("g1");
   });
 
-  it("a hub that predates the column (key absent) keeps the local link", () => {
+  it("a remote write keeps the local link only while its group lives on this device", () => {
     const local = task({ goalGroupId: "g1", title: "Local" });
-    const data = { ...defaultData(), tasks: [local] };
+    const withLiveGroup = withGroup({ ...defaultData(), tasks: [local] });
+    const row = taskToRow(task({ title: "Remote" }));
+    const kept = applyRemoteRow(withLiveGroup, "task", row, NOW);
+    expect(kept.tasks[0].title).toBe("Remote");
+    expect(kept.tasks[0].goalGroupId).toBe("g1");
+
+    // Same local task, but the group does not exist here (deleted/never synced):
+    // the orphan link is pruned on apply.
+    const withoutGroup = { ...defaultData(), tasks: [local] };
+    const pruned = applyRemoteRow(withoutGroup, "task", row, NOW);
+    expect(pruned.tasks[0].goalGroupId).toBeUndefined();
+  });
+
+  it("a hub that predates the column (key absent) keeps a live local link", () => {
+    const local = task({ goalGroupId: "g1", title: "Local" });
+    const data = withGroup({ ...defaultData(), tasks: [local] });
     const row = taskToRow(task({ title: "Remote" })) as unknown as Record<string, unknown>;
     delete row.goalGroupId;
     const next = applyRemoteRow(data, "task", row as unknown as TaskRow, NOW);

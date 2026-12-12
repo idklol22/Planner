@@ -153,9 +153,10 @@ export const GoalGroupSchema = z.object({
   categoryId: z.string(),
   title: z.string(),
   order: z.number(),
-  /** True = shown as one compact heading row (title + progress). Absent on
-   *  older/new groups means "expanded unless the UI treats it as compact";
-   *  the UI persists an explicit value whenever the user toggles it. */
+  /** True = shown as one compact heading row (title + progress). Absent
+   *  means expanded (see `isGoalGroupExpanded`); the UI persists an explicit
+   *  value whenever the user toggles it, and that persisted flag is the only
+   *  source of truth (no session override). New groups set it explicitly. */
   collapsed: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

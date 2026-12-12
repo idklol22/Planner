@@ -421,6 +421,10 @@ interface SectionShare {
   controllerRef: RefObject<InlineController | null>;
   onAdd: (target: string | null, kind: InlineAddKind) => void;
   onCloseInline: () => void;
+  /** Header "Add goal": reveal + focus the category's persistent goal field
+   *  (the one goal-adding path, GG-01 review 1) instead of opening InlineAdd. */
+  goalFocus: { categoryId: string; seq: number } | null;
+  onFocusGoal: (categoryId: string) => void;
   onOpenTask: (id: string) => void;
   onEditHabit: (habit: Habit) => void;
 }
@@ -433,6 +437,8 @@ function CategorySection({
   controllerRef,
   onAdd,
   onCloseInline,
+  goalFocus,
+  onFocusGoal,
   onOpenTask,
   onEditHabit,
 }: {
@@ -471,7 +477,7 @@ function CategorySection({
         count={count}
         canArchive={!!cat}
         onAddTask={() => onAdd(target, "task")}
-        onAddGoal={() => cat && onAdd(cat.id, "goal")}
+        onAddGoal={() => cat && onFocusGoal(cat.id)}
         onArchive={archiveCategory}
       />
       {cat && (
@@ -479,9 +485,7 @@ function CategorySection({
           categoryId={cat.id}
           color={color}
           date={date}
-          inline={inline}
-          controllerRef={controllerRef}
-          onCloseInline={onCloseInline}
+          focusAddSignal={goalFocus?.categoryId === cat.id ? goalFocus.seq : 0}
           onOpenTask={onOpenTask}
         />
       )}
@@ -725,6 +729,7 @@ export function DayView({
   const notify = useToast();
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [inline, setInline] = useState<InlineState | null>(null);
+  const [goalFocus, setGoalFocus] = useState<{ categoryId: string; seq: number } | null>(null);
   const inlineRef = useRef(inline);
   inlineRef.current = inline;
   const inlineController = useRef<InlineController | null>(null);
@@ -832,7 +837,9 @@ export function DayView({
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       const el = e.target as Element | null;
-      if (el?.closest?.("[data-inline-add-field]")) {
+      // The persistent goal field (GG-01 review 1) is a field too: taps on
+      // it — or on any keep-tap control — are never outside taps.
+      if (el?.closest?.("[data-inline-add-field]") || el?.closest?.("[data-goal-add-field]")) {
         suppressClick.current = false;
         return;
       }
@@ -846,7 +853,7 @@ export function DayView({
       if (!decision.commit) return;
       inlineController.current?.commit("outside");
       const focused = document.activeElement as HTMLElement | null;
-      if (decision.blur && focused?.matches?.("[data-inline-add-field]")) focused.blur();
+      if (decision.blur && focused?.matches?.("[data-inline-add-field],[data-goal-add-field]")) focused.blur();
     };
     const onClickCapture = (e: MouseEvent) => {
       if (!suppressClick.current) return;
@@ -892,6 +899,17 @@ export function DayView({
   openInlineRef.current = openInline;
   const onAdd = useCallback(
     (target: string | null, kind: InlineAddKind) => openInlineRef.current(target, kind),
+    [],
+  );
+  // Reveal + focus the category's persistent goal field in this tap (GG-01
+  // review 1): no InlineAdd commit happens here — focusing the goal field
+  // blurs any open task field, whose own blur saves its draft.
+  const onFocusGoal = useCallback(
+    (categoryId: string) =>
+      setGoalFocus((prev) => ({
+        categoryId,
+        seq: (prev?.categoryId === categoryId ? prev.seq : 0) + 1,
+      })),
     [],
   );
   const onEditHabit = useCallback((habit: Habit) => {
@@ -1164,6 +1182,8 @@ export function DayView({
               controllerRef={inlineController}
               onAdd={onAdd}
               onCloseInline={closeInline}
+              goalFocus={goalFocus}
+              onFocusGoal={onFocusGoal}
               onOpenTask={openTaskPage}
               onEditHabit={onEditHabit}
             />

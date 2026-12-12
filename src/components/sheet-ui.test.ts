@@ -114,13 +114,16 @@ describe("a plus on every category, no docked bar or composer", () => {
 });
 
 describe("the inline field", () => {
-  it("renders at the end of a list in task or goal mode", async () => {
+  it("renders the task InlineAdd at the end of a list, and goals only via the persistent field", async () => {
     const view = await source("./DayView.tsx");
     expect(view).toContain("placeholder=\"New task\"");
     expect(view).toContain("<InlineAdd");
+    // GG-01 review 1: ONE goal-adding path — CategoryGoals must not render a
+    // goal InlineAdd alongside the persistent GoalAddField any more.
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain("placeholder=\"New goal\"");
-    expect(goals).toContain("<InlineAdd");
+    expect(goals).not.toContain("placeholder=\"New goal\"");
+    expect(goals).not.toContain("<InlineAdd");
+    expect(goals).toContain("<GoalAddField");
   });
 
   it("mounts and focuses from the same tap, never after a timer", async () => {
