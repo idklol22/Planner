@@ -55,6 +55,10 @@ export interface TaskRow {
   deletedAt: string | null;
   /** Archive tombstone; null = live. */
   archivedAt: string | null;
+  /** Goal-group link (GG-01) is local-only and never sent (review 8); the
+   *  field stays optional only so rows from an older hub still parse, and
+   *  `applyRemoteRow` ignores it (pruning links to groups missing here). */
+  goalGroupId?: string | null;
 }
 
 export interface GoalRow {

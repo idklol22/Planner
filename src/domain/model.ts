@@ -79,6 +79,10 @@ export const TaskSchema = z.object({
   seriesId: z.string().nullable().optional(),
   /** Set when the task was created by accepting a habit's ghost on that day. */
   habitId: z.string().nullable().optional(),
+  /** Goal-group link (GG-01): set when created inside a goal group. The task is
+   *  still a normal top-level task (it shows on the main day board); this only
+   *  records the group it also belongs to. Absent/null = ungrouped (older data). */
+  goalGroupId: z.string().nullable().optional(),
   order: z.number(),
   done: z.boolean(),
   completedAt: z.string().optional(),
@@ -127,9 +131,33 @@ export const CategoryGoalSchema = z.object({
   id: z.string(),
   categoryId: z.string(),
   title: z.string(),
+  /** Goal-group link (GG-01): set when the goal lives inside a group, in which
+   *  case it does NOT appear on the main (standalone) goals list. Absent/null =
+   *  standalone goal (all pre-GG-01 data). */
+  groupId: z.string().nullable().optional(),
   /** Set when achieved; absent = still open. */
   achievedAt: z.string().optional(),
   order: z.number(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  deletedAt: z.string().optional(),
+});
+
+/** A compact heading/window inside one category's goals area (GG-01). Inside it
+ *  the user keeps goals (hidden from the main goals list) and tasks (the same
+ *  task objects, which also show on the main day board). Local-only, like the
+ *  goals themselves. `goalGroups` is optional on AppData so saved data from
+ *  before GG-01 loads unchanged. */
+export const GoalGroupSchema = z.object({
+  id: z.string(),
+  categoryId: z.string(),
+  title: z.string(),
+  order: z.number(),
+  /** True = shown as one compact heading row (title + progress). Absent
+   *  means expanded (see `isGoalGroupExpanded`); the UI persists an explicit
+   *  value whenever the user toggles it, and that persisted flag is the only
+   *  source of truth (no session override). New groups set it explicitly. */
+  collapsed: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   deletedAt: z.string().optional(),
@@ -154,6 +182,8 @@ export const AppDataSchema = z.object({
   habits: z.array(HabitSchema),
   calories: z.array(CalorieEntrySchema),
   goals: z.array(CategoryGoalSchema),
+  /** Absent on data saved before GG-01; treated as [] everywhere. */
+  goalGroups: z.array(GoalGroupSchema).optional(),
   settings: SettingsSchema,
 });
 
@@ -177,6 +207,7 @@ export type TaskKind = z.infer<typeof TaskKindSchema>;
 export type Habit = z.infer<typeof HabitSchema>;
 export type CalorieEntry = z.infer<typeof CalorieEntrySchema>;
 export type CategoryGoal = z.infer<typeof CategoryGoalSchema>;
+export type GoalGroup = z.infer<typeof GoalGroupSchema>;
 export type Settings = z.infer<typeof SettingsSchema>;
 export type AppData = z.infer<typeof AppDataSchema>;
 
@@ -252,9 +283,35 @@ export function makeHabit(
   };
 }
 
-export function makeGoal(categoryId: string, title: string, order: number): CategoryGoal {
+export function makeGoal(
+  categoryId: string,
+  title: string,
+  order: number,
+  groupId?: string | null,
+): CategoryGoal {
   const now = new Date().toISOString();
-  return { id: uid("goal"), categoryId, title, order, createdAt: now, updatedAt: now };
+  return {
+    id: uid("goal"),
+    categoryId,
+    title,
+    ...(groupId ? { groupId } : {}),
+    order,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function makeGoalGroup(categoryId: string, title: string, order: number): GoalGroup {
+  const now = new Date().toISOString();
+  return {
+    id: uid("goalgroup"),
+    categoryId,
+    title,
+    order,
+    collapsed: false,
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 export function makeCalorieEntry(
@@ -283,6 +340,7 @@ export function defaultData(): AppData {
     habits: [],
     calories: [],
     goals: [],
+    goalGroups: [],
     settings: {
       handoffFolder: "",
       learnharnessSubjects: [],
@@ -321,7 +379,7 @@ const V2Schema = z.object({
 export function migrateV3(value: unknown): AppData | null {
   const parsed = V3Schema.safeParse(value);
   if (!parsed.success) return null;
-  return AppDataSchema.parse({ ...parsed.data, version: 4, goals: [] });
+  return AppDataSchema.parse({ ...parsed.data, version: 4, goals: [], goalGroups: [] });
 }
 
 function fromLegacyHabit(h: z.infer<typeof LegacyHabitSchema>): Habit {
@@ -437,7 +495,7 @@ export function migrateV1(value: unknown): AppData | null {
 // A damaged record must cost only that record. The rejected values are handed
 // back verbatim so the storage layer can quarantine them instead of losing them.
 
-export type DroppedKind = "task" | "category" | "habit" | "calorie" | "goal" | "heading";
+export type DroppedKind = "task" | "category" | "habit" | "calorie" | "goal" | "goalGroup" | "heading";
 
 export interface DroppedRecord {
   kind: DroppedKind;
@@ -525,6 +583,9 @@ function inspectV4(v: Record<string, unknown>, dropped: DroppedRecord[], repaire
     habits: salvageList(HabitSchema, v.habits, "habit", dropped),
     calories: salvageList(CalorieEntrySchema, v.calories, "calorie", dropped),
     goals: salvageList(CategoryGoalSchema, v.goals, "goal", dropped),
+    // Absent on pre-GG-01 saves: that is "no groups", not damage to quarantine.
+    goalGroups:
+      v.goalGroups === undefined ? [] : salvageList(GoalGroupSchema, v.goalGroups, "goalGroup", dropped),
     settings: salvageSettings(v.settings, repaired),
   };
 }
@@ -538,6 +599,7 @@ function inspectV3(v: Record<string, unknown>, dropped: DroppedRecord[], repaire
     habits: salvageList(HabitSchema, v.habits, "habit", dropped),
     calories: salvageList(CalorieEntrySchema, v.calories, "calorie", dropped),
     goals: [],
+    goalGroups: [],
     settings: salvageSettings(v.settings, repaired),
   };
 }
@@ -550,6 +612,7 @@ function inspectV2(v: Record<string, unknown>, dropped: DroppedRecord[], repaire
     habits: salvageList(LegacyHabitSchema, v.habits, "habit", dropped).map(fromLegacyHabit),
     calories: salvageList(LegacyCalorieSchema, v.calories, "calorie", dropped).map(fromLegacyCalorie),
     goals: [],
+    goalGroups: [],
     settings: salvageSettings(v.settings, repaired),
   };
 }

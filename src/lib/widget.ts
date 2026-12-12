@@ -27,7 +27,8 @@ export function buildWidgetProfile(
       dark,
     },
     goals: data.goals
-      .filter((goal) => !goal.deletedAt)
+      // Grouped goals live only in their group window, not on the main list.
+      .filter((goal) => !goal.deletedAt && !goal.groupId)
       .slice()
       .sort((a, b) => a.order - b.order)
       .map((goal) => ({

@@ -1,20 +1,217 @@
-import type { CategoryGoal } from "./model";
+import type { AppData, CategoryGoal, GoalGroup, Task } from "./model";
 
 const live = (g: CategoryGoal) => !g.deletedAt;
+const liveGroup = (g: GoalGroup) => !g.deletedAt;
 const byOrder = (a: CategoryGoal, b: CategoryGoal) => a.order - b.order;
+const byGroupOrder = (a: GoalGroup, b: GoalGroup) => a.order - b.order;
 
-/** Open (not yet achieved) goals of a category, in order. */
-export function openGoals(goals: CategoryGoal[], categoryId: string | null): CategoryGoal[] {
-  if (!categoryId) return [];
-  return goals.filter((g) => live(g) && g.categoryId === categoryId && !g.achievedAt).sort(byOrder);
+/** A goal is on the main (standalone) goals list only when it has no group link.
+ *  Pre-GG-01 goals carry no `groupId`, so they stay exactly where they were. */
+export function isStandaloneGoal(g: CategoryGoal): boolean {
+  return !g.groupId;
 }
 
-/** Achieved goals of a category, most recently achieved first. */
+/** Groups of one category, live ones only, in display order. */
+export function groupsForCategory(groups: GoalGroup[] | undefined, categoryId: string | null): GoalGroup[] {
+  if (!categoryId || !groups) return [];
+  return groups.filter((g) => liveGroup(g) && g.categoryId === categoryId).sort(byGroupOrder);
+}
+
+export function goalGroupById(groups: GoalGroup[] | undefined, id: string | null | undefined): GoalGroup | null {
+  if (!id || !groups) return null;
+  const group = groups.find((g) => g.id === id && liveGroup(g));
+  return group ?? null;
+}
+
+/** Open (not yet achieved) standalone goals of a category, in order. Goals
+ *  inside a group are excluded: they live only in their group. */
+export function openGoals(goals: CategoryGoal[], categoryId: string | null): CategoryGoal[] {
+  if (!categoryId) return [];
+  return goals
+    .filter((g) => live(g) && g.categoryId === categoryId && !g.achievedAt && isStandaloneGoal(g))
+    .sort(byOrder);
+}
+
+/** Achieved standalone goals of a category, most recently achieved first. */
 export function achievedGoals(goals: CategoryGoal[], categoryId: string | null): CategoryGoal[] {
   if (!categoryId) return [];
   return goals
-    .filter((g) => live(g) && g.categoryId === categoryId && !!g.achievedAt)
+    .filter((g) => live(g) && g.categoryId === categoryId && !!g.achievedAt && isStandaloneGoal(g))
     .sort((a, b) => (b.achievedAt ?? "").localeCompare(a.achievedAt ?? ""));
+}
+
+/** Open goals inside one group, in order. */
+export function openGoalsInGroup(goals: CategoryGoal[], groupId: string): CategoryGoal[] {
+  if (!groupId) return [];
+  return goals.filter((g) => live(g) && g.groupId === groupId && !g.achievedAt).sort(byOrder);
+}
+
+/** Achieved goals inside one group, most recently achieved first. */
+export function achievedGoalsInGroup(goals: CategoryGoal[], groupId: string): CategoryGoal[] {
+  if (!groupId) return [];
+  return goals
+    .filter((g) => live(g) && g.groupId === groupId && !!g.achievedAt)
+    .sort((a, b) => (b.achievedAt ?? "").localeCompare(a.achievedAt ?? ""));
+}
+
+const byTaskOrder = (a: Task, b: Task) =>
+  a.date.localeCompare(b.date) || a.order - b.order || a.createdAt.localeCompare(b.createdAt);
+
+/** Tasks linked to a group. These are the very same task objects that appear
+ *  on the main day board (linked with `goalGroupId`), so completing one here
+ *  completes it there and vice versa. Top-level only: subtask copies stay out.
+ *  With `date`, only that day's tasks are listed — the group window shows the
+ *  day on screen, never tasks silently belonging to other days (GG-01 review 7). */
+export function tasksInGroup(tasks: Task[], groupId: string, date?: string): Task[] {
+  if (!groupId) return [];
+  return tasks
+    .filter(
+      (t) =>
+        t.goalGroupId === groupId &&
+        !t.parentId &&
+        !t.deletedAt &&
+        !t.archivedAt &&
+        (!date || t.date === date),
+    )
+    .sort(byTaskOrder);
+}
+
+/** The single source of truth for a group's collapsed state (review 9).
+ *  Absent `collapsed` means expanded, matching the schema comment; the UI
+ *  persists an explicit value on every toggle, so sync/undo changes apply
+ *  immediately with no session-long override shadowing them. */
+export function isGoalGroupExpanded(group: GoalGroup): boolean {
+  return group.collapsed !== true;
+}
+
+/** Live group ids, for orphan-link pruning. */
+export function liveGoalGroupIds(data: AppData): Set<string> {
+  return new Set((data.goalGroups ?? []).filter(liveGroup).map((g) => g.id));
+}
+
+/**
+ * Clear links that point at a group that does not (live) exist on this device.
+ * Groups are local-only, so a task synced from the other device may carry a
+ * `goalGroupId` for a group that was never created here (review 8): without
+ * this its only unlink control (inside a rendered group) is unreachable.
+ * Goals in an orphaned group become standalone again instead of stranded.
+ * Pure; same object when nothing is orphaned. */
+export function pruneOrphanGoalGroupLinks(data: AppData): AppData {
+  const liveIds = liveGoalGroupIds(data);
+  const taskOrphan = (t: Task) => !!t.goalGroupId && !liveIds.has(t.goalGroupId);
+  const goalOrphan = (g: CategoryGoal) => !!g.groupId && !liveIds.has(g.groupId);
+  if (!data.tasks.some(taskOrphan) && !data.goals.some(goalOrphan)) return data;
+  return {
+    ...data,
+    tasks: data.tasks.map((t) => (taskOrphan(t) ? { ...t, goalGroupId: undefined } : t)),
+    goals: data.goals.map((g) => (goalOrphan(g) ? { ...g, groupId: undefined } : g)),
+  };
+}
+
+/** An untouched "New group" in this category: live, that exact title, and
+ *  holding no goals and no linked tasks. `+ Group` reuses it (and puts it in
+ *  rename mode) instead of piling up identically-named groups (review 4). */
+export function findUntouchedNewGroup(data: AppData, categoryId: string): GoalGroup | null {
+  const candidates = (data.goalGroups ?? []).filter(
+    (g) => liveGroup(g) && g.categoryId === categoryId && g.title === "New group",
+  );
+  for (const g of candidates) {
+    const hasGoal = data.goals.some((goal) => live(goal) && goal.groupId === g.id);
+    const hasTask = data.tasks.some((t) => !t.deletedAt && t.goalGroupId === g.id);
+    if (!hasGoal && !hasTask) return g;
+  }
+  return null;
+}
+
+/** Restore one deleted goal from its pre-delete snapshot (review 6 undo). */
+export function restoreGoal(data: AppData, goal: CategoryGoal, now: string): AppData {
+  const restored = { ...goal, deletedAt: undefined, updatedAt: now };
+  const index = data.goals.findIndex((g) => g.id === goal.id);
+  if (index === -1) return { ...data, goals: [...data.goals, restored] };
+  return { ...data, goals: data.goals.map((g) => (g.id === goal.id ? restored : g)) };
+}
+
+export interface GoalGroupDeleteSnapshot {
+  group: GoalGroup;
+  goals: CategoryGoal[];
+  tasks: Task[];
+}
+
+/** Snapshot of everything a group deletion touches, for its Undo toast:
+ *  the group, its live goals, and its linked tasks (plus, for "delete", the
+ *  subtasks/archived copies deletion tombstones — mirroring deleteGoalGroup). */
+export function goalGroupDeleteSnapshot(data: AppData, groupId: string): GoalGroupDeleteSnapshot | null {
+  const group = (data.goalGroups ?? []).find((g) => g.id === groupId && liveGroup(g));
+  if (!group) return null;
+  const goals = data.goals.filter((g) => !g.deletedAt && g.groupId === groupId);
+  const topIds = new Set(
+    data.tasks.filter((t) => t.goalGroupId === groupId && !t.parentId && !t.deletedAt).map((t) => t.id),
+  );
+  const taskIds = new Set(topIds);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const t of data.tasks) {
+      if (t.parentId && taskIds.has(t.parentId) && !t.deletedAt && !taskIds.has(t.id)) {
+        taskIds.add(t.id);
+        grew = true;
+      }
+    }
+  }
+  return { group, goals, tasks: data.tasks.filter((t) => taskIds.has(t.id)) };
+}
+
+/** Undo a group deletion: put back only the snapshotted records (with their
+ *  pre-delete links), so later edits elsewhere survive. Pure. */
+export function restoreGoalGroupDelete(
+  data: AppData,
+  snapshot: GoalGroupDeleteSnapshot,
+  now: string,
+): AppData {
+  const revive = <T extends { id: string; deletedAt?: string }>(list: T[], item: T): T[] => {
+    const restored = { ...item, deletedAt: undefined, updatedAt: now } as T & { updatedAt: string };
+    return list.some((x) => x.id === item.id)
+      ? list.map((x) => (x.id === item.id ? restored : x))
+      : [...list, restored];
+  };
+  let next: AppData = {
+    ...data,
+    goalGroups: revive(data.goalGroups ?? [], snapshot.group),
+    goals: data.goals,
+    tasks: data.tasks,
+  };
+  for (const g of snapshot.goals) next = { ...next, goals: revive(next.goals, g) };
+  for (const t of snapshot.tasks) next = { ...next, tasks: revive(next.tasks, t) };
+  return next;
+}
+
+export interface GoalGroupProgress {
+  goalsTotal: number;
+  goalsDone: number;
+  tasksTotal: number;
+  tasksDone: number;
+  /** goals + tasks */
+  total: number;
+  /** achieved goals + done tasks */
+  done: number;
+}
+
+/** Compact heading counts for a group: `done/total` plus the split. With
+ *  `date`, task counts cover only that day — exactly the tasks the expanded
+ *  group lists — so heading progress always matches what is shown (review 7). */
+export function goalGroupProgress(data: AppData, groupId: string, date?: string): GoalGroupProgress {
+  const goals = data.goals.filter((g) => live(g) && g.groupId === groupId);
+  const tasks = tasksInGroup(data.tasks, groupId, date);
+  const goalsDone = goals.filter((g) => !!g.achievedAt).length;
+  const tasksDone = tasks.filter((t) => t.done).length;
+  return {
+    goalsTotal: goals.length,
+    goalsDone,
+    tasksTotal: tasks.length,
+    tasksDone,
+    total: goals.length + tasks.length,
+    done: goalsDone + tasksDone,
+  };
 }
 
 /** New order values for a category's open goals after moving `id` to `toIndex`. Returns ids in the new order. */
@@ -25,4 +222,143 @@ export function reorderedIds(open: CategoryGoal[], id: string, toIndex: number):
   ids.splice(from, 1);
   ids.splice(Math.max(0, Math.min(ids.length, toIndex)), 0, id);
   return ids;
+}
+
+const nextOrder = (orders: number[]): number => orders.reduce((m, o) => Math.max(m, o + 1), 0);
+
+/**
+ * Move a goal into a group (`groupId` set) or back out to the main list
+ * (`null`). Pure: returns a NEW AppData, or the same object when nothing
+ * changes (missing/deleted goal, missing/deleted group, already there).
+ * The moved goal is appended after its new siblings so ordering is stable.
+ */
+export function moveGoalToGroup(
+  data: AppData,
+  goalId: string,
+  groupId: string | null,
+  now: string,
+): AppData {
+  const goal = data.goals.find((g) => g.id === goalId && !g.deletedAt);
+  if (!goal) return data;
+  if ((goal.groupId ?? null) === groupId) return data;
+  if (groupId && !goalGroupById(data.goalGroups, groupId)) return data;
+  const siblings = groupId
+    ? data.goals.filter((g) => !g.deletedAt && g.groupId === groupId)
+    : data.goals.filter((g) => !g.deletedAt && g.categoryId === goal.categoryId && isStandaloneGoal(g) && !g.achievedAt === !goal.achievedAt);
+  // Append within the goal's achieved/open lane (open and achieved lists are
+  // separate), after every sibling in that lane; for a group, after all its
+  // goals in the same lane.
+  const order = nextOrder(siblings.map((g) => g.order));
+  return {
+    ...data,
+    goals: data.goals.map((g) =>
+      g.id === goalId ? { ...g, groupId: groupId ?? undefined, order, updatedAt: now } : g,
+    ),
+  };
+}
+
+/**
+ * Link (or unlink, with `null`) a task to a goal group. The task keeps its
+ * date/category, so unlinking only removes it from the group window — it
+ * stays on the main day board either way. Pure; same object when unchanged.
+ */
+export function moveTaskToGoalGroup(
+  data: AppData,
+  taskId: string,
+  groupId: string | null,
+  now: string,
+): AppData {
+  const task = data.tasks.find((t) => t.id === taskId && !t.deletedAt && !t.archivedAt);
+  if (!task) return data;
+  if ((task.goalGroupId ?? null) === groupId) return data;
+  if (groupId && !goalGroupById(data.goalGroups, groupId)) return data;
+  return {
+    ...data,
+    tasks: data.tasks.map((t) =>
+      t.id === taskId ? { ...t, goalGroupId: groupId ?? undefined, updatedAt: now } : t,
+    ),
+  };
+}
+
+export type GoalGroupDeleteMode = "keep" | "delete";
+
+/**
+ * Delete a goal group. Pure; same object when the group is missing/deleted.
+ * - "keep": the group is tombstoned and its items move out — goals become
+ *   standalone goals of the same category (appended after the existing ones,
+ *   in group order), tasks are unlinked from the group but stay on the board.
+ * - "delete": the group, its goals and its linked tasks (plus those tasks'
+ *   live subtasks, mirroring task deletion) are all tombstoned.
+ */
+export function deleteGoalGroup(
+  data: AppData,
+  groupId: string,
+  mode: GoalGroupDeleteMode,
+  now: string,
+): AppData {
+  const groups = data.goalGroups ?? [];
+  const group = groups.find((g) => g.id === groupId && !g.deletedAt);
+  if (!group) return data;
+
+  const members = data.goals
+    .filter((g) => !g.deletedAt && g.groupId === groupId)
+    .sort(byOrder);
+  if (mode === "delete") {
+    // Include archived linked tasks too: "delete items" means all of them.
+    const taskIds = new Set(
+      data.tasks
+        .filter((t) => t.goalGroupId === groupId && !t.parentId && !t.deletedAt)
+        .map((t) => t.id),
+    );
+    // Tombstone live subtasks of the linked tasks too, like deleteTask does
+    // (transitively, so deeper subtasks go whatever their stored order).
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const t of data.tasks) {
+        if (t.parentId && taskIds.has(t.parentId) && !t.deletedAt && !taskIds.has(t.id)) {
+          taskIds.add(t.id);
+          grew = true;
+        }
+      }
+    }
+    return {
+      ...data,
+      goalGroups: groups.map((g) => (g.id === groupId ? { ...g, deletedAt: now, updatedAt: now } : g)),
+      goals: data.goals.map((g) =>
+        !g.deletedAt && g.groupId === groupId ? { ...g, deletedAt: now, updatedAt: now } : g,
+      ),
+      tasks: data.tasks.map((t) => (taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: now } : t)),
+    };
+  }
+
+  // "keep": goals move out after the standalone goals of the same category,
+  // each lane (open/achieved) appending after its own siblings.
+  const standalone = data.goals.filter(
+    (g) => !g.deletedAt && g.categoryId === group.categoryId && isStandaloneGoal(g),
+  );
+  let openNext = nextOrder(
+    standalone.filter((g) => !g.achievedAt).map((g) => g.order),
+  );
+  let doneNext = nextOrder(
+    standalone.filter((g) => !!g.achievedAt).map((g) => g.order),
+  );
+  // Achieved lists sort by achievedAt, not order, but keep orders monotonic
+  // anyway so a later un-achieve lands at the end of the open list.
+  const movedOrder = new Map<string, number>();
+  for (const g of members) {
+    if (g.achievedAt) movedOrder.set(g.id, doneNext++);
+    else movedOrder.set(g.id, openNext++);
+  }
+  return {
+    ...data,
+    goalGroups: groups.map((g) => (g.id === groupId ? { ...g, deletedAt: now, updatedAt: now } : g)),
+    goals: data.goals.map((g) => {
+      const order = movedOrder.get(g.id);
+      return order === undefined ? g : { ...g, groupId: undefined, order, updatedAt: now };
+    }),
+    tasks: data.tasks.map((t) =>
+      !t.deletedAt && t.goalGroupId === groupId ? { ...t, goalGroupId: undefined, updatedAt: now } : t,
+    ),
+  };
 }

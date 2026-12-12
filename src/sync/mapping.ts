@@ -5,6 +5,11 @@
  *  habits are not in the hub contract, so both stay local-only.
  *  Fields the hub row does not carry (task.habitId, category.linkedTopicId,
  *  meal slot) are preserved from the local copy when a remote row is applied.
+ *  task.goalGroupId (GG-01) is LOCAL-ONLY, like goal groups and the goals in
+ *  them (review 8): it is never written to the hub, and a remote row's link is
+ *  ignored — a link to a group that does not live on this device is pruned
+ *  instead of stranding the task with no way to unlink it. A local link to a
+ *  live local group survives a remote task write.
  *  Meal protein is also preserved when a row comes back from a hub that predates
  *  the column: a missing `protein` key means "keep", an explicit null means
  *  "clear". */
@@ -66,6 +71,8 @@ export function taskToRow(t: Task): TaskRow {
     updatedAt: t.updatedAt,
     deletedAt: t.deletedAt ?? null,
     archivedAt: t.archivedAt ?? null,
+    // goalGroupId deliberately omitted: the group link is local-only (review 8),
+    // so the hub never needs a `goal_group_id` column to be deployed first.
   };
 }
 
@@ -212,6 +219,14 @@ export function applyRemoteRow(
         parentId: r.parentId,
         seriesId: r.seriesId,
         habitId: old?.habitId ?? null,
+        // Local-only group link (review 8): ignore any link on the wire and
+        // keep only this device's link, and only while its group lives here.
+        // An orphan link (group created on the other device) is pruned.
+        goalGroupId:
+          old?.goalGroupId &&
+          (data.goalGroups ?? []).some((g) => g.id === old.goalGroupId && !g.deletedAt)
+            ? old.goalGroupId
+            : undefined,
         order: r.order,
         done: r.done,
         completedAt: r.completedAt ?? undefined,
