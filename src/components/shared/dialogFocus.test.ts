@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tabTarget } from "./dialogFocus";
+import { dialogFocusActive, tabTarget } from "./dialogFocus";
 
 async function source(path: string): Promise<string> {
   const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
@@ -12,6 +12,19 @@ function control(): Element {
     hasAttribute: () => false,
   } as unknown as Element;
 }
+
+describe("dialog focus lifecycle", () => {
+  it("stays armed only while the dialog is really open", () => {
+    expect(dialogFocusActive({ kind: "group" }, false)).toBe(true);
+    expect(dialogFocusActive({ kind: "group" }, true)).toBe(false);
+    // The sheet keeps its last content for the exit animation: a flag read
+    // from that content stayed true after unmount and the hook never re-ran
+    // on reopen. The live target is null once closed.
+    expect(dialogFocusActive(null, false)).toBe(false);
+    expect(dialogFocusActive(null, true)).toBe(false);
+    expect(dialogFocusActive(undefined, false)).toBe(false);
+  });
+});
 
 describe("modal Tab containment", () => {
   it("wraps at the ends and leaves interior Tab to the browser", () => {

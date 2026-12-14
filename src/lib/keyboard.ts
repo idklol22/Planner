@@ -29,6 +29,17 @@ export function keyboardOpenFromHeight(innerHeight: number, height: number): boo
 }
 
 /**
+ * How much of the layout viewport the keyboard covers, from height alone.
+ * Unlike `keyboardInset` this ignores `offsetTop`: it is for fixed overlays
+ * (the goal sheet) that must stay above the keyboard whatever the page behind
+ * them does - a scroll of the page must not collapse the padding and drop the
+ * overlay back under the keyboard.
+ */
+export function keyboardOverlap(innerHeight: number, height: number): number {
+  return keyboardOpenFromHeight(innerHeight, height) ? Math.round(innerHeight - height) : 0;
+}
+
+/**
  * Pure keyboard-dismissal decision.
  *
  * The keyboard is dismissed when it was observed open and the visual viewport
@@ -64,6 +75,27 @@ export function useKeyboardInset(): number {
     };
   }, []);
   return inset;
+}
+
+/** Height-only keyboard overlap for fixed overlays (see `keyboardOverlap`).
+ *  No scroll listener: scrolling changes offsetTop, never the height, and this
+ *  measure must ignore offsetTop on purpose. `enabled` keeps the listener (and
+ *  the re-renders it causes) to the one overlay that is actually open. */
+export function useKeyboardOverlap(enabled = true): number {
+  const [overlap, setOverlap] = useState(0);
+  useEffect(() => {
+    if (!enabled) {
+      setOverlap(0);
+      return;
+    }
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const measure = () => setOverlap(keyboardOverlap(window.innerHeight, viewport.height));
+    measure();
+    viewport.addEventListener("resize", measure);
+    return () => viewport.removeEventListener("resize", measure);
+  }, [enabled]);
+  return overlap;
 }
 
 export default useKeyboardInset;

@@ -40,7 +40,7 @@ describe("goal pass 2 UI: overlays and focus", () => {
   it("runs the rename focus after the dialog and popover focus effects", async () => {
     const goals = await source("./CategoryGoals.tsx");
     const popover = goals.indexOf("useDialogFocus(chipPopOpen");
-    const sheet = goals.indexOf("useDialogFocus(!!shownSheet");
+    const sheet = goals.indexOf("useDialogFocus(dialogFocusActive(sheetTarget");
     expect(popover).toBeGreaterThan(-1);
     expect(sheet).toBeGreaterThan(popover);
     // Passive effect, declared after both hooks: a layout effect (or an
@@ -148,7 +148,7 @@ describe("goal pass 2 UI: sheet mechanics", () => {
     // Back after a rename input lost focus without a React blur saves the
     // title as it was when the rename started.
     expect(goals).toContain(
-      "}, [shownSheet, anyPopupOpen, editing, editingGroup, editingSubject, groupDraft, subjectDraft, hasGoalContent]);",
+      "}, [sheetTarget, anyPopupOpen, editing, editingGroup, editingSubject, groupDraft, subjectDraft, hasGoalContent]);",
     );
   });
 

@@ -90,8 +90,12 @@ export function deleteCategory(data: AppData, id: string, now: string): AppData 
 
 /**
  * Undo the `deleteCategory` call that turned `before` into `after`: put back
- * only the records it changed, so later edits and synced rows survive. Restored
- * records get a new `updatedAt` so the hub keeps the restore, not the deletion.
+ * only the records it changed, so later edits and synced rows survive.
+ * A record is restored only while it is still the exact record the delete
+ * left behind: an Undo of another action (a task or goal revived from its own
+ * toast) or a synced row replaces it, and this older Undo must not clobber
+ * that newer change. Restored records get a new `updatedAt` so the hub keeps
+ * the restore, not the deletion.
  */
 export function undoCategoryDelete(
   current: AppData,
@@ -103,6 +107,9 @@ export function undoCategoryDelete(
     const kept = new Set(deleted);
     const touched = new Map(old.filter((item) => !kept.has(item)).map((item) => [item.id, item]));
     return list.map((item) => {
+      // Still in the post-delete state this Undo owns? Anything else (revived,
+      // edited or overwritten since) is newer than the deletion and stays.
+      if (!kept.has(item)) return item;
       const original = touched.get(item.id);
       return original ? { ...original, updatedAt: newerStamp(now, item.updatedAt) } : item;
     });

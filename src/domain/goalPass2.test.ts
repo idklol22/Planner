@@ -134,7 +134,11 @@ describe("GQ pass 2: undo stamps never regress", () => {  it("recreates a snapsh
       goals: [{ ...goal("gone-goal", "c1", 0, { groupId: "gone" }), updatedAt: FUTURE }],
       tasks: [],
     };
-    const restored = restoreGoalGroupDelete(defaultData(), snapshot, NOW);
+    const restored = restoreGoalGroupDelete(
+      { ...defaultData(), categories: [{ ...makeCategory("Study", 0), id: "c1" }] },
+      snapshot,
+      NOW,
+    );
     const restoredGroup = restored.goalGroups?.find((g) => g.id === "gone")!;
     const restoredGoal = restored.goals.find((g) => g.id === "gone-goal")!;
     expect(Date.parse(restoredGroup.updatedAt)).toBeGreaterThan(Date.parse(FUTURE));

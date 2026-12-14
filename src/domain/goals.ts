@@ -191,13 +191,27 @@ export function canUndoTaskLink(task: Task | undefined, expectedGroupId: string 
   return !!task && !task.deletedAt && !task.archivedAt && (task.goalGroupId ?? null) === expectedGroupId;
 }
 
+/**
+ * Whether a subject can still show a goal: it exists and is not tombstoned.
+ * An archived subject counts - its goals are kept for a later restore - but a
+ * deleted one has no list anywhere, so restoring or adding a goal into it
+ * would make the record invisible for good. Pure.
+ */
+export function goalSubjectExists(data: AppData, categoryId: string | null | undefined): boolean {
+  return !!categoryId && data.categories.some((c) => c.id === categoryId && !c.deletedAt);
+}
+
 /** Restore one deleted goal from its pre-delete snapshot (review 6 undo).
  *  Only the deletion (and a dead group link, below) is undone: fields of the
  *  still-stored record are kept, so nothing edited since is clobbered. If the
  *  snapshot's heading was deleted in the meantime, the goal comes back as a
- *  standalone goal of its subject instead of into a group no chip shows. */
+ *  standalone goal of its subject instead of into a group no chip shows.
+ *  If the subject itself was deleted, nothing is restored: there is no
+ *  visible bucket for it, and a live goal under a dead subject would never
+ *  be shown again. The subject's own Undo still restores it from its snapshot. */
 export function restoreGoal(data: AppData, goal: CategoryGoal, now: string): AppData {
   const current = data.goals.find((g) => g.id === goal.id);
+  if (!goalSubjectExists(data, current?.categoryId ?? goal.categoryId)) return data;
   if (!current) {
     // A heading link only survives when the heading is live AND belongs to
     // the goal's subject (resolveGoalGroupLink) — otherwise the restored
@@ -259,12 +273,17 @@ export function goalGroupDeleteSnapshot(data: AppData, groupId: string): GoalGro
  *  restored — every other field comes from the current record. That matters
  *  in "keep" mode, where the group's tasks stay on the board and its goals
  *  stay live standalone: a tick or rename made between the deletion and the
- *  Undo tap must not be silently reverted by restoring the snapshot copy. */
+ *  Undo tap must not be silently reverted by restoring the snapshot copy.
+ *
+ *  When the group's subject was deleted since, nothing is revived: the group
+ *  would live under a subject no view renders. The subject's own Undo restores
+ *  the group from its delete snapshot. */
 export function restoreGoalGroupDelete(
   data: AppData,
   snapshot: GoalGroupDeleteSnapshot,
   now: string,
 ): AppData {
+  if (!goalSubjectExists(data, snapshot.group.categoryId)) return data;
   const revive = <T extends { id: string; deletedAt?: string; updatedAt?: string }>(
     list: T[],
     item: T,
@@ -434,9 +453,10 @@ export function goalChipsForCategory(data: AppData, categoryId: string, date?: s
   return chips;
 }
 
-/** New order values for a category's open goals after moving `id` to `toIndex`. Returns ids in the new order. */
-export function reorderedIds(open: CategoryGoal[], id: string, toIndex: number): string[] {
-  const ids = open.map((g) => g.id);
+/** New order values for a list (goals, headings) after moving `id` to
+ *  `toIndex`. Returns ids in the new order. */
+export function reorderedIds<T extends { id: string }>(items: T[], id: string, toIndex: number): string[] {
+  const ids = items.map((g) => g.id);
   const from = ids.indexOf(id);
   if (from === -1) return ids;
   ids.splice(from, 1);
@@ -452,6 +472,21 @@ export function reorderedIds(open: CategoryGoal[], id: string, toIndex: number):
  */
 export function applyGoalOrder(goals: CategoryGoal[], ids: string[], now: string): CategoryGoal[] {
   return goals.map((g) => {
+    const index = ids.indexOf(g.id);
+    if (index === -1 || index === g.order) return g;
+    return { ...g, order: index, updatedAt: newerStamp(now, g.updatedAt) };
+  });
+}
+
+/**
+ * Apply a display order (the ids in their new order) to a category's headings,
+ * with the same rules as `applyGoalOrder`: a heading that lands on a different
+ * index takes that index as its order and a stamp that never regresses;
+ * unlisted headings are untouched and unchanged ones keep their identity.
+ * Pure.
+ */
+export function applyGoalGroupOrder(groups: GoalGroup[], ids: string[], now: string): GoalGroup[] {
+  return groups.map((g) => {
     const index = ids.indexOf(g.id);
     if (index === -1 || index === g.order) return g;
     return { ...g, order: index, updatedAt: newerStamp(now, g.updatedAt) };

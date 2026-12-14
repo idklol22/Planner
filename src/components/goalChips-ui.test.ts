@@ -191,10 +191,12 @@ describe("goal chips UI (GR-01)", () => {
   it("focuses the sheet container on open, keeping the Add-goal field focus (review 4)", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain(
-      "useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef, sheetReturnRef)",
+      "useDialogFocus(dialogFocusActive(sheetTarget, sheetPresence.closing), sheetRef, sheetRef, sheetReturnRef)",
     );
     const shared = await source("./SharedView.tsx");
-    expect(shared).toContain("useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef)");
+    expect(shared).toContain(
+      "useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef, goalSheetReturnRef)",
+    );
     // The header Add-goal flow still claims focus after the dialog hook.
     expect(goals).toContain("pendingFocusAdd.current = true");
     expect(goals).toContain("input.focus({ preventScroll: true })");

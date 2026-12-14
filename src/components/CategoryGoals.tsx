@@ -24,6 +24,7 @@ import {
 import type { CategoryGoal, GoalGroup } from "../domain/model";
 import { activeCategories } from "../domain/tasks";
 import { success, tap } from "../lib/haptics";
+import { useKeyboardOverlap } from "../lib/keyboard";
 import { MOTION_MS, usePresence } from "../lib/motion";
 import { useOutsideBlur } from "../lib/outsideBlur";
 import { useStore } from "../state/store";
@@ -39,7 +40,7 @@ import {
 import { CHIP_POP_MIN_HEIGHT, placeChipPopover } from "./chipPopover";
 import { isComposingKey } from "./inlineSave";
 import { sheetTapIgnored } from "./sheetTap";
-import { useDialogFocus } from "./shared/dialogFocus";
+import { useDialogFocus, dialogFocusActive } from "./shared/dialogFocus";
 import { TaskCheck, TaskMark } from "./TaskMark";
 
 /** Hold a chip this long for its rename/delete menu (GR-01). */
@@ -116,6 +117,12 @@ export function CategoryGoals({
   const [shownSheet, setShownSheet] = useState<GoalChipTarget | null>(null);
   const sheetPresence = usePresence(!!sheetTarget, MOTION_MS.base);
   if (sheetTarget && sheetTarget !== shownSheet) setShownSheet(sheetTarget);
+  // iOS shrinks only the visual viewport for the keyboard, and this sheet is
+  // fixed to the layout viewport's bottom: without lifting the content by the
+  // overlap, a short sheet's add/edit field sits under the keyboard. Android
+  // resizes the viewport itself, so the overlap is 0 there. Only the mounted
+  // sheet listens: every category renders this component.
+  const keyboard = useKeyboardOverlap(sheetPresence.mounted);
   /** When the sheet last opened from closed, for the double-tap guard. */
   const sheetOpenedAt = useRef(0);
   // Scroll content is remounted per bucket: a draft typed in heading A must
@@ -214,7 +221,10 @@ export function CategoryGoals({
   // Trap Tab in the sheet. Focus lands on the sheet container itself
   // (review 4), not the first control; on close it returns to the opener
   // recorded in sheetReturnRef (the chip/heading row), not to `body`.
-  useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef, sheetReturnRef);
+  // Keyed on sheetTarget, not shownSheet: shownSheet outlives the exit
+  // animation so the closing sheet can keep its content, and a flag left true
+  // after unmount would never re-run on reopen (no initial focus, no trap).
+  useDialogFocus(dialogFocusActive(sheetTarget, sheetPresence.closing), sheetRef, sheetRef, sheetReturnRef);
   // Once the sheet has fully closed, drop the opener: a later open from a path
   // that knows no opener (header "Add goal") must not focus a stale control.
   useEffect(() => {
@@ -289,8 +299,10 @@ export function CategoryGoals({
 
   // Escape closes the sheet once no popup owns it. While an input in the
   // sheet has focus the input handles Escape itself (cancel edit / draft).
+  // Keyed on sheetTarget: a listener left subscribed after close would keep
+  // claiming Escape for a sheet that is no longer there.
   useEffect(() => {
-    if (!shownSheet) return;
+    if (!sheetTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || anyPopupOpen) return;
       const active = document.activeElement;
@@ -300,7 +312,7 @@ export function CategoryGoals({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [shownSheet, anyPopupOpen, editing, editingGroup, editingSubject, groupDraft, subjectDraft, hasGoalContent]);
+  }, [sheetTarget, anyPopupOpen, editing, editingGroup, editingSubject, groupDraft, subjectDraft, hasGoalContent]);
 
   // Header "Add goal" (focusAddSignal): open the subject sheet and focus its
   // persistent add field. Declared after useDialogFocus so the field wins
@@ -455,6 +467,8 @@ export function CategoryGoals({
     setEditing(null);
     setEditingGroup(null);
     setEditingSubject(false);
+    setGoalMenuFor(null);
+    setGroupMenuFor(null);
     setSheetTarget(target);
   }
 
@@ -584,6 +598,18 @@ export function CategoryGoals({
     focusGroupRename(group.id);
   }
 
+  /** Move a heading one slot inside its subject (its `order` was fixed at
+   *  creation before this). Reuses the goal renumbering: ids in, orders out. */
+  function reorderGroup(group: GoalGroup, delta: -1 | 1) {
+    const index = groups.findIndex((g) => g.id === group.id);
+    if (index < 0) return;
+    const next = index + delta;
+    if (next < 0 || next >= groups.length) return;
+    actions.reorderGoalGroups(reorderedIds(groups, group.id, next));
+    tap();
+    setGroupMenuFor(null);
+  }
+
   // Long-press on a chip: hold still for CHIP_LONG_PRESS_MS, then the chip's
   // rename/delete menu opens and the tap that ends the press must not also
   // open the sheet. The trailing click is suppressed by chip + timestamp
@@ -700,7 +726,7 @@ export function CategoryGoals({
                 editCancelled.current = false;
               }}
               aria-label={`Edit goal: ${g.title}`}
-              className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${
+              className={`day-press min-h-11 min-w-0 flex-1 py-2 text-left text-[13px] ${
                 isOpen ? "text-ink" : "text-faint line-through decoration-faint"
               }`}
             >
@@ -859,7 +885,7 @@ export function CategoryGoals({
         <button
           type="button"
           onClick={() => openTaskFromSheet(task.id)}
-          className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${
+          className={`day-press min-h-11 min-w-0 flex-1 py-2 text-left text-[13px] ${
             task.done ? "text-faint line-through decoration-faint" : "text-ink"
           }`}
         >
@@ -1027,7 +1053,6 @@ export function CategoryGoals({
         </button>
         <button
           type="button"
-          role="menuitem"
           aria-label={`Delete items in heading ${group.title}`}
           onClick={() => {
             actions.deleteGoalGroup(group.id, "delete");
@@ -1048,6 +1073,7 @@ export function CategoryGoals({
         </button>
         <button
           type="button"
+          autoFocus
           onClick={() => setConfirmDeleteFor(null)}
           className={`${menuItemClass} text-muted`}
         >
@@ -1076,7 +1102,6 @@ export function CategoryGoals({
         </p>
         <button
           type="button"
-          role="menuitem"
           aria-label={`Delete subject: ${categoryName}`}
           onClick={deleteSubjectWithUndo}
           className={`${menuItemClass} text-rose`}
@@ -1085,6 +1110,7 @@ export function CategoryGoals({
         </button>
         <button
           type="button"
+          autoFocus
           onClick={() => setConfirmDeleteSubject(false)}
           className={`${menuItemClass} text-muted`}
         >
@@ -1174,6 +1200,7 @@ export function CategoryGoals({
     chipMenuFor?.kind === "group"
       ? (groups.find((g) => g.id === chipMenuFor.groupId) ?? null)
       : null;
+  const menuGroupIndex = menuGroup ? groups.findIndex((g) => g.id === menuGroup.id) : -1;
   const confirmGroup = confirmDeleteFor
     ? (groups.find((g) => g.id === confirmDeleteFor) ?? null)
     : null;
@@ -1183,6 +1210,7 @@ export function CategoryGoals({
         (data.goalGroups ?? []).find((g) => g.id === shownSheet.groupId) ??
         null)
       : null;
+  const sheetGroupIndex = sheetGroup ? groups.findIndex((g) => g.id === sheetGroup.id) : -1;
   const sheetStandaloneDone = standaloneGoalProgress(data, categoryId);
 
   const sheetContent = (() => {
@@ -1238,6 +1266,10 @@ export function CategoryGoals({
           className={`panel-sheet goal-sheet relative flex max-h-[92dvh] w-full max-w-[560px] flex-col overflow-hidden bg-canvas ${
             closing ? "is-closing" : ""
           }`}
+          // Keyboard padding (see `keyboard` above): the panel stays anchored
+          // to the screen bottom, but its content area ends above the
+          // keyboard, so the add field and goal edits are never typed blind.
+          style={keyboard > 0 ? { paddingBottom: keyboard } : undefined}
         >
           <div className="flex shrink-0 items-center gap-1 px-5 pb-1 pt-[calc(14px+var(--safe-top))] md:pt-5">
             {shownSheet.kind === "group" && (
@@ -1336,6 +1368,10 @@ export function CategoryGoals({
                   type="button"
                   aria-label={`Rename subject ${categoryName}`}
                   onClick={() => {
+                    // One layer at a time: a rename owns the header, so any
+                    // open confirm or goal menu closes.
+                    setConfirmDeleteSubject(false);
+                    setGoalMenuFor(null);
                     subjectCancelled.current = false;
                     setSubjectDraft(categoryName);
                     setEditingSubject(true);
@@ -1347,7 +1383,12 @@ export function CategoryGoals({
                 <button
                   type="button"
                   aria-label={`Delete subject ${categoryName}`}
-                  onClick={() => setConfirmDeleteSubject(true)}
+                  onClick={() => {
+                    // The confirm owns the header: a goal's options menu left
+                    // open below it would read as two live layers.
+                    setGoalMenuFor(null);
+                    setConfirmDeleteSubject(true);
+                  }}
                   className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-rose hover:text-ink"
                 >
                   Delete
@@ -1376,6 +1417,26 @@ export function CategoryGoals({
               data-goal-popup
               data-popup-open="true"
             >
+              <button
+                type="button"
+                role="menuitem"
+                aria-label="Move heading up"
+                disabled={sheetGroupIndex <= 0}
+                onClick={() => reorderGroup(sheetGroup, -1)}
+                className={`${menuItemClass} disabled:opacity-30`}
+              >
+                Move up
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                aria-label="Move heading down"
+                disabled={sheetGroupIndex === -1 || sheetGroupIndex >= groups.length - 1}
+                onClick={() => reorderGroup(sheetGroup, 1)}
+                className={`${menuItemClass} disabled:opacity-30`}
+              >
+                Move down
+              </button>
               <button
                 type="button"
                 role="menuitem"
@@ -1489,7 +1550,13 @@ export function CategoryGoals({
 
   return (
     <>
-      <div ref={rootRef} role="group" aria-label="Goals" className="mb-1" data-goal-chips={categoryId}>
+      <div
+        ref={rootRef}
+        role="group"
+        aria-label={`Goals for ${categoryName}`}
+        className="mb-1"
+        data-goal-chips={categoryId}
+      >
         <div className="flex flex-wrap items-center gap-1">
           {chips.map(chipButton)}
           <button
@@ -1538,6 +1605,26 @@ export function CategoryGoals({
               ) : chipMenuFor?.kind === "group" && menuGroup ? (
                 <div role="menu" aria-label={`Options for ${menuGroup.title}`}>
                   <p className="px-3 py-1 text-[12px] font-semibold text-faint break-words [overflow-wrap:anywhere]">{menuGroup.title}</p>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="Move heading up"
+                    disabled={menuGroupIndex <= 0}
+                    onClick={() => reorderGroup(menuGroup, -1)}
+                    className={`${menuItemClass} disabled:opacity-30`}
+                  >
+                    Move up
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="Move heading down"
+                    disabled={menuGroupIndex === -1 || menuGroupIndex >= groups.length - 1}
+                    onClick={() => reorderGroup(menuGroup, 1)}
+                    className={`${menuItemClass} disabled:opacity-30`}
+                  >
+                    Move down
+                  </button>
                   <button
                     type="button"
                     role="menuitem"

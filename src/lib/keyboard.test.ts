@@ -5,6 +5,7 @@ import {
   keyboardInset,
   keyboardInsetFromViewport,
   keyboardOpenFromHeight,
+  keyboardOverlap,
   measureKeyboardInset,
 } from "./keyboard";
 
@@ -54,6 +55,22 @@ describe("keyboardOpenFromHeight", () => {
     expect(keyboardOpenFromHeight(812, 812)).toBe(false);
     expect(keyboardOpenFromHeight(812, 375)).toBe(true);
     expect(keyboardOpenFromHeight(812, 812 - KEYBOARD_THRESHOLD)).toBe(false);
+  });
+});
+
+describe("keyboardOverlap", () => {
+  it("is the hidden height, from the visual height alone", () => {
+    expect(keyboardOverlap(812, 812)).toBe(0);
+    expect(keyboardOverlap(812, 812 - KEYBOARD_THRESHOLD)).toBe(0);
+    expect(keyboardOverlap(812, 375)).toBe(437);
+    expect(keyboardOverlap(800, 712.4)).toBe(88);
+  });
+
+  it("cannot be collapsed by the page scrolling under the keyboard", () => {
+    // keyboardInset takes offsetTop into account (for docked bars); a fixed
+    // sheet must stay lifted whatever the page does behind it.
+    expect(keyboardInset(812, 375, 300)).toBe(137);
+    expect(keyboardOverlap(812, 375)).toBe(437);
   });
 });
 

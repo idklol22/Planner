@@ -36,6 +36,7 @@ import { useTodayTick } from "./shared/todayTick";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { TaskMark } from "./TaskMark";
 import { useDialogFocus } from "./shared/dialogFocus";
+import { sheetTapIgnored } from "./sheetTap";
 
 /** HubClient.sharedView currently takes only a profile; the optional signal is
  *  honoured by cancel-aware clients, while the sequencer drops stale responses
@@ -101,6 +102,10 @@ export function SharedView({
   /** Subject whose goal chip sheet is open (GR-01); "" is the loose bucket. */
   const [openGoalChip, setOpenGoalChip] = useState<string | null>(null);
   const goalSheetRef = useRef<HTMLDivElement>(null);
+  // The chip is not focused on a touch tap (iOS), so the opener is recorded
+  // explicitly for focus return; the fresh-open stamp guards a double tap.
+  const goalSheetReturnRef = useRef<HTMLElement | null>(null);
+  const goalSheetOpenedAt = useRef(0);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Only a successfully loaded snapshot is safe to push to the widget. */
@@ -197,7 +202,7 @@ export function SharedView({
   // sheet below is read-only, exactly like the list it replaces.
   const goalChips = useMemo(() => sharedGoalChips(goals, data.categories), [goals, data.categories]);
   const selectedGoalChip = goalChips.find((chip) => chip.categoryId === openGoalChip) ?? null;
-  useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef);
+  useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef, goalSheetReturnRef);
 
   useEffect(() => {
     if (!selectedGoalChip) return;
@@ -502,7 +507,11 @@ export function SharedView({
                           type="button"
                           aria-haspopup="dialog"
                           aria-label={`Open goals: ${chip.name}, ${chip.done} of ${chip.total} done`}
-                          onClick={() => setOpenGoalChip(chip.categoryId)}
+                          onClick={(e) => {
+                            goalSheetReturnRef.current = e.currentTarget;
+                            goalSheetOpenedAt.current = Date.now();
+                            setOpenGoalChip(chip.categoryId);
+                          }}
                           className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1 focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           <span className="goal-chip-pill flex items-center gap-1.5 px-2.5 text-[12px]">
@@ -560,7 +569,12 @@ export function SharedView({
               aria-label="Close goals"
               data-inline-add-keep-tap
               onPointerDown={(e) => e.preventDefault()}
-              onClick={() => setOpenGoalChip(null)}
+              onClick={() => {
+                // A double-tap on the chip: the second tap lands here while
+                // the sheet is still animating in. Close stays immediate.
+                if (sheetTapIgnored(goalSheetOpenedAt.current, Date.now())) return;
+                setOpenGoalChip(null);
+              }}
               className="panel-backdrop absolute inset-0 cursor-default bg-scrim"
             />
             <div
@@ -570,6 +584,16 @@ export function SharedView({
               aria-label={`Goals: ${selectedGoalChip.name}`}
               tabIndex={-1}
               data-goal-sheet
+              onPointerDownCapture={(e) => {
+                if (!sheetTapIgnored(goalSheetOpenedAt.current, Date.now())) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onClickCapture={(e) => {
+                if (!sheetTapIgnored(goalSheetOpenedAt.current, Date.now())) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               className="panel-sheet goal-sheet relative flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden bg-canvas"
             >
               <div className="flex shrink-0 items-center gap-2 px-5 pb-1 pt-[calc(14px+var(--safe-top))] md:pt-5">

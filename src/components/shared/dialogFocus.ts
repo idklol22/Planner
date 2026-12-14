@@ -41,6 +41,18 @@ export function tabTarget(
   return null;
 }
 
+/**
+ * Whether a dialog's focus trap should be armed. `target` is what the dialog
+ * shows *now*, never the last content kept around for its exit animation: once
+ * the dialog is gone the hook must release, because its effect only re-runs
+ * when this flag changes back to true. A flag that stayed true after a close
+ * (the shown-content state outliving the sheet) left focus behind on reopen
+ * and let Tab walk out of the dialog.
+ */
+export function dialogFocusActive(target: unknown, closing: boolean): boolean {
+  return Boolean(target) && !closing;
+}
+
 /** Modal focus contract for the two sheets that own Escape: move focus in on
  *  open, keep Tab inside, and return focus to the trigger when the sheet
  *  closes (including the exit animation, hence `!closing` from callers).

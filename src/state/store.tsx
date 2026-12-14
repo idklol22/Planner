@@ -16,6 +16,7 @@ import {
   deleteGoalGroup as deleteGoalGroupData,
   findUntouchedNewGroup,
   goalGroupDeleteSnapshot,
+  goalSubjectExists,
   moveGoalToGroup as moveGoalToGroupData,
   moveGoalToSubject as moveGoalToSubjectData,
   moveTaskToGoalGroup as moveTaskToGoalGroupData,
@@ -25,6 +26,7 @@ import {
   restoreGoal as restoreGoalData,
   restoreGoalGroupDelete,
   applyGoalOrder,
+  applyGoalGroupOrder,
   type GoalGroupDeleteMode,
   type GoalGroupDeleteSnapshot,
 } from "../domain/goals";
@@ -319,6 +321,8 @@ export interface Actions {
   /** Goal groups (GG-01): compact windows inside one category's goals area. */
   addGoalGroup(categoryId: string, title: string): string;
   editGoalGroup(id: string, title: string): void;
+  /** Persist a new heading order from a list of group ids (one category). */
+  reorderGoalGroups(ids: string[]): void;
   setGoalGroupCollapsed(id: string, collapsed: boolean): void;
   /** "keep" moves the group's items out first; "delete" tombstones them too. */
   deleteGoalGroup(id: string, mode: GoalGroupDeleteMode): void;
@@ -723,7 +727,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       materialize(dates) {
         update((d) => {
-          const fresh = materializeOccurrences(d.tasks, dates);
+          // A copied heading link is kept only while its heading is live and
+          // belongs to the occurrence's subject (same rule as every other
+          // link write), so a stale template link cannot strand the occurrence.
+          const fresh = materializeOccurrences(d.tasks, dates).map((t) =>
+            t.goalGroupId ? reconcileGoalGroupLink(d, t) : t,
+          );
           return fresh.length ? { ...d, tasks: [...d.tasks, ...fresh] } : d;
         });
       },
@@ -927,6 +936,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addGoal(categoryId, title, groupId = null) {
         const clean = title.trim();
         if (!clean) return "";
+        // A field can outlive its subject: a remote category delete (or an
+        // unmount flush after one) must not commit a goal into a tombstoned
+        // subject, where no chip or list would ever show it again.
+        if (!goalSubjectExists(dataRef.current, categoryId)) return "";
         const id = uid("goal");
         update((d) => {
           // A goal added into a heading deleted since the field opened would
@@ -990,6 +1003,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       addGoalGroup(categoryId, title) {
         const clean = title.trim() || "New heading";
+        // Same subject guard as addGoal: no heading under a deleted subject.
+        if (!goalSubjectExists(dataRef.current, categoryId)) return "";
         // Reuse an untouched "New heading" (review 4): repeated "+" taps
         // must not pile up identically-named empty headings.
         if (clean === "New heading") {
@@ -1012,6 +1027,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const clean = title.trim();
         if (!clean) return;
         update((d) => mapGoalGroup(d, id, (g) => ({ ...g, title: clean })));
+      },
+      reorderGoalGroups(ids) {
+        update((d) => ({
+          ...d,
+          goalGroups: applyGoalGroupOrder(d.goalGroups ?? [], ids, nowISO()),
+        }));
       },
       setGoalGroupCollapsed(id, collapsed) {
         update((d) => mapGoalGroup(d, id, (g) => ({ ...g, collapsed })));

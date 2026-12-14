@@ -48,7 +48,7 @@ describe("goal pass 3 UI", () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain("const sheetReturnRef = useRef<HTMLElement | null>(null);");
     expect(goals).toContain(
-      "useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef, sheetReturnRef);",
+      "useDialogFocus(dialogFocusActive(sheetTarget, sheetPresence.closing), sheetRef, sheetRef, sheetReturnRef);",
     );
     // A touch tap does not focus the chip on iOS: record it explicitly.
     expect(goals).toContain("openSheet(chip.target, chipRefs.current.get(chip.id) ?? null);");
