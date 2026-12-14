@@ -600,6 +600,19 @@ html[data-theme] .sheet[data-folding="true"] {
     border-radius: 28px;
   }
 }
+/* Goal sheet view swap (subject <-> heading): the header and body are
+   remounted under a key and enter from a faded offset on the base token,
+   instead of replacing the old view in one frame. */
+.goal-sheet-view {
+  transition:
+    opacity var(--motion) var(--ease-out),
+    transform var(--motion) var(--ease-out);
+}
+.goal-sheet-view.is-pre {
+  opacity: 0;
+  transform: translate3d(12px, 0, 0);
+  transition: none;
+}
 /* Goal chips (GR-01): a small pill inside a full 44px touch target. */
 .goal-chip-pill {
   height: 32px;

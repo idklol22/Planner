@@ -166,6 +166,18 @@ export function CategoryGoals({
       window.removeEventListener("resize", place);
     };
   }, [chipPopOpen, chipMenuFor, confirmDeleteFor, confirmDeleteSubject, editingSubject]);
+  // The sheet reuses one element and one body scroller for both views
+  // (subject <-> heading). The view is keyed (see GoalSheetView) so a swap
+  // remounts the header and body; this puts the new body at the top, so
+  // opening a heading from a scrolled subject sheet (or Back) never lands
+  // mid-scroll.
+  const sheetViewKey =
+    shownSheet?.kind === "group" ? `group:${shownSheet.groupId}` : shownSheet ? "subject" : "";
+  const sheetBodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = sheetBodyRef.current;
+    if (body) body.scrollTop = 0;
+  }, [sheetViewKey]);
   // Trap Tab in the sheet and return focus to the chip that opened it. Focus
   // lands on the sheet container itself (review 4), not the first control.
   useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef);
@@ -979,223 +991,225 @@ export function CategoryGoals({
           <div aria-hidden className="sheet-drag-handle" {...sheetDrag}>
             <span className="sheet-drag-pill" />
           </div>
-          <div className="flex shrink-0 items-center gap-1 px-5 pb-1 pt-[calc(14px+var(--safe-top))] md:pt-5">
-            {shownSheet.kind === "group" && (
-              <button
-                type="button"
-                aria-label={`Back to ${categoryName} goals`}
-                onClick={backToSubjectSheet}
-                className="day-press flex min-h-11 shrink-0 items-center gap-0.5 pr-1 text-[13px] text-muted hover:text-ink"
-              >
-                <ChevronLeft size={18} aria-hidden />
-                Back
-              </button>
-            )}
-            {shownSheet.kind === "group" && sheetGroup && editingGroup === sheetGroup.id ? (
-              // Rename replaces the sheet title in place, text selected.
-              <input
-                data-group-rename={sheetGroup.id}
-                value={groupDraft}
-                aria-label="Heading name"
-                onFocus={(e) => e.currentTarget.select()}
-                onChange={(e) => setGroupDraft(e.target.value)}
-                onBlur={saveGroupTitle}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    e.currentTarget.blur();
-                  }
-                  if (e.key === "Escape") {
-                    e.stopPropagation();
-                    groupCancelled.current = true;
-                    setEditingGroup(null);
-                  }
-                }}
-                className="min-h-11 min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none"
-              />
-            ) : shownSheet.kind === "standalone" && editingSubject ? (
-              <input
-                autoFocus
-                value={subjectDraft}
-                aria-label="Subject name"
-                onFocus={(e) => e.currentTarget.select()}
-                onChange={(e) => setSubjectDraft(e.target.value)}
-                onBlur={saveSubjectName}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    e.currentTarget.blur();
-                  }
-                  if (e.key === "Escape") {
-                    e.stopPropagation();
-                    subjectCancelled.current = true;
-                    setEditingSubject(false);
-                  }
-                }}
-                className="min-h-11 min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none"
-              />
-            ) : (
-              <>
-                <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{title}</h2>
-                <span className="shrink-0 text-[12px] tabular-nums text-faint">
-                  {shownSheet.kind === "group" && groupProgress
-                    ? `${groupProgress.done}/${groupProgress.total}`
-                    : `${sheetStandaloneDone.done}/${sheetStandaloneDone.total}`}
-                </span>
-              </>
-            )}
-            {shownSheet.kind === "group" && sheetGroup && editingGroup !== sheetGroup.id && (
-              <button
-                type="button"
-                aria-label={`Heading options for ${sheetGroup.title}`}
-                aria-expanded={groupMenuFor === sheetGroup.id}
-                data-goal-menu-trigger
-                onClick={() => {
-                  setGroupMenuFor(groupMenuFor === sheetGroup.id ? null : sheetGroup.id);
-                  setConfirmDeleteFor(null);
-                  setConfirmDeleteSubject(false);
-                  setGoalMenuFor(null);
-                }}
-                className="day-press flex h-11 w-11 shrink-0 items-center justify-center text-[14px] text-faint hover:text-ink"
-              >
-                ...
-              </button>
-            )}
-            {shownSheet.kind === "standalone" && !editingSubject && (
-              <>
+          <GoalSheetView key={sheetViewKey}>
+            <div className="flex shrink-0 items-center gap-1 px-5 pb-1 pt-[calc(14px+var(--safe-top))] md:pt-5">
+              {shownSheet.kind === "group" && (
                 <button
                   type="button"
-                  aria-label={`Rename subject ${categoryName}`}
-                  onClick={() => {
-                    subjectCancelled.current = false;
-                    setSubjectDraft(categoryName);
-                    setEditingSubject(true);
+                  aria-label={`Back to ${categoryName} goals`}
+                  onClick={backToSubjectSheet}
+                  className="day-press flex min-h-11 shrink-0 items-center gap-0.5 pr-1 text-[13px] text-muted hover:text-ink"
+                >
+                  <ChevronLeft size={18} aria-hidden />
+                  Back
+                </button>
+              )}
+              {shownSheet.kind === "group" && sheetGroup && editingGroup === sheetGroup.id ? (
+                // Rename replaces the sheet title in place, text selected.
+                <input
+                  data-group-rename={sheetGroup.id}
+                  value={groupDraft}
+                  aria-label="Heading name"
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setGroupDraft(e.target.value)}
+                  onBlur={saveGroupTitle}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      groupCancelled.current = true;
+                      setEditingGroup(null);
+                    }
                   }}
-                  className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-muted hover:text-ink"
-                >
-                  Rename
-                </button>
+                  className="min-h-11 min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none"
+                />
+              ) : shownSheet.kind === "standalone" && editingSubject ? (
+                <input
+                  autoFocus
+                  value={subjectDraft}
+                  aria-label="Subject name"
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setSubjectDraft(e.target.value)}
+                  onBlur={saveSubjectName}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      subjectCancelled.current = true;
+                      setEditingSubject(false);
+                    }
+                  }}
+                  className="min-h-11 min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none"
+                />
+              ) : (
+                <>
+                  <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{title}</h2>
+                  <span className="shrink-0 text-[12px] tabular-nums text-faint">
+                    {shownSheet.kind === "group" && groupProgress
+                      ? `${groupProgress.done}/${groupProgress.total}`
+                      : `${sheetStandaloneDone.done}/${sheetStandaloneDone.total}`}
+                  </span>
+                </>
+              )}
+              {shownSheet.kind === "group" && sheetGroup && editingGroup !== sheetGroup.id && (
                 <button
                   type="button"
-                  aria-label={`Delete subject ${categoryName}`}
-                  onClick={() => setConfirmDeleteSubject(true)}
-                  className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-rose hover:text-ink"
+                  aria-label={`Heading options for ${sheetGroup.title}`}
+                  aria-expanded={groupMenuFor === sheetGroup.id}
+                  data-goal-menu-trigger
+                  onClick={() => {
+                    setGroupMenuFor(groupMenuFor === sheetGroup.id ? null : sheetGroup.id);
+                    setConfirmDeleteFor(null);
+                    setConfirmDeleteSubject(false);
+                    setGoalMenuFor(null);
+                  }}
+                  className="day-press flex h-11 w-11 shrink-0 items-center justify-center text-[14px] text-faint hover:text-ink"
                 >
-                  Delete
+                  ...
                 </button>
-              </>
-            )}
-            <button
-              type="button"
-              aria-label="Close goals"
-              onClick={closeSheet}
-              className="day-press flex min-h-11 shrink-0 items-center px-2 text-[13px] text-muted hover:text-ink"
-            >
-              Close
-            </button>
-          </div>
-
-          {shownSheet.kind === "standalone" && (
-            <Collapse open={confirmDeleteSubject}>
-              <div className="shrink-0 px-5">{subjectDeleteConfirm()}</div>
-            </Collapse>
-          )}
-
-          {shownSheet.kind === "group" && sheetGroup && confirmDeleteFor !== sheetGroup.id && (
-            <Collapse open={groupMenuFor === sheetGroup.id}>
-            <div
-              className={`relative z-20 shrink-0 border-t border-line px-2 ${groupMenuFor === sheetGroup.id ? "" : "closing"}`}
-              role="menu"
-              aria-label={`Heading menu ${sheetGroup.title}`}
-              data-goal-popup
-              data-popup-open="true"
-            >
+              )}
+              {shownSheet.kind === "standalone" && !editingSubject && (
+                <>
+                  <button
+                    type="button"
+                    aria-label={`Rename subject ${categoryName}`}
+                    onClick={() => {
+                      subjectCancelled.current = false;
+                      setSubjectDraft(categoryName);
+                      setEditingSubject(true);
+                    }}
+                    className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-muted hover:text-ink"
+                  >
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete subject ${categoryName}`}
+                    onClick={() => setConfirmDeleteSubject(true)}
+                    className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-rose hover:text-ink"
+                  >
+                    Delete
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                role="menuitem"
-                onClick={() => {
-                  groupCancelled.current = false;
-                  setEditingGroup(sheetGroup.id);
-                  setGroupDraft(sheetGroup.title);
-                  setGroupMenuFor(null);
-                }}
-                className={menuItemClass}
+                aria-label="Close goals"
+                onClick={closeSheet}
+                className="day-press flex min-h-11 shrink-0 items-center px-2 text-[13px] text-muted hover:text-ink"
               >
-                Rename heading
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => setConfirmDeleteFor(sheetGroup.id)}
-                className={`${menuItemClass} text-rose`}
-              >
-                Delete heading
+                Close
               </button>
             </div>
-            </Collapse>
-          )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] pt-1">
-            {shownSheet.kind === "group" && sheetGroup ? (
-              <>
-                <Collapse open={confirmDeleteFor === sheetGroup.id}>
-                  {groupDeleteConfirm(sheetGroup)}
-                </Collapse>
-                {goalList(
-                  openGoalsInGroup(data.goals, sheetGroup.id),
-                  achievedGoalsInGroup(data.goals, sheetGroup.id),
-                  !!showDoneGroups[sheetGroup.id],
-                  () =>
-                    setShowDoneGroups((prev) => ({ ...prev, [sheetGroup.id]: !prev[sheetGroup.id] })),
-                )}
-                {(() => {
-                  const groupTasks = tasksInGroup(data.tasks, sheetGroup.id, displayDate);
-                  return groupTasks.length > 0 ? (
-                    <>
-                      <p className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
-                        Tasks
-                      </p>
-                      <ul>{groupTasks.map((t) => <li key={t.id}>{taskRow(t.id)}</li>)}</ul>
-                    </>
-                  ) : null;
-                })()}
-                <GoalAddField
-                  placeholder="Add to heading"
-                  ariaLabel={`Add to heading ${sheetGroup.title}`}
-                  showKindToggle
-                  date={displayDate}
-                  onAdd={(text, kind, frozenDate) =>
-                    kind === "goal"
-                      ? actions.addGoal(categoryId, text, sheetGroup.id)
-                      : actions.addTask(frozenDate, text, categoryId, null, sheetGroup.id)
-                  }
-                />
-              </>
-            ) : (
-              <>
-                {goalList(open, done, showDone, () => setShowDone((v) => !v))}
-                {open.length === 0 && done.length === 0 && (
-                  <p className="px-1 py-2 text-[13px] text-muted">No goals yet. Add the first one below.</p>
-                )}
-                <div data-goal-add-for={categoryId}>
-                  <GoalAddField
-                    placeholder="Add a goal"
-                    ariaLabel={`Add a goal to ${categoryName}`}
-                    date={displayDate}
-                    onAdd={(text) => actions.addGoal(categoryId, text)}
-                  />
-                </div>
-                {groups.map((group) => groupSection(group))}
+            {shownSheet.kind === "standalone" && (
+              <Collapse open={confirmDeleteSubject}>
+                <div className="shrink-0 px-5">{subjectDeleteConfirm()}</div>
+              </Collapse>
+            )}
+
+            {shownSheet.kind === "group" && sheetGroup && confirmDeleteFor !== sheetGroup.id && (
+              <Collapse open={groupMenuFor === sheetGroup.id}>
+              <div
+                className={`relative z-20 shrink-0 border-t border-line px-2 ${groupMenuFor === sheetGroup.id ? "" : "closing"}`}
+                role="menu"
+                aria-label={`Heading menu ${sheetGroup.title}`}
+                data-goal-popup
+                data-popup-open="true"
+              >
                 <button
                   type="button"
-                  onClick={createGroup}
-                  className="day-press mt-2 flex min-h-11 w-full items-center px-1 text-left text-[13px] text-muted hover:text-ink"
+                  role="menuitem"
+                  onClick={() => {
+                    groupCancelled.current = false;
+                    setEditingGroup(sheetGroup.id);
+                    setGroupDraft(sheetGroup.title);
+                    setGroupMenuFor(null);
+                  }}
+                  className={menuItemClass}
                 >
-                  + New heading
+                  Rename heading
                 </button>
-              </>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => setConfirmDeleteFor(sheetGroup.id)}
+                  className={`${menuItemClass} text-rose`}
+                >
+                  Delete heading
+                </button>
+              </div>
+              </Collapse>
             )}
-          </div>
+
+            <div ref={sheetBodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] pt-1">
+              {shownSheet.kind === "group" && sheetGroup ? (
+                <>
+                  <Collapse open={confirmDeleteFor === sheetGroup.id}>
+                    {groupDeleteConfirm(sheetGroup)}
+                  </Collapse>
+                  {goalList(
+                    openGoalsInGroup(data.goals, sheetGroup.id),
+                    achievedGoalsInGroup(data.goals, sheetGroup.id),
+                    !!showDoneGroups[sheetGroup.id],
+                    () =>
+                      setShowDoneGroups((prev) => ({ ...prev, [sheetGroup.id]: !prev[sheetGroup.id] })),
+                  )}
+                  {(() => {
+                    const groupTasks = tasksInGroup(data.tasks, sheetGroup.id, displayDate);
+                    return groupTasks.length > 0 ? (
+                      <>
+                        <p className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+                          Tasks
+                        </p>
+                        <ul>{groupTasks.map((t) => <li key={t.id}>{taskRow(t.id)}</li>)}</ul>
+                      </>
+                    ) : null;
+                  })()}
+                  <GoalAddField
+                    placeholder="Add to heading"
+                    ariaLabel={`Add to heading ${sheetGroup.title}`}
+                    showKindToggle
+                    date={displayDate}
+                    onAdd={(text, kind, frozenDate) =>
+                      kind === "goal"
+                        ? actions.addGoal(categoryId, text, sheetGroup.id)
+                        : actions.addTask(frozenDate, text, categoryId, null, sheetGroup.id)
+                    }
+                  />
+                </>
+              ) : (
+                <>
+                  {goalList(open, done, showDone, () => setShowDone((v) => !v))}
+                  {open.length === 0 && done.length === 0 && (
+                    <p className="px-1 py-2 text-[13px] text-muted">No goals yet. Add the first one below.</p>
+                  )}
+                  <div data-goal-add-for={categoryId}>
+                    <GoalAddField
+                      placeholder="Add a goal"
+                      ariaLabel={`Add a goal to ${categoryName}`}
+                      date={displayDate}
+                      onAdd={(text) => actions.addGoal(categoryId, text)}
+                    />
+                  </div>
+                  {groups.map((group) => groupSection(group))}
+                  <button
+                    type="button"
+                    onClick={createGroup}
+                    className="day-press mt-2 flex min-h-11 w-full items-center px-1 text-left text-[13px] text-muted hover:text-ink"
+                  >
+                    + New heading
+                  </button>
+                </>
+              )}
+            </div>
+          </GoalSheetView>
         </div>
       </div>,
       document.body,
@@ -1359,5 +1373,17 @@ function ChipRows({ chips, render }: { chips: GoalChip[]; render: (chip: GoalChi
         </span>
       ))}
     </>
+  );
+}
+
+/** Header + body of one sheet view (subject or heading), mounted under a key:
+ *  a view swap remounts the block (so the body scroller starts at the top) and
+ *  it enters from a faded offset instead of cutting over the old view. */
+function GoalSheetView({ children }: { children: ReactNode }) {
+  const entered = usePresenceEntered(true);
+  return (
+    <div className={`goal-sheet-view flex min-h-0 flex-1 flex-col ${entered ? "" : "is-pre"}`}>
+      {children}
+    </div>
   );
 }

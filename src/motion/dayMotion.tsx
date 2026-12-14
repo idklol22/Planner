@@ -159,9 +159,19 @@ export function useFlipRows(ids: readonly string[]) {
   const signature = ids.join("\u0000");
 
   useLayoutEffect(() => {
+    // Refs detach BEFORE React removes the host node, so a null ref callback
+    // cannot tell a dying node from an id that moved to a newer copy. Prune
+    // here instead, after the commit: a removed node is disconnected now and
+    // a newer live copy for the same id is connected.
+    nodes.current.forEach((node, id) => {
+      if (node.isConnected) return;
+      nodes.current.delete(id);
+      inflight.current.get(id)?.cancel();
+      inflight.current.delete(id);
+    });
     const after = new Map<string, FlipBox>();
     nodes.current.forEach((node, id) => {
-      if (node.isConnected) after.set(id, { top: node.offsetTop, left: node.offsetLeft });
+      after.set(id, { top: node.offsetTop, left: node.offsetLeft });
     });
     if (!prefersReducedMotion()) {
       flipDeltas(before.current, after).forEach(({ dx, dy }, id) => {
@@ -181,16 +191,11 @@ export function useFlipRows(ids: readonly string[]) {
 
   return useCallback(
     (id: string) => (node: HTMLElement | null) => {
+      // Only register live nodes. A null detach is not proof the id is gone:
+      // the same id can exist twice for a moment (an exiting copy in one list
+      // while its live copy mounts in another), and the dying node is still
+      // connected at detach time. The layout effect prunes disconnected ones.
       if (node) nodes.current.set(id, node);
-      else {
-        // The same id can exist twice for a moment (an exiting copy in one
-        // list while its live copy mounts in another). Only release the id
-        // when the stored node is really gone, never the newer copy.
-        if (nodes.current.get(id)?.isConnected) return;
-        nodes.current.delete(id);
-        inflight.current.get(id)?.cancel();
-        inflight.current.delete(id);
-      }
     },
     [],
   );

@@ -233,6 +233,29 @@
   pointer-events: none;
 }
 
+/* The card's collapsing slot: the block above sits in normal flow between the
+   day sections and the week summary, so taking its full height in one frame
+   (or keeping it until presence unmounts) would pop everything below. The slot
+   interpolates 0fr↔1fr in the same window as the card's fade, and both end
+   together: sheet token in, fast token out. */
+.cal-block-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--motion-sheet) var(--ease-out);
+}
+.cal-block-slot > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.cal-block-slot.is-pre {
+  grid-template-rows: 0fr;
+  transition: none;
+}
+.cal-block-slot.is-closing {
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-fast) var(--ease-out);
+}
+
 /* ── Press feedback (instant down, quick release) ───────────────────────── */
 
 .cal-press {

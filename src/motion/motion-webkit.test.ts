@@ -13,7 +13,14 @@ const keyframeBodies = (styles: string) =>
   [...styles.matchAll(/@keyframes\s+[\w-]+\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]);
 
 /** The only collapse slots allowed to interpolate grid rows (MO-01). */
-const COLLAPSE_SLOTS = [".collapse-grid", ".row-shell", ".toast-slot", ".day-slot", ".cal-collapse"];
+const COLLAPSE_SLOTS = [
+  ".collapse-grid",
+  ".row-shell",
+  ".toast-slot",
+  ".day-slot",
+  ".cal-collapse",
+  ".cal-block-slot",
+];
 
 describe("WebKit-safe collapses", () => {
   it("interpolates grid rows only for the sanctioned collapse slots", async () => {
@@ -53,6 +60,8 @@ describe("WebKit-safe collapses", () => {
     const calendar = await css("./calendar.css");
     expect(rule(calendar, ".cal-collapse > .cal-collapse-inner")).toContain("min-height: 0");
     expect(rule(calendar, ".cal-collapse > .cal-collapse-inner")).toContain("overflow: hidden");
+    expect(rule(calendar, ".cal-block-slot > *")).toContain("min-height: 0");
+    expect(rule(calendar, ".cal-block-slot > *")).toContain("overflow: hidden");
   });
 
   it("snaps a closed collapse-grid and keeps it untappable", async () => {
