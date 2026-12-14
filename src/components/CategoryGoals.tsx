@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { ChevronLeft } from "lucide-react";
+import { Check, ChevronLeft } from "lucide-react";
 import { todayISO, type ISODate } from "../domain/dates";
 import {
   achievedGoals,
@@ -20,6 +20,7 @@ import {
 } from "../domain/goals";
 import type { CategoryGoal, GoalGroup } from "../domain/model";
 import { activeCategories } from "../domain/tasks";
+import { success } from "../lib/haptics";
 import { MOTION_MS, usePresence } from "../lib/motion";
 import { useOutsideBlur } from "../lib/outsideBlur";
 import { useStore } from "../state/store";
@@ -165,7 +166,11 @@ export function CategoryGoals({
     const onPointerDown = (e: PointerEvent) => {
       const el = e.target as Element | null;
       if (el?.closest?.("[data-goal-popup]")) return;
-      if (el?.closest?.("[data-goal-menu-trigger]")) return;
+      // Only this instance's triggers toggle its own popups. Another
+      // category's trigger exempted here left this menu open behind the
+      // sheet that tap went on to open, resurrecting it on close.
+      const trigger = el?.closest?.("[data-goal-menu-trigger]");
+      if (trigger && (rootRef.current?.contains(trigger) || sheetRef.current?.contains(trigger))) return;
       closeAllPopups();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -296,6 +301,8 @@ export function CategoryGoals({
 
   function closeSheet() {
     if (editing) saveEdit();
+    // A focus-add that never landed must not fire on a later manual open.
+    pendingFocusAdd.current = false;
     setSheetTarget(null);
     setGoalMenuFor(null);
     setGroupMenuFor(null);
@@ -428,7 +435,12 @@ export function CategoryGoals({
             role="checkbox"
             aria-checked={!isOpen}
             aria-label={isOpen ? `Mark goal achieved: ${g.title}` : `Mark goal not achieved: ${g.title}`}
-            onClick={() => (isOpen ? actions.achieveGoal(g.id) : actions.unachieveGoal(g.id))}
+            onClick={() => {
+              // Same haptic TaskCheck gives a task tick (Android; no-op on iOS).
+              if (isOpen) success();
+              if (isOpen) actions.achieveGoal(g.id);
+              else actions.unachieveGoal(g.id);
+            }}
             className="day-press flex h-11 w-11 shrink-0 items-center justify-center"
           >
             <TaskMark color={color} done={!isOpen} size={18} />
@@ -545,6 +557,7 @@ export function CategoryGoals({
                 onClick={() => {
                   actions.moveGoalToGroup(g.id, null);
                   setGoalMenuFor(null);
+                  notify("Moved out of heading", "success");
                 }}
                 className={menuItemClass}
               >
@@ -559,6 +572,7 @@ export function CategoryGoals({
                 onClick={() => {
                   actions.moveGoalToGroup(g.id, group.id);
                   setGoalMenuFor(null);
+                  notify(`Moved to ${group.title}`, "success");
                 }}
                 className={menuItemClass}
               >
@@ -574,6 +588,7 @@ export function CategoryGoals({
                 onClick={() => {
                   actions.moveGoalToSubject(g.id, cat.id, null);
                   setGoalMenuFor(null);
+                  notify(`Moved to ${cat.name} goals`, "success");
                 }}
                 className={menuItemClass}
               >
@@ -589,6 +604,7 @@ export function CategoryGoals({
                 onClick={() => {
                   actions.moveGoalToSubject(g.id, cat.id, group.id);
                   setGoalMenuFor(null);
+                  notify(`Moved to ${group.title} (${cat.name})`, "success");
                 }}
                 className={menuItemClass}
               >
@@ -634,7 +650,19 @@ export function CategoryGoals({
         <button
           type="button"
           aria-label={`Remove task from heading: ${task.title}`}
-          onClick={() => actions.moveTaskToGoalGroup(task.id, null)}
+          onClick={() => {
+            const link = task.goalGroupId ?? null;
+            actions.moveTaskToGoalGroup(task.id, null);
+            // Undo relinks: an accidental Out otherwise strands the link,
+            // because nothing else offers a way back into the heading.
+            notify("Removed from heading", "success", {
+              label: "Undo",
+              run: () => {
+                if (link) actions.moveTaskToGoalGroup(task.id, link);
+              },
+              durationMs: 5000,
+            });
+          }}
           className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-3 text-[12px] text-faint hover:text-ink"
         >
           Out
@@ -859,7 +887,11 @@ export function CategoryGoals({
         }
         openSheet(chip.target);
       }}
-      onPointerDown={() => startChipPress(chip.target)}
+      onPointerDown={(e) => {
+        // A secondary-button press (right-click) must not arm the long-press.
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        startChipPress(chip.target);
+      }}
       onPointerUp={cancelChipPress}
       onPointerCancel={cancelChipPress}
       onPointerLeave={cancelChipPress}
@@ -875,6 +907,9 @@ export function CategoryGoals({
       <span className="goal-chip-pill flex items-center gap-1.5 px-2.5 text-[12px]">
         <span aria-hidden className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: color }} />
         <span className="max-w-[9rem] truncate font-medium text-ink">{chip.title}</span>
+        {chip.total > 0 && chip.done === chip.total && (
+          <Check size={13} strokeWidth={2.5} aria-hidden className="shrink-0 text-accent" />
+        )}
         <span className="shrink-0 tabular-nums text-faint">
           {chip.done}/{chip.total}
         </span>
@@ -923,7 +958,11 @@ export function CategoryGoals({
           tabIndex={-1}
           data-goal-sheet
           data-inline-add-keep-tap
-          className={`panel-sheet goal-sheet relative flex w-full max-w-[560px] flex-col overflow-hidden bg-canvas ${
+          // max-h bounds the sheet to the phone: without it a long goal list
+          // grows the sheet past the top of the screen (the flex-1 scroll
+          // area inside only engages against a bounded height), taking the
+          // header — Close included — off-screen. Same bound as SharedView.
+          className={`panel-sheet goal-sheet relative flex max-h-[92dvh] w-full max-w-[560px] flex-col overflow-hidden bg-canvas ${
             closing ? "is-closing" : ""
           }`}
         >

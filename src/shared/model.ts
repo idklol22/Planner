@@ -142,7 +142,9 @@ export function sharedGoalChips(goals: SharedGoal[], categories: SharedCategory[
     byId.set(category.id, { category, index, goals: [] });
   });
   const loose: SharedGoal[] = [];
-  for (const goal of goals) {
+  // Deleted goals never chip up, whatever snapshot they arrived in (the hub
+  // already filters its rows; a widget-sourced snapshot may not).
+  for (const goal of goals.filter((g) => !g.deletedAt)) {
     const categoryId = goal.categoryId ?? goal.scopeCategoryId ?? null;
     const bucket = categoryId ? byId.get(categoryId) : undefined;
     if (bucket) bucket.goals.push(goal);

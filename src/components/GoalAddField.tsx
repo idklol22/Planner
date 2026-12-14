@@ -198,6 +198,10 @@ export function GoalAddField({
       e.preventDefault();
       e.stopPropagation();
       dispatch({ type: "cancel" });
+      // Blur after cancelling: the sheet's Escape handler defers to a focused
+      // input, so a field that kept focus would swallow every later Escape —
+      // including Android Back, which reaches the sheet as Escape — forever.
+      e.currentTarget.blur();
     }
   }
 

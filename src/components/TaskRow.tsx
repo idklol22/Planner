@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 import { Archive, MoreHorizontal, Trash2 } from "lucide-react";
 import { addDays } from "../domain/dates";
+import { goalGroupById, groupsForCategory } from "../domain/goals";
 import type { Task } from "../domain/model";
 import { resolveSwipe, rubberBand, SWIPE_COMMIT_PX, SWIPE_MAX_PX } from "../domain/swipe";
 import { success, tap } from "../lib/haptics";
@@ -36,6 +37,11 @@ export function TaskRow({
   const { data, actions } = useStore();
   const notify = useToast();
   const progress = subtaskProgress(data.tasks, task.id);
+  // Headings (goal groups) of this task's own subject, for linking from the
+  // board — the sheet's "Out" was previously the only link control, so a
+  // task could leave a heading but never (re)join one from the board.
+  const headings = task.categoryId ? groupsForCategory(data.goalGroups, task.categoryId) : [];
+  const linkedHeading = goalGroupById(data.goalGroups, task.goalGroupId);
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
@@ -322,7 +328,7 @@ export function TaskRow({
                 data-popup-open="true"
                 onKeyDown={onKeyDown}
                 style={{ top: popoverPos.top, left: popoverPos.left }}
-                className={`day-pop fixed z-20 w-48 origin-top-right overflow-hidden border border-line bg-[var(--pop)] py-1 ${
+                className={`day-pop fixed z-20 max-h-[70dvh] w-48 origin-top-right overflow-y-auto border border-line bg-[var(--pop)] py-1 ${
                   shown.closing ? "closing" : ""
                 }`}
               >
@@ -336,6 +342,40 @@ export function TaskRow({
                 >
                   Move to tomorrow
                 </button>
+                {linkedHeading ? (
+                  <button
+                    role="menuitem"
+                    aria-label={`Remove from heading ${linkedHeading.title}`}
+                    onClick={() => {
+                      const link = linkedHeading.id;
+                      actions.moveTaskToGoalGroup(task.id, null);
+                      close();
+                      notify("Removed from heading", "success", {
+                        label: "Undo",
+                        run: () => actions.moveTaskToGoalGroup(task.id, link),
+                        durationMs: 5000,
+                      });
+                    }}
+                    className="day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    Remove from heading
+                  </button>
+                ) : (
+                  headings.map((heading) => (
+                    <button
+                      key={heading.id}
+                      role="menuitem"
+                      aria-label={`Add to heading ${heading.title}`}
+                      onClick={() => {
+                        actions.moveTaskToGoalGroup(task.id, heading.id);
+                        close();
+                      }}
+                      className="day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      Add to heading {heading.title}
+                    </button>
+                  ))
+                )}
                 <button
                   role="menuitem"
                   onClick={() => {

@@ -20,6 +20,7 @@ import {
   moveGoalToSubject as moveGoalToSubjectData,
   moveTaskToGoalGroup as moveTaskToGoalGroupData,
   pruneOrphanGoalGroupLinks,
+  resolveGoalGroupLink,
   restoreGoal as restoreGoalData,
   restoreGoalGroupDelete,
   type GoalGroupDeleteMode,
@@ -556,12 +557,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             d.tasks
               .filter((t) => t.date === date && !t.parentId && !t.deletedAt)
               .reduce((m, t) => Math.max(m, t.order + 1), 0);
+          // A link to a group that is gone (or another subject's) is dropped
+          // rather than stranding the task where no heading shows it.
+          const link = resolveGoalGroupLink(d, categoryId, goalGroupId);
           const task: Task = {
             ...makeTask(date, title.trim(), order),
             id,
             categoryId,
             habitId,
-            ...(goalGroupId ? { goalGroupId } : {}),
+            ...(link ? { goalGroupId: link } : {}),
           };
           return { ...d, tasks: [...d.tasks, task] };
         });
@@ -910,17 +914,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!clean) return "";
         const id = uid("goal");
         update((d) => {
+          // A goal added into a heading deleted since the field opened would
+          // be invisible everywhere; fall back to the subject's own goals.
+          const link = resolveGoalGroupLink(d, categoryId, groupId);
           const order = d.goals
             .filter(
               (g) =>
                 g.categoryId === categoryId &&
                 !g.deletedAt &&
-                (groupId ? g.groupId === groupId : !g.groupId),
+                (link ? g.groupId === link : !g.groupId),
             )
             .reduce((m, g) => Math.max(m, g.order + 1), 0);
           return {
             ...d,
-            goals: [...d.goals, { ...makeGoal(categoryId, clean, order, groupId), id }],
+            goals: [...d.goals, { ...makeGoal(categoryId, clean, order, link), id }],
           };
         });
         return id;

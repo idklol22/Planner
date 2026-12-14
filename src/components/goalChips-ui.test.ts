@@ -72,7 +72,9 @@ describe("goal chips UI (GR-01)", () => {
     expect(goals).toContain("window.setTimeout(");
     expect(goals).toContain("pressFired.current = true");
     expect(goals).toContain("if (pressFired.current)");
-    expect(goals).toContain("onPointerDown={() => startChipPress(chip.target)}");
+    // GQ pass 1: only a primary-button press arms the long-press.
+    expect(goals).toContain('if (e.pointerType === "mouse" && e.button !== 0) return;');
+    expect(goals).toContain("startChipPress(chip.target)");
     expect(goals).toContain("onContextMenu=");
     expect(goals).toContain("Rename heading");
     expect(goals).toContain("Delete heading");

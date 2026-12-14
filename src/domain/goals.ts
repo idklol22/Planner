@@ -1,4 +1,5 @@
 import type { AppData, CategoryGoal, GoalGroup, Task } from "./model";
+import { newerStamp } from "./stamp";
 
 const live = (g: CategoryGoal) => !g.deletedAt;
 const liveGroup = (g: GoalGroup) => !g.deletedAt;
@@ -128,11 +129,41 @@ export function findUntouchedNewGroup(data: AppData, categoryId: string): GoalGr
   return null;
 }
 
-/** Restore one deleted goal from its pre-delete snapshot (review 6 undo). */
+/** The group link an add may use: the id only when a live group with that id
+ *  belongs to `categoryId`, else undefined (standalone). A goal/task added
+ *  into a group deleted (or never created) on this device would otherwise be
+ *  invisible — grouped goals appear in no standalone list and a deleted
+ *  group has no chip — so callers fall back to a visible bucket instead of
+ *  stranding the record. Pure. */
+export function resolveGoalGroupLink(
+  data: AppData,
+  categoryId: string | null | undefined,
+  groupId: string | null | undefined,
+): string | undefined {
+  if (!groupId || !categoryId) return undefined;
+  const group = goalGroupById(data.goalGroups, groupId);
+  return group && group.categoryId === categoryId ? group.id : undefined;
+}
+
+/** Restore one deleted goal from its pre-delete snapshot (review 6 undo).
+ *  Only the deletion (and a dead group link, below) is undone: fields of the
+ *  still-stored record are kept, so nothing edited since is clobbered. If the
+ *  snapshot's heading was deleted in the meantime, the goal comes back as a
+ *  standalone goal of its subject instead of into a group no chip shows. */
 export function restoreGoal(data: AppData, goal: CategoryGoal, now: string): AppData {
-  const restored = { ...goal, deletedAt: undefined, updatedAt: now };
-  const index = data.goals.findIndex((g) => g.id === goal.id);
-  if (index === -1) return { ...data, goals: [...data.goals, restored] };
+  const current = data.goals.find((g) => g.id === goal.id);
+  if (!current) {
+    const groupLive = goal.groupId && goalGroupById(data.goalGroups, goal.groupId);
+    const restored = { ...goal, deletedAt: undefined, updatedAt: now, ...(groupLive ? {} : { groupId: undefined }) };
+    return { ...data, goals: [...data.goals, restored] };
+  }
+  const groupLive = current.groupId && goalGroupById(data.goalGroups, current.groupId);
+  const restored: CategoryGoal = {
+    ...current,
+    deletedAt: undefined,
+    updatedAt: newerStamp(now, current.updatedAt),
+    ...(groupLive ? {} : current.groupId ? { groupId: undefined } : {}),
+  };
   return { ...data, goals: data.goals.map((g) => (g.id === goal.id ? restored : g)) };
 }
 
@@ -149,8 +180,11 @@ export function goalGroupDeleteSnapshot(data: AppData, groupId: string): GoalGro
   const group = (data.goalGroups ?? []).find((g) => g.id === groupId && liveGroup(g));
   if (!group) return null;
   const goals = data.goals.filter((g) => !g.deletedAt && g.groupId === groupId);
+  // Any live task carrying the link seeds the set — including a subtask that
+  // carries it directly — because "keep" unlinks those too and "delete"
+  // tombstones them; the snapshot must cover everything either mode touches.
   const topIds = new Set(
-    data.tasks.filter((t) => t.goalGroupId === groupId && !t.parentId && !t.deletedAt).map((t) => t.id),
+    data.tasks.filter((t) => t.goalGroupId === groupId && !t.deletedAt).map((t) => t.id),
   );
   const taskIds = new Set(topIds);
   let grew = true;
@@ -167,26 +201,48 @@ export function goalGroupDeleteSnapshot(data: AppData, groupId: string): GoalGro
 }
 
 /** Undo a group deletion: put back only the snapshotted records (with their
- *  pre-delete links), so later edits elsewhere survive. Pure. */
+ *  pre-delete links), so later edits elsewhere survive. Pure.
+ *
+ *  For records still present, only the deletion and the group link are
+ *  restored — every other field comes from the current record. That matters
+ *  in "keep" mode, where the group's tasks stay on the board and its goals
+ *  stay live standalone: a tick or rename made between the deletion and the
+ *  Undo tap must not be silently reverted by restoring the snapshot copy. */
 export function restoreGoalGroupDelete(
   data: AppData,
   snapshot: GoalGroupDeleteSnapshot,
   now: string,
 ): AppData {
-  const revive = <T extends { id: string; deletedAt?: string }>(list: T[], item: T): T[] => {
-    const restored = { ...item, deletedAt: undefined, updatedAt: now } as T & { updatedAt: string };
-    return list.some((x) => x.id === item.id)
-      ? list.map((x) => (x.id === item.id ? restored : x))
-      : [...list, restored];
+  const revive = <T extends { id: string; deletedAt?: string; updatedAt?: string }>(
+    list: T[],
+    item: T,
+    link: Partial<T>,
+  ): T[] => {
+    const current = list.find((x) => x.id === item.id);
+    if (!current) {
+      const restored = { ...item, ...link, deletedAt: undefined, updatedAt: now } as T & { updatedAt: string };
+      return [...list, restored];
+    }
+    const restored = {
+      ...current,
+      ...link,
+      deletedAt: undefined,
+      updatedAt: newerStamp(now, current.updatedAt ?? ""),
+    } as T & { updatedAt: string };
+    return list.map((x) => (x.id === item.id ? restored : x));
   };
   let next: AppData = {
     ...data,
-    goalGroups: revive(data.goalGroups ?? [], snapshot.group),
+    goalGroups: revive(data.goalGroups ?? [], snapshot.group, {}),
     goals: data.goals,
     tasks: data.tasks,
   };
-  for (const g of snapshot.goals) next = { ...next, goals: revive(next.goals, g) };
-  for (const t of snapshot.tasks) next = { ...next, tasks: revive(next.tasks, t) };
+  for (const g of snapshot.goals) {
+    next = { ...next, goals: revive(next.goals, g, { groupId: g.groupId } as Partial<CategoryGoal>) };
+  }
+  for (const t of snapshot.tasks) {
+    next = { ...next, tasks: revive(next.tasks, t, { goalGroupId: t.goalGroupId } as Partial<Task>) };
+  }
   return next;
 }
 
@@ -391,7 +447,15 @@ export function moveTaskToGoalGroup(
   const task = data.tasks.find((t) => t.id === taskId && !t.deletedAt && !t.archivedAt);
   if (!task) return data;
   if ((task.goalGroupId ?? null) === groupId) return data;
-  if (groupId && !goalGroupById(data.goalGroups, groupId)) return data;
+  if (groupId) {
+    // Only a top-level task can be listed in a heading (tasksInGroup excludes
+    // subtasks), and only in a heading of its own subject — any other link
+    // would be invisible or would show the task under a foreign subject.
+    // Unlinking (`null`) always works, so a bad pre-existing link is escapable.
+    if (task.parentId) return data;
+    const group = goalGroupById(data.goalGroups, groupId);
+    if (!group || group.categoryId !== task.categoryId) return data;
+  }
   return {
     ...data,
     tasks: data.tasks.map((t) =>
@@ -425,10 +489,10 @@ export function deleteGoalGroup(
     .sort(byOrder);
   if (mode === "delete") {
     // Include archived linked tasks too: "delete items" means all of them.
+    // Any live task carrying the link seeds the set (a subtask carrying it
+    // directly included), matching goalGroupDeleteSnapshot.
     const taskIds = new Set(
-      data.tasks
-        .filter((t) => t.goalGroupId === groupId && !t.parentId && !t.deletedAt)
-        .map((t) => t.id),
+      data.tasks.filter((t) => t.goalGroupId === groupId && !t.deletedAt).map((t) => t.id),
     );
     // Tombstone live subtasks of the linked tasks too, like deleteTask does
     // (transitively, so deeper subtasks go whatever their stored order).

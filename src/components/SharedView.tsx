@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { addDays, formatDayTitle, todayISO, type ISODate } from "../domain/dates";
 import { prefersReducedMotion } from "../lib/motion";
 import {
@@ -504,6 +504,9 @@ export function SharedView({
                               />
                             )}
                             <span className="max-w-[9rem] truncate font-medium text-ink">{chip.name}</span>
+                            {chip.total > 0 && chip.done === chip.total && (
+                              <Check size={13} strokeWidth={2.5} aria-hidden className="shrink-0 text-accent" />
+                            )}
                             <span className="shrink-0 tabular-nums text-faint">
                               {chip.done}/{chip.total}
                             </span>
@@ -583,7 +586,7 @@ export function SharedView({
                     <TaskMark done={Boolean(goal.achievedAt)} size={18} />
                   </span>
                   <span
-                    className={`min-w-0 flex-1 truncate text-[14px] ${
+                    className={`min-w-0 flex-1 break-words text-[14px] ${
                       goal.achievedAt ? "text-faint line-through" : "text-ink"
                     }`}
                   >

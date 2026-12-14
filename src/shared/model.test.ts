@@ -83,6 +83,19 @@ describe("shared goal chips (GR-01)", () => {
   it("returns no chips when there are no goals", () => {
     expect(sharedGoalChips([], [category("one", "One")])).toEqual([]);
   });
+
+  it("never chips up a deleted goal (GQ pass 1)", () => {
+    const chips = sharedGoalChips(
+      [
+        { id: "live", categoryId: "one" },
+        { id: "dead", categoryId: "one", deletedAt: "2026-01-01T00:00:00Z" },
+        { id: "dead-loose", deletedAt: "2026-01-01T00:00:00Z" },
+      ],
+      [category("one", "One", 0)],
+    );
+    expect(chips.map((c) => [c.categoryId, c.total])).toEqual([["one", 1]]);
+    expect(chips[0].goals.map((g) => g.id)).toEqual(["live"]);
+  });
 });
 
 describe("shared task grouping", () => {
