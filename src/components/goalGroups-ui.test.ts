@@ -30,7 +30,7 @@ describe("goal groups UI (GG-01 + review fixes, GR-01 chips)", () => {
 
   it("goals move in and out of a group from their overflow menu", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain("Move out of group");
+    expect(goals).toContain("Move out of heading");
     expect(goals).toContain("Move to {group.title}");
     expect(goals).toContain("actions.moveGoalToGroup(g.id, null)");
     expect(goals).toContain("actions.moveGoalToGroup(g.id, group.id)");

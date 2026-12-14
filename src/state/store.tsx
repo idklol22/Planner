@@ -976,10 +976,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((d) => moveTaskToGoalGroupData(d, id, groupId, nowISO()));
       },
       addGoalGroup(categoryId, title) {
-        const clean = title.trim() || "New group";
-        // Reuse an untouched "New group" (review 4): repeated "+ Group" taps
-        // must not pile up identically-named empty groups.
-        if (clean === "New group") {
+        const clean = title.trim() || "New heading";
+        // Reuse an untouched "New heading" (review 4): repeated "+" taps
+        // must not pile up identically-named empty headings.
+        if (clean === "New heading") {
           const existing = findUntouchedNewGroup(dataRef.current, categoryId);
           if (existing) return existing.id;
         }

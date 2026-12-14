@@ -197,7 +197,7 @@ export function SharedView({
   // sheet below is read-only, exactly like the list it replaces.
   const goalChips = useMemo(() => sharedGoalChips(goals, data.categories), [goals, data.categories]);
   const selectedGoalChip = goalChips.find((chip) => chip.categoryId === openGoalChip) ?? null;
-  useDialogFocus(!!selectedGoalChip, goalSheetRef);
+  useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef);
 
   useEffect(() => {
     if (!selectedGoalChip) return;

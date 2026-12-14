@@ -59,9 +59,9 @@ describe("goal chips UI (GR-01)", () => {
 
   it("has a + chip that creates a new heading, opening it for renaming", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain('aria-label="New goal group"');
+    expect(goals).toContain('aria-label="New heading"');
     expect(goals).toContain("onClick={createGroup}");
-    expect(goals).toContain('actions.addGoalGroup(categoryId, "New group")');
+    expect(goals).toContain('actions.addGoalGroup(categoryId, "New heading")');
     expect(goals).toContain("findUntouchedNewGroup(data, categoryId)");
     expect(goals).toContain('data-group-rename={sheetGroup.id}');
   });
@@ -114,5 +114,120 @@ describe("goal chips UI (GR-01)", () => {
     // Still read-only: no store actions anywhere in the shared view.
     expect(shared).not.toContain("actions.");
     expect(shared).not.toContain("useStore");
+  });
+
+  // ── Review fixes (01-GR-goals-rehaul) ──
+
+  it("returns from a heading sheet to the subject sheet with Back (review 1)", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("function backToSubjectSheet()");
+    expect(goals).toContain('aria-label={`Back to ${categoryName} goals`}');
+    expect(goals).toContain("onClick={backToSubjectSheet}");
+    expect(goals).toContain("<ChevronLeft size={18} aria-hidden />");
+    expect(goals).toContain("Back");
+    // The transition saves in-flight edits, lands on the standalone sheet,
+    // and puts focus on the sheet container.
+    const back = /function backToSubjectSheet\(\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
+    expect(back).toContain("saveEdit()");
+    expect(back).toContain("saveGroupTitle()");
+    expect(back).toContain('setSheetTarget({ kind: "standalone", categoryId })');
+    expect(back).toContain("setConfirmDeleteFor(null)");
+    expect(back).toContain("sheetRef.current?.focus({ preventScroll: true })");
+    // Heading rows inside the subject sheet still navigate to one heading;
+    // Back is the way back (no Close + reopen, no lost place).
+    expect(goals).toContain('onClick={() => openSheet({ kind: "group", categoryId, groupId: group.id })}');
+  });
+
+  it("deletes the subject chip by archiving with confirm + Undo, in menu and sheet header (review 2)", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("function deleteSubjectWithUndo()");
+    expect(goals).toContain("actions.archiveCategory(categoryId, true)");
+    expect(goals).toContain("actions.archiveCategory(categoryId, false)");
+    expect(goals).toContain('notify("Subject archived"');
+    expect(goals).toContain("Delete subject");
+    expect(goals).toContain("onClick={() => setConfirmDeleteSubject(true)}");
+    // Exposed in both surfaces: long-press menu button and sheet header button.
+    expect(goals.match(/Delete subject \$\{categoryName\}/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    // Confirm first, spelling out that goals/headings survive for restore.
+    expect(goals).toContain("function subjectDeleteConfirm()");
+    expect(goals).toContain("its goals and headings are kept");
+    expect(goals).toContain("restore it from Archive or with Undo");
+    const del = /function deleteSubjectWithUndo\(\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
+    expect(del).toContain("closeSheet()");
+    expect(del).toContain("setChipMenuFor(null)");
+  });
+
+  it("renders the chip menu and delete confirms in a portalled popover anchored to the chip (review 3)", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain('data-chip-popover="true"');
+    expect(goals).toContain("ref={chipPopRef}");
+    expect(goals).toContain("chipRefs.current.set(chip.id, el)");
+    expect(goals).toContain("chipRefs.current.get(anchorId)?.getBoundingClientRect()");
+    expect(goals).toContain("window.innerHeight");
+    expect(goals).toContain('window.addEventListener("scroll", place, true)');
+    expect(goals).toContain("origin-bottom-left");
+    expect(goals).toContain("origin-top-left");
+    expect(goals).toContain('aria-label="Close goals menu"');
+    expect(goals).toContain("day-backdrop fixed inset-0 z-10");
+    expect(goals).toContain("day-pop fixed z-20");
+    // The day-view return ports the menu/confirm out of the flow: the old
+    // in-flow menu block under the chips is gone.
+    const returnAt = goals.indexOf("\n  return (\n    <>");
+    expect(returnAt).toBeGreaterThan(0);
+    const dayPart = goals.slice(returnAt);
+    expect(dayPart).toContain("createPortal(");
+    expect(dayPart).toContain("data-chip-popover");
+    expect(dayPart).not.toContain("relative z-20 mb-1 mt-1");
+    expect(dayPart).not.toContain("groupDeleteConfirm(confirmGroup)}");
+  });
+
+  it("focuses the sheet container on open, keeping the Add-goal field focus (review 4)", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef)");
+    const shared = await source("./SharedView.tsx");
+    expect(shared).toContain("useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef)");
+    // The header Add-goal flow still claims focus after the dialog hook.
+    expect(goals).toContain("pendingFocusAdd.current = true");
+    expect(goals).toContain("input.focus({ preventScroll: true })");
+  });
+
+  it("uses subject/heading wording in every visible string and aria-label (review 5)", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    for (const heading of [
+      "Rename heading",
+      "Delete heading",
+      "Add to heading",
+      "Move out of heading",
+      "Open heading",
+      "Delete items in heading",
+      "Heading options for",
+      "Heading menu",
+      'aria-label="Heading name"',
+      'aria-label="New heading"',
+      'notify("Heading deleted"',
+      'notify("Heading and its items deleted"',
+      'actions.addGoalGroup(categoryId, "New heading")',
+      '?? "Heading"',
+    ]) {
+      expect(goals).toContain(heading);
+    }
+    for (const old of [
+      '"Rename group"',
+      "Rename group",
+      "Delete group",
+      "New goal group",
+      "Add to group",
+      "Move out of group",
+      "Open group",
+      "Group name",
+      "Group options for",
+      "Group menu",
+      "Delete items in group",
+      '"Group deleted"',
+      "Group and its items deleted",
+      '"New group"',
+    ]) {
+      expect(goals).not.toContain(old);
+    }
   });
 });

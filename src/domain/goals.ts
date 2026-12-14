@@ -108,12 +108,17 @@ export function pruneOrphanGoalGroupLinks(data: AppData): AppData {
   };
 }
 
-/** An untouched "New group" in this category: live, that exact title, and
- *  holding no goals and no linked tasks. `+ Group` reuses it (and puts it in
- *  rename mode) instead of piling up identically-named groups (review 4). */
+/** An untouched "New heading" in this category: live, that exact title, and
+ *  holding no goals and no linked tasks. `+` reuses it (and puts it in
+ *  rename mode) instead of piling up identically-named headings (review 4).
+ *  Legacy "New group" titles (pre-review data) are reused too, so an
+ *  untouched heading created before the rename is never duplicated. */
 export function findUntouchedNewGroup(data: AppData, categoryId: string): GoalGroup | null {
   const candidates = (data.goalGroups ?? []).filter(
-    (g) => liveGroup(g) && g.categoryId === categoryId && g.title === "New group",
+    (g) =>
+      liveGroup(g) &&
+      g.categoryId === categoryId &&
+      (g.title === "New heading" || g.title === "New group"),
   );
   for (const g of candidates) {
     const hasGoal = data.goals.some((goal) => live(goal) && goal.groupId === g.id);

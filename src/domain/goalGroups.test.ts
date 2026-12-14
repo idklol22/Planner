@@ -308,6 +308,14 @@ describe("review 4: untouched New group reuse", () => {
     // Wrong category / renamed groups never match.
     expect(findUntouchedNewGroup(empty, "c2")).toBeNull();
   });
+
+  it("also reuses an untouched New heading (legacy New group kept for old data)", () => {
+    const data: AppData = {
+      ...fixture(),
+      goalGroups: [...(fixture().goalGroups ?? []), group("fresh2", "c1", 6, { title: "New heading" })],
+    };
+    expect(findUntouchedNewGroup(data, "c1")?.id).toBe("fresh2");
+  });
 });
 
 describe("review 6: undo snapshots for goal and group deletion", () => {

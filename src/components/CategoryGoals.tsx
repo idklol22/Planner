@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { ChevronLeft } from "lucide-react";
 import { todayISO, type ISODate } from "../domain/dates";
 import {
   achievedGoals,
@@ -30,14 +31,20 @@ import { TaskCheck, TaskMark } from "./TaskMark";
 /** Hold a chip this long for its rename/delete menu (GR-01). */
 const CHIP_LONG_PRESS_MS = 500;
 
+/** The day-view chip id a target's button carries (`data-goal-chip`). */
+function chipIdForTarget(target: GoalChipTarget): string {
+  return target.kind === "standalone" ? `standalone:${target.categoryId}` : target.groupId;
+}
+
 /**
  * Goals of one category as chips (GR-01): the day view shows one compact
- * chip per subject/heading — the category's standalone goals, then each goal
- * group (GG-01) — never a row per goal. Tapping a chip opens a bottom sheet
- * with that bucket's goals (and, for the subject chip, its groups and their
+ * chip per subject/heading — the category's standalone goals, then each
+ * heading (GG-01) — never a row per goal. Tapping a chip opens a bottom sheet
+ * with that bucket's goals (and, for the subject chip, its headings and their
  * day tasks): tick, one-tap add, edit, reorder, move between subjects,
  * delete with undo. A "+" chip creates a new heading; long-pressing a chip
- * offers rename / delete (headings ask keep-items vs delete-items first).
+ * offers rename / delete (headings ask keep-items vs delete-items first;
+ * the subject chip asks before archiving the subject, goals kept).
  *
  * Review fixes carried over: there is exactly ONE goal-adding path — the
  * persistent `GoalAddField` in the sheet. The header "Add goal" item opens
@@ -89,10 +96,48 @@ export function CategoryGoals({
   const sheetPresence = usePresence(!!sheetTarget, MOTION_MS.base);
   if (sheetTarget && sheetTarget !== shownSheet) setShownSheet(sheetTarget);
   const [chipMenuFor, setChipMenuFor] = useState<GoalChipTarget | null>(null);
+  const [confirmDeleteSubject, setConfirmDeleteSubject] = useState(false);
   const pressTimer = useRef<number | null>(null);
   const pressFired = useRef(false);
-  // Trap Tab in the sheet and return focus to the chip that opened it.
-  useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef);
+  // Day-view chip popover (review 3): portalled like CategoryHeader's menu,
+  // anchored to its chip button and flipped above the chip when cramped.
+  const chipRefs = useRef(new Map<string, HTMLButtonElement>());
+  const chipPopRef = useRef<HTMLDivElement>(null);
+  const [chipPopPos, setChipPopPos] = useState({ top: 0, left: 0, above: false });
+  const chipPopAnchoredConfirm =
+    !!confirmDeleteFor && !(sheetTarget?.kind === "group" && sheetTarget.groupId === confirmDeleteFor);
+  const chipPopOpen = !sheetTarget && (!!chipMenuFor || chipPopAnchoredConfirm);
+  useLayoutEffect(() => {
+    if (!chipPopOpen) return;
+    const place = () => {
+      const anchorId = chipMenuFor ? chipIdForTarget(chipMenuFor) : confirmDeleteFor;
+      const rect = anchorId ? chipRefs.current.get(anchorId)?.getBoundingClientRect() : undefined;
+      const el = chipPopRef.current;
+      if (!rect || !el) return;
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      const gap = 4;
+      const edge = 8;
+      const below = rect.bottom + gap;
+      const above = rect.top - gap - height;
+      const flip = below + height + edge > window.innerHeight && above >= edge;
+      setChipPopPos({
+        top: flip ? above : Math.max(edge, Math.min(below, window.innerHeight - height - edge)),
+        left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)),
+        above: flip,
+      });
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [chipPopOpen, chipMenuFor, confirmDeleteFor, confirmDeleteSubject, editingSubject]);
+  // Trap Tab in the sheet and return focus to the chip that opened it. Focus
+  // lands on the sheet container itself (review 4), not the first control.
+  useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef);
 
   const category = data.categories.find((c) => c.id === categoryId && !c.deletedAt);
   const categoryName = category?.name ?? "Goals";
@@ -102,12 +147,14 @@ export function CategoryGoals({
   const chips = goalChipsForCategory(data, categoryId, displayDate);
   const hasGoalContent = open.length > 0 || done.length > 0 || groups.length > 0;
 
-  const anyPopupOpen = !!goalMenuFor || !!groupMenuFor || !!confirmDeleteFor || !!chipMenuFor;
+  const anyPopupOpen =
+    !!goalMenuFor || !!groupMenuFor || !!confirmDeleteFor || !!chipMenuFor || confirmDeleteSubject;
   const closeAllPopups = useCallback(() => {
     setGoalMenuFor(null);
     setGroupMenuFor(null);
     setConfirmDeleteFor(null);
     setChipMenuFor(null);
+    setConfirmDeleteSubject(false);
   }, []);
 
   // Outside-tap dismissal for every goal/group popup. A capture pointerdown
@@ -125,22 +172,23 @@ export function CategoryGoals({
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [anyPopupOpen, closeAllPopups]);
 
-  // Escape closes the topmost popup only: confirm, then chip menu, then group
-  // menu, then goal menu. The sheet itself closes on the next Escape (below).
+  // Escape closes the topmost popup only: confirms, then chip menu, then
+  // group menu, then goal menu. The sheet itself closes on the next Escape.
   useEffect(() => {
     if (!anyPopupOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      if (confirmDeleteFor) setConfirmDeleteFor(null);
+      if (confirmDeleteSubject) setConfirmDeleteSubject(false);
+      else if (confirmDeleteFor) setConfirmDeleteFor(null);
       else if (chipMenuFor) setChipMenuFor(null);
       else if (groupMenuFor) setGroupMenuFor(null);
       else setGoalMenuFor(null);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [anyPopupOpen, confirmDeleteFor, chipMenuFor, groupMenuFor]);
+  }, [anyPopupOpen, confirmDeleteFor, chipMenuFor, groupMenuFor, confirmDeleteSubject]);
 
   // Escape closes the sheet once no popup owns it. While an input in the
   // sheet has focus the input handles Escape itself (cancel edit / draft).
@@ -239,6 +287,7 @@ export function CategoryGoals({
   function openSheet(target: GoalChipTarget) {
     setChipMenuFor(null);
     setConfirmDeleteFor(null);
+    setConfirmDeleteSubject(false);
     setEditing(null);
     setEditingGroup(null);
     setEditingSubject(false);
@@ -251,9 +300,46 @@ export function CategoryGoals({
     setGoalMenuFor(null);
     setGroupMenuFor(null);
     setConfirmDeleteFor(null);
+    setConfirmDeleteSubject(false);
     setEditingGroup(null);
     setEditingSubject(false);
     if (!hasGoalContent) setAddRevealed(false);
+  }
+
+  /** Heading sheet -> subject sheet (review 1): a heading row inside the
+   *  subject sheet navigates here, so Back returns to the standalone sheet
+   *  instead of forcing Close + reopen. Saves any in-progress edit first
+   *  and lands focus on the sheet container. */
+  function backToSubjectSheet() {
+    if (editing) saveEdit();
+    if (editingGroup && sheetTarget?.kind === "group" && editingGroup === sheetTarget.groupId) {
+      saveGroupTitle();
+    }
+    flushSync(() => {
+      setSheetTarget({ kind: "standalone", categoryId });
+      setGoalMenuFor(null);
+      setGroupMenuFor(null);
+      setConfirmDeleteFor(null);
+      setConfirmDeleteSubject(false);
+      setEditingGroup(null);
+      setEditingSubject(false);
+    });
+    sheetRef.current?.focus({ preventScroll: true });
+  }
+
+  /** Delete the subject chip (review 2): archive the subject so its goals
+   *  and headings are preserved for restore, mirroring the header Archive
+   *  flow in DayView (archive + Undo toast). */
+  function deleteSubjectWithUndo() {
+    actions.archiveCategory(categoryId, true);
+    setConfirmDeleteSubject(false);
+    setChipMenuFor(null);
+    closeSheet();
+    notify("Subject archived", "success", {
+      label: "Undo",
+      onClick: () => actions.archiveCategory(categoryId, false),
+      durationMs: 5000,
+    });
   }
 
   function deleteGoalWithUndo(g: CategoryGoal) {
@@ -267,14 +353,14 @@ export function CategoryGoals({
     });
   }
 
-  /** Create (or reuse the untouched) "New group" heading, then open its sheet
-   *  in rename mode so it can be named in the same visit. */
+  /** Create (or reuse the untouched) "New heading" heading, then open its
+   *  sheet in rename mode so it can be named in the same visit. */
   function createGroup() {
     const existing = findUntouchedNewGroup(data, categoryId);
-    const id = existing ? existing.id : actions.addGoalGroup(categoryId, "New group");
+    const id = existing ? existing.id : actions.addGoalGroup(categoryId, "New heading");
     if (!id) return;
     groupCancelled.current = false;
-    setGroupDraft(existing ? existing.title : "New group");
+    setGroupDraft(existing ? existing.title : "New heading");
     setChipMenuFor(null);
     setConfirmDeleteFor(null);
     flushSync(() => {
@@ -306,6 +392,7 @@ export function CategoryGoals({
       pressTimer.current = null;
       pressFired.current = true;
       setConfirmDeleteFor(null);
+      setConfirmDeleteSubject(false);
       setEditingSubject(false);
       setChipMenuFor(target);
     }, CHIP_LONG_PRESS_MS);
@@ -404,6 +491,7 @@ export function CategoryGoals({
               setGoalMenuFor(goalMenuFor === g.id ? null : g.id);
               setGroupMenuFor(null);
               setConfirmDeleteFor(null);
+              setConfirmDeleteSubject(false);
               setChipMenuFor(null);
             }}
             className="day-press flex h-11 w-11 shrink-0 items-center justify-center text-[14px] text-faint hover:text-ink"
@@ -460,7 +548,7 @@ export function CategoryGoals({
                 }}
                 className={menuItemClass}
               >
-                Move out of group
+                Move out of heading
               </button>
             )}
             {destinations.map((group) => (
@@ -545,7 +633,7 @@ export function CategoryGoals({
         </button>
         <button
           type="button"
-          aria-label={`Remove task from group: ${task.title}`}
+          aria-label={`Remove task from heading: ${task.title}`}
           onClick={() => actions.moveTaskToGoalGroup(task.id, null)}
           className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-3 text-[12px] text-faint hover:text-ink"
         >
@@ -604,13 +692,13 @@ export function CategoryGoals({
     return (
       <section
         key={group.id}
-        aria-label={`Goal group ${group.title}`}
+        aria-label={`Goal heading ${group.title}`}
         className="mt-4 border-t border-line pt-1"
         data-goal-group={group.id}
       >
         <button
           type="button"
-          aria-label={`Open group ${group.title}: ${progress.done} of ${progress.total} done`}
+          aria-label={`Open heading ${group.title}: ${progress.done} of ${progress.total} done`}
           onClick={() => openSheet({ kind: "group", categoryId, groupId: group.id })}
           className="day-press flex min-h-11 w-full items-center gap-2 text-left"
         >
@@ -629,8 +717,8 @@ export function CategoryGoals({
           </>
         )}
         <GoalAddField
-          placeholder="Add to group"
-          ariaLabel={`Add to group ${group.title}`}
+          placeholder="Add to heading"
+          ariaLabel={`Add to heading ${group.title}`}
           showKindToggle
           date={displayDate}
           onAdd={(text, kind, frozenDate) =>
@@ -654,7 +742,7 @@ export function CategoryGoals({
       <div
         className="relative z-20 border-t border-line py-1"
         role="alertdialog"
-        aria-label={`Delete group ${group.title}?`}
+        aria-label={`Delete heading ${group.title}?`}
         data-goal-popup
         data-popup-open="true"
       >
@@ -673,7 +761,7 @@ export function CategoryGoals({
             setGroupMenuFor(null);
             setChipMenuFor(null);
             if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) setSheetTarget(null);
-            notify("Group deleted", "success", {
+            notify("Heading deleted", "success", {
               label: "Undo",
               run: () => actions.undoDeleteGoalGroup(snapshot ?? undefined),
               durationMs: 5000,
@@ -686,7 +774,7 @@ export function CategoryGoals({
         <button
           type="button"
           role="menuitem"
-          aria-label={`Delete items in group ${group.title}`}
+          aria-label={`Delete items in heading ${group.title}`}
           onClick={() => {
             actions.deleteGoalGroup(group.id, "delete");
             const snapshot = actions.snapshotGoalGroupDelete();
@@ -694,7 +782,7 @@ export function CategoryGoals({
             setGroupMenuFor(null);
             setChipMenuFor(null);
             if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) setSheetTarget(null);
-            notify("Group and its items deleted", "success", {
+            notify("Heading and its items deleted", "success", {
               label: "Undo",
               run: () => actions.undoDeleteGoalGroup(snapshot ?? undefined),
               durationMs: 5000,
@@ -715,9 +803,49 @@ export function CategoryGoals({
     );
   }
 
+  /** Confirmation for deleting the subject chip (review 2): the subject is
+   *  archived, never hard-deleted, so its goals and headings are kept for
+   *  restore. Shared by the day-view chip popover and the subject sheet. */
+  function subjectDeleteConfirm() {
+    return (
+      <div
+        className="relative z-20 border-t border-line py-1"
+        role="alertdialog"
+        aria-label={`Delete subject ${categoryName}?`}
+        data-goal-popup
+        data-popup-open="true"
+      >
+        <p className="px-1 py-1 text-[13px] text-muted">
+          Delete &ldquo;{categoryName}&rdquo;? The subject will be archived — its goals and headings are
+          kept, and you can restore it from Archive or with Undo.
+        </p>
+        <button
+          type="button"
+          role="menuitem"
+          aria-label={`Delete subject: ${categoryName}`}
+          onClick={deleteSubjectWithUndo}
+          className={`${menuItemClass} text-rose`}
+        >
+          Delete subject
+        </button>
+        <button
+          type="button"
+          onClick={() => setConfirmDeleteSubject(false)}
+          className={`${menuItemClass} text-muted`}
+        >
+          Cancel
+        </button>
+      </div>
+    );
+  }
+
   const chipButton = (chip: GoalChip) => (
     <button
       key={chip.id}
+      ref={(el) => {
+        if (el) chipRefs.current.set(chip.id, el);
+        else chipRefs.current.delete(chip.id);
+      }}
       type="button"
       data-inline-add-keep-tap
       data-goal-menu-trigger
@@ -738,6 +866,7 @@ export function CategoryGoals({
       onContextMenu={(e) => {
         e.preventDefault();
         setConfirmDeleteFor(null);
+        setConfirmDeleteSubject(false);
         setEditingSubject(false);
         setChipMenuFor(chip.target);
       }}
@@ -773,7 +902,7 @@ export function CategoryGoals({
     const closing = sheetPresence.closing;
     const groupProgress = sheetGroup ? goalGroupProgress(data, sheetGroup.id, displayDate) : null;
     const title =
-      shownSheet.kind === "group" ? (sheetGroup?.title ?? "Group") : categoryName;
+      shownSheet.kind === "group" ? (sheetGroup?.title ?? "Heading") : categoryName;
     return createPortal(
       <div
         className={`fixed inset-0 z-[70] flex items-end justify-center md:items-center ${
@@ -799,12 +928,23 @@ export function CategoryGoals({
           }`}
         >
           <div className="flex shrink-0 items-center gap-1 px-5 pb-1 pt-[calc(14px+var(--safe-top))] md:pt-5">
+            {shownSheet.kind === "group" && (
+              <button
+                type="button"
+                aria-label={`Back to ${categoryName} goals`}
+                onClick={backToSubjectSheet}
+                className="day-press flex min-h-11 shrink-0 items-center gap-0.5 pr-1 text-[13px] text-muted hover:text-ink"
+              >
+                <ChevronLeft size={18} aria-hidden />
+                Back
+              </button>
+            )}
             {shownSheet.kind === "group" && sheetGroup && editingGroup === sheetGroup.id ? (
               // Rename replaces the sheet title in place, text selected.
               <input
                 data-group-rename={sheetGroup.id}
                 value={groupDraft}
-                aria-label="Group name"
+                aria-label="Heading name"
                 onFocus={(e) => e.currentTarget.select()}
                 onChange={(e) => setGroupDraft(e.target.value)}
                 onBlur={saveGroupTitle}
@@ -855,12 +995,13 @@ export function CategoryGoals({
             {shownSheet.kind === "group" && sheetGroup && editingGroup !== sheetGroup.id && (
               <button
                 type="button"
-                aria-label={`Group options for ${sheetGroup.title}`}
+                aria-label={`Heading options for ${sheetGroup.title}`}
                 aria-expanded={groupMenuFor === sheetGroup.id}
                 data-goal-menu-trigger
                 onClick={() => {
                   setGroupMenuFor(groupMenuFor === sheetGroup.id ? null : sheetGroup.id);
                   setConfirmDeleteFor(null);
+                  setConfirmDeleteSubject(false);
                   setGoalMenuFor(null);
                 }}
                 className="day-press flex h-11 w-11 shrink-0 items-center justify-center text-[14px] text-faint hover:text-ink"
@@ -869,18 +1010,28 @@ export function CategoryGoals({
               </button>
             )}
             {shownSheet.kind === "standalone" && !editingSubject && (
-              <button
-                type="button"
-                aria-label={`Rename subject ${categoryName}`}
-                onClick={() => {
-                  subjectCancelled.current = false;
-                  setSubjectDraft(categoryName);
-                  setEditingSubject(true);
-                }}
-                className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-muted hover:text-ink"
-              >
-                Rename
-              </button>
+              <>
+                <button
+                  type="button"
+                  aria-label={`Rename subject ${categoryName}`}
+                  onClick={() => {
+                    subjectCancelled.current = false;
+                    setSubjectDraft(categoryName);
+                    setEditingSubject(true);
+                  }}
+                  className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-muted hover:text-ink"
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete subject ${categoryName}`}
+                  onClick={() => setConfirmDeleteSubject(true)}
+                  className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-rose hover:text-ink"
+                >
+                  Delete
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -892,11 +1043,15 @@ export function CategoryGoals({
             </button>
           </div>
 
+          {shownSheet.kind === "standalone" && confirmDeleteSubject && (
+            <div className="shrink-0 px-5">{subjectDeleteConfirm()}</div>
+          )}
+
           {shownSheet.kind === "group" && sheetGroup && groupMenuFor === sheetGroup.id && confirmDeleteFor !== sheetGroup.id && (
             <div
               className="relative z-20 shrink-0 border-t border-line px-2"
               role="menu"
-              aria-label={`Group menu ${sheetGroup.title}`}
+              aria-label={`Heading menu ${sheetGroup.title}`}
               data-goal-popup
               data-popup-open="true"
             >
@@ -911,7 +1066,7 @@ export function CategoryGoals({
                 }}
                 className={menuItemClass}
               >
-                Rename group
+                Rename heading
               </button>
               <button
                 type="button"
@@ -919,7 +1074,7 @@ export function CategoryGoals({
                 onClick={() => setConfirmDeleteFor(sheetGroup.id)}
                 className={`${menuItemClass} text-rose`}
               >
-                Delete group
+                Delete heading
               </button>
             </div>
           )}
@@ -947,8 +1102,8 @@ export function CategoryGoals({
                   ) : null;
                 })()}
                 <GoalAddField
-                  placeholder="Add to group"
-                  ariaLabel={`Add to group ${sheetGroup.title}`}
+                  placeholder="Add to heading"
+                  ariaLabel={`Add to heading ${sheetGroup.title}`}
                   showKindToggle
                   date={displayDate}
                   onAdd={(text, kind, frozenDate) =>
@@ -996,7 +1151,7 @@ export function CategoryGoals({
           {chips.map(chipButton)}
           <button
             type="button"
-            aria-label="New goal group"
+            aria-label="New heading"
             data-inline-add-keep-tap
             onClick={createGroup}
             className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1"
@@ -1006,83 +1161,111 @@ export function CategoryGoals({
             </span>
           </button>
         </div>
+      </div>
 
-        {chipMenuFor && !(chipMenuFor.kind === "group" && confirmDeleteFor === chipMenuFor.groupId) && (
-          <div
-            className="relative z-20 mb-1 mt-1 border border-line px-2 py-1"
-            role="menu"
-            aria-label={chipMenuFor.kind === "group" ? `Options for ${menuGroup?.title ?? "heading"}` : `Options for ${categoryName}`}
-            data-goal-popup
-            data-popup-open="true"
-          >
-            {chipMenuFor.kind === "group" && menuGroup && confirmDeleteFor !== menuGroup.id ? (
-              <>
-                <p className="px-1 py-1 text-[12px] font-semibold text-faint">{menuGroup.title}</p>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => renameGroupInSheet(menuGroup)}
-                  className={menuItemClass}
-                >
-                  Rename heading
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => setConfirmDeleteFor(menuGroup.id)}
-                  className={`${menuItemClass} text-rose`}
-                >
-                  Delete heading
-                </button>
-              </>
-            ) : chipMenuFor.kind === "standalone" ? (
-              <>
-                <p className="px-1 py-1 text-[12px] font-semibold text-faint">{categoryName}</p>
-                {editingSubject ? (
-                  <input
-                    autoFocus
-                    value={subjectDraft}
-                    aria-label="Subject name"
-                    onFocus={(e) => e.currentTarget.select()}
-                    onChange={(e) => setSubjectDraft(e.target.value)}
-                    onBlur={saveSubjectName}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        e.currentTarget.blur();
-                      }
-                      if (e.key === "Escape") {
-                        e.stopPropagation();
-                        subjectCancelled.current = true;
-                        setEditingSubject(false);
-                      }
-                    }}
-                    className="min-h-11 w-full bg-transparent px-3 text-[16px] text-ink outline-none"
-                  />
-                ) : (
+      {/* Chip long-press menu + heading/subject delete confirms (review 3):
+          portalled out of the flow like CategoryHeader's menu, anchored to
+          the chip and flipped above it when the viewport is cramped, so
+          they never push the category's tasks down or fall below the fold. */}
+      {chipPopOpen &&
+        createPortal(
+          <>
+            <button
+              aria-label="Close goals menu"
+              className="day-backdrop fixed inset-0 z-10 cursor-default"
+              onClick={closeAllPopups}
+            />
+            <div
+              ref={chipPopRef}
+              data-chip-popover="true"
+              style={{ top: chipPopPos.top, left: chipPopPos.left }}
+              data-goal-popup
+              data-popup-open="true"
+              className={`day-pop fixed z-20 max-h-[70dvh] w-64 max-w-[calc(100vw-16px)] overflow-y-auto border border-line bg-[var(--pop)] py-1 ${
+                chipPopPos.above ? "origin-bottom-left" : "origin-top-left"
+              }`}
+            >
+              {confirmDeleteSubject && chipMenuFor?.kind === "standalone" ? (
+                subjectDeleteConfirm()
+              ) : chipMenuFor?.kind === "group" && menuGroup && confirmDeleteFor === menuGroup.id ? (
+                groupDeleteConfirm(menuGroup)
+              ) : chipMenuFor?.kind === "group" && menuGroup ? (
+                <div role="menu" aria-label={`Options for ${menuGroup.title}`}>
+                  <p className="px-3 py-1 text-[12px] font-semibold text-faint">{menuGroup.title}</p>
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => {
-                      subjectCancelled.current = false;
-                      setSubjectDraft(categoryName);
-                      setEditingSubject(true);
-                    }}
+                    onClick={() => renameGroupInSheet(menuGroup)}
                     className={menuItemClass}
                   >
-                    Rename subject
+                    Rename heading
                   </button>
-                )}
-              </>
-            ) : null}
-          </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => setConfirmDeleteFor(menuGroup.id)}
+                    className={`${menuItemClass} text-rose`}
+                  >
+                    Delete heading
+                  </button>
+                </div>
+              ) : chipMenuFor?.kind === "standalone" ? (
+                <div role="menu" aria-label={`Options for ${categoryName}`}>
+                  <p className="px-3 py-1 text-[12px] font-semibold text-faint">{categoryName}</p>
+                  {editingSubject ? (
+                    <input
+                      autoFocus
+                      value={subjectDraft}
+                      aria-label="Subject name"
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => setSubjectDraft(e.target.value)}
+                      onBlur={saveSubjectName}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          subjectCancelled.current = true;
+                          setEditingSubject(false);
+                        }
+                      }}
+                      className="min-h-11 w-full bg-transparent px-3 text-[16px] text-ink outline-none"
+                    />
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          subjectCancelled.current = false;
+                          setSubjectDraft(categoryName);
+                          setEditingSubject(true);
+                        }}
+                        className={menuItemClass}
+                      >
+                        Rename subject
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        aria-label={`Delete subject ${categoryName}`}
+                        onClick={() => setConfirmDeleteSubject(true)}
+                        className={`${menuItemClass} text-rose`}
+                      >
+                        Delete subject
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : confirmGroup ? (
+                groupDeleteConfirm(confirmGroup)
+              ) : null}
+            </div>
+          </>,
+          document.body,
         )}
-
-        {confirmDeleteFor &&
-          confirmGroup &&
-          !(shownSheet?.kind === "group" && shownSheet.groupId === confirmDeleteFor) &&
-          groupDeleteConfirm(confirmGroup)}
-      </div>
       {sheetContent}
     </>
   );
