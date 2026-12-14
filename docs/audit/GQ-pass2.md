@@ -103,3 +103,22 @@ save it; that is the intended layering, not a regression.
   fixtures). Existing GG/GR pins updated only where the pinned behaviour was
   deliberately strengthened (Out Undo guard, task opener, add-field inset
   scroll, haptics import).
+
+---
+
+## Review: follow-up on the pass-2 commit
+
+A review of commit `93b6eea` re-checked every pass-2 row and found three items
+below the test suites' coverage. All three are fixed, with tests;
+`npx tsc --noEmit` is clean and `npx vitest run` passes 108 files / 1127 tests.
+
+| Severity | What | Where | Fixed? |
+|---|---|---|---|
+| Medium | The chip double-tap guard covered only the backdrop. The sheet panel is a later sibling painted above it, so the second tap of a normal double tap (200-300 ms, while the entrance is 240 ms) could hit the header Close/Rename/Delete, a goal tick or title, the options button or the add field - the exact accidental actions the guard exists to prevent. The UI pin only checked the backdrop expression, so it passed while this path was broken. | `src/components/CategoryGoals.tsx` sheet surface | **Yes** - `sheetTapIgnored(openedAt, now)` is a pure helper (`src/components/sheetTap.ts`, with the constant) and both the backdrop's click and the sheet's `onPointerDownCapture`/`onClickCapture` consult it; taps inside the fresh-open window are swallowed on the sheet too. Tests: `sheetTap.test.ts` (4, including the boundary and a backwards clock jump), pin in `goalPass2-ui.test.ts` that the sheet surface - not just the backdrop - consults it. |
+| Low | Both heading-delete paths ("Keep items" and "Delete items") ended with `setSheetTarget(null)` instead of `closeSheet()`, skipping the pass-2 close cleanup: saving an in-progress edit, clearing a pending focus-add, blurring the add field (draft commit + keyboard drop) and resetting `addRevealed`. | `src/components/CategoryGoals.tsx` `groupDeleteConfirm` | **Yes** - both handlers now call `closeSheet()` (safe once the group is tombstoned); pin in `goalPass2-ui.test.ts` checks both and that no direct `setSheetTarget(null)` remains there. |
+| Low | The sheet's Escape listener still closed over stale rename drafts. It re-subscribed on `editingGroup`/`editingSubject`, but `closeSheet` saves through `saveGroupTitle`/`saveSubjectName`, which read `groupDraft`/`subjectDraft` from the render that created the listener. If a rename input lost focus without a React blur (iOS background/rotation), Back saved the title as it was when the rename started. | `src/components/CategoryGoals.tsx` Escape effect | **Yes** - both drafts are dependencies of the listener (cheap to re-subscribe), so it always saves what was typed; pin in `goalPass2-ui.test.ts` on the dependency list. |
+
+The review's test-quality note is addressed where the decision is
+extractable: the fresh-open window is now a pure function with its own tests,
+not only an exact source-string pin.
+

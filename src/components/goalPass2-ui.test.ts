@@ -84,10 +84,18 @@ describe("goal pass 2 UI: sheet mechanics", () => {
     expect(goals).toContain('active.closest("[data-goal-add-field]")');
   });
 
-  it("ignores the second tap of a chip double-tap on the backdrop", async () => {
+  it("ignores the second tap of a chip double-tap on the backdrop and on the sheet", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain("SHEET_DOUBLE_TAP_MS");
-    expect(goals).toContain("Date.now() - sheetOpenedAt.current < SHEET_DOUBLE_TAP_MS");
+    expect(goals).toContain("sheetTapIgnored");
+    // The backdrop's onClick still consults the guard…
+    const backdrop = /aria-label="Close goals"[\s\S]*?onClick=\{\(\) => \{([\s\S]*?)\n          \}\}/.exec(goals)?.[1] ?? "";
+    expect(backdrop).toContain("sheetTapIgnored(sheetOpenedAt.current, Date.now())");
+    // …and so does the sheet surface, which paints above that backdrop: a
+    // normal double tap (second tap ~200-300 ms) lands there, not on it.
+    const sheet = /data-goal-sheet([\s\S]*?)className=\{`panel-sheet goal-sheet/.exec(goals)?.[1] ?? "";
+    expect(sheet).toContain("onPointerDownCapture");
+    expect(sheet).toContain("onClickCapture");
+    expect(sheet.match(/sheetTapIgnored\(sheetOpenedAt\.current, Date\.now\(\)\)/g)?.length).toBe(2);
     expect(goals.match(/markSheetOpened\(\);/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
   });
 
@@ -133,11 +141,24 @@ describe("goal pass 2 UI: sheet mechanics", () => {
     expect(goals).toContain('window.visualViewport?.removeEventListener("scroll", place)');
   });
 
-  it("refreshes the sheet's Escape handler when a rename starts", async () => {
+  it("refreshes the sheet's Escape handler when a rename starts or its draft changes", async () => {
     const goals = await source("./CategoryGoals.tsx");
+    // closeSheet saves through saveGroupTitle/saveSubjectName, which read the
+    // drafts from this render: the listener must re-subscribe for both, or a
+    // Back after a rename input lost focus without a React blur saves the
+    // title as it was when the rename started.
     expect(goals).toContain(
-      "}, [shownSheet, anyPopupOpen, editing, editingGroup, editingSubject, hasGoalContent]);",
+      "}, [shownSheet, anyPopupOpen, editing, editingGroup, editingSubject, groupDraft, subjectDraft, hasGoalContent]);",
     );
+  });
+
+  it("closes the sheet through closeSheet after deleting a heading", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    const confirm = /function groupDeleteConfirm\(group: GoalGroup\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
+    expect(confirm).not.toContain("setSheetTarget(null)");
+    // Both the keep-items and delete-items handlers run the close cleanup
+    // (blur add field, reset focus-add and addRevealed, save renames).
+    expect(confirm.match(/if \(sheetTarget\?\.kind === "group" && sheetTarget\.groupId === group\.id\) closeSheet\(\);/g)?.length).toBe(2);
   });
 });
 

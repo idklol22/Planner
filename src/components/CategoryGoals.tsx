@@ -36,16 +36,12 @@ import {
 } from "./chipPress";
 import { placeChipPopover } from "./chipPopover";
 import { isComposingKey } from "./inlineSave";
+import { sheetTapIgnored } from "./sheetTap";
 import { useDialogFocus } from "./shared/dialogFocus";
 import { TaskCheck, TaskMark } from "./TaskMark";
 
 /** Hold a chip this long for its rename/delete menu (GR-01). */
 const CHIP_LONG_PRESS_MS = 500;
-
-/** Ignore a backdrop tap this soon after a sheet opens: a double-tap on the
- *  chip would otherwise open the sheet with the first tap and close it with
- *  the second before it is even seen. */
-const SHEET_DOUBLE_TAP_MS = 350;
 
 /** The day-view chip id a target's button carries (`data-goal-chip`). */
 function chipIdForTarget(target: GoalChipTarget): string {
@@ -285,7 +281,7 @@ export function CategoryGoals({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [shownSheet, anyPopupOpen, editing, editingGroup, editingSubject, hasGoalContent]);
+  }, [shownSheet, anyPopupOpen, editing, editingGroup, editingSubject, groupDraft, subjectDraft, hasGoalContent]);
 
   // Header "Add goal" (focusAddSignal): open the subject sheet and focus its
   // persistent add field. Declared after useDialogFocus so the field wins
@@ -968,7 +964,7 @@ export function CategoryGoals({
             setConfirmDeleteFor(null);
             setGroupMenuFor(null);
             setChipMenuFor(null);
-            if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) setSheetTarget(null);
+            if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) closeSheet();
             notify("Heading deleted", "success", {
               label: "Undo",
               run: () => actions.undoDeleteGoalGroup(snapshot ?? undefined),
@@ -989,7 +985,7 @@ export function CategoryGoals({
             setConfirmDeleteFor(null);
             setGroupMenuFor(null);
             setChipMenuFor(null);
-            if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) setSheetTarget(null);
+            if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) closeSheet();
             notify("Heading and its items deleted", "success", {
               label: "Undo",
               run: () => actions.undoDeleteGoalGroup(snapshot ?? undefined),
@@ -1158,7 +1154,7 @@ export function CategoryGoals({
           onClick={() => {
             // A double-tap on the chip: the second tap lands here right after
             // opening. Ignore it (the Close button still closes at once).
-            if (Date.now() - sheetOpenedAt.current < SHEET_DOUBLE_TAP_MS) return;
+            if (sheetTapIgnored(sheetOpenedAt.current, Date.now())) return;
             closeSheet();
           }}
           className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
@@ -1171,6 +1167,20 @@ export function CategoryGoals({
           tabIndex={-1}
           data-goal-sheet
           data-inline-add-keep-tap
+          // The second tap of a chip double-tap lands on the sheet surface
+          // (it paints above the backdrop), where it could tick a goal, start
+          // an edit or hit Close/Rename/Delete. Swallow pointer and click
+          // events for the same fresh-open window as the backdrop.
+          onPointerDownCapture={(e) => {
+            if (!sheetTapIgnored(sheetOpenedAt.current, Date.now())) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClickCapture={(e) => {
+            if (!sheetTapIgnored(sheetOpenedAt.current, Date.now())) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
           // max-h bounds the sheet to the phone so the flex-1 scroll area
           // engages and the header (Close included) stays on-screen. The
           // bound also lives in index.css `.goal-sheet`; the utility keeps
