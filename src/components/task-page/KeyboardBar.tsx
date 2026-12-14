@@ -1,5 +1,6 @@
 import { useEffect, useReducer, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Camera, Images, IndentDecrease, IndentIncrease, ListTodo } from "lucide-react";
+import { Collapse } from "../Collapse";
 import { nextHeading, toggledBlockType, type ListType } from "./formatting";
 import { taskToggleUpdate } from "./quick-add";
 import type { PlannerEditor } from "./schema";
@@ -169,7 +170,9 @@ export function KeyboardBar({
       <div className="keyboard-bar" style={{ paddingBottom: keyboard ? 0 : "var(--safe-bottom)" }}>
         {/* Formatting expands above the quick row only while the keyboard is
             up; with the keyboard down the bar is the single quick row. */}
-        {keyboard > 0 && (
+        {/* Collapsed 0fr↔1fr while the keyboard slides: the row makes room
+            smoothly instead of the bar jumping 44px taller. */}
+        <Collapse open={keyboard > 0}>
         <div className="keyboard-bar-row keyboard-bar-format-row">
         <BarButton
           label="Bullet list"
@@ -221,7 +224,7 @@ export function KeyboardBar({
           <Images size={18} aria-hidden />
         </BarButton>
         </div>
-        )}
+        </Collapse>
 
         {/* Quick row adjacent to the keyboard (or docked at the bottom,
             safe-area aware, while the keyboard is down): the always-visible

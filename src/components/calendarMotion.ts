@@ -1,7 +1,10 @@
 /** Pure helpers behind the calendar's paging gesture and its moving selection.
- *  No DOM here, so the rules can be tested without a renderer. */
+ *  No DOM here, so the rules can be tested without a renderer. The settle
+ *  curve/durations below are re-exports of the shared motion tokens
+ *  (src/lib/motion.ts), never second definitions. */
 
 import type { ISODate } from "../domain/dates";
+import { MOTION_EASE, MOTION_MS } from "../lib/motion";
 
 export type CalendarMode = "week" | "month";
 
@@ -166,11 +169,11 @@ export function pageInFlow(mode: CalendarMode, page: CalendarMode): boolean {
 /* ── Pull-the-sheet fold and the paging carousel ──────────────────────────── */
 
 /** The iOS sheet curve: quick to start, a long soft landing. Every settle uses it. */
-export const SHEET_CURVE = "cubic-bezier(0.32, 0.72, 0, 1)";
-/** Duration of an unhurried settle; a flick shortens it. */
-export const SHEET_MS = 400;
-/** The quickest a settle may be, however hard the flick. */
-export const SHEET_MS_MIN = 240;
+export const SHEET_CURVE = MOTION_EASE.ios;
+/** Duration of an unhurried settle (the shared sheet token); a flick shortens it. */
+export const SHEET_MS = MOTION_MS.sheet;
+/** The quickest a settle may be, however hard the flick (the shared base token). */
+export const SHEET_MS_MIN = MOTION_MS.base;
 /** A carousel release faster than this (px/ms) pages even a short drag. */
 export const PAGE_FLICK = 0.35;
 /** A carousel drag past this share of the width pages without a flick. */
@@ -181,7 +184,7 @@ export const PAGE_COMMIT_RATIO = 0.25;
 export function settleDuration(distance: number, velocity: number): number {
   const speed = Math.abs(velocity);
   if (speed < MODE_FLICK || !(distance > 0)) return SHEET_MS;
-  return Math.round(Math.min(SHEET_MS, Math.max(SHEET_MS_MIN, (distance / speed) * 1.6)));
+  return Math.round(Math.min(SHEET_MS, Math.max(SHEET_MS_MIN, distance / speed)));
 }
 
 /** Pixels the sheet sits away from its laid-out spot while the fold is at

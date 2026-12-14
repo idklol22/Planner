@@ -153,20 +153,20 @@
   transition: transform var(--motion) var(--ease-out);
 }
 
-/* Snap the 0fr↔1fr rows: WebKit interpolates `fr` unreliably and can leave a
-   collapsed panel visible or stuck. The inner opacity is the only animation,
-   and a closed panel takes no space and cannot be tapped. */
+/* The 0fr↔1fr row ANIMATES over the base token (MO-01): the logging form
+   and leaving entries expand/collapse smoothly and content below glides.
+   The inner opacity eases with it, and a closed panel takes no space and
+   cannot be tapped. Older WebKit flips fr discretely at the midpoint; the
+   0fr end state still takes no space. */
 .cal-collapse {
   display: grid;
   grid-template-rows: 0fr;
-  /* Explicit zero height: WebKit cannot leave a closed form taking space. */
-  height: 0;
   overflow: hidden;
   pointer-events: none;
+  transition: grid-template-rows var(--motion) var(--ease-out);
 }
 .cal-collapse[data-open="true"] {
   grid-template-rows: 1fr;
-  height: auto;
   pointer-events: auto;
 }
 /* Focusing synchronously on the tap expands the row even before React renders.
@@ -174,7 +174,6 @@
    Remove button in a leaving entry must not hold space or catch another tap. */
 .cal-collapse[data-open="true"]:focus-within {
   grid-template-rows: 1fr;
-  height: auto;
   pointer-events: auto;
 }
 .cal-collapse > .cal-collapse-inner {
@@ -212,17 +211,16 @@
     transform: translate3d(0, 6px, 0);
   }
 }
+/* `backwards`, not `both`: the rise ends on the resting style, so no permanent
+   transform is left behind to re-anchor fixed descendants. */
 .cal-block {
-  animation: cal-rise var(--motion-slow) var(--ease-out) both;
+  animation: cal-rise var(--motion-sheet) var(--ease-out) backwards;
 }
 .cal-block.is-closing {
-  /* Release the space and the taps immediately instead of fading in place:
-     a closing block must not sit on top of what replaces it. */
-  animation: none;
-  height: 0;
-  margin: 0;
-  overflow: hidden;
-  opacity: 0;
+  /* Fade/slide away over the fast token (presence unmounts the block when
+     it finishes); taps pass through from the first closing frame. `both`
+     holds the faded end state until the unmount. */
+  animation: cal-fall var(--motion-fast) var(--ease-in) both;
   pointer-events: none;
 }
 

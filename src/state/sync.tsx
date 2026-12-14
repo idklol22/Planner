@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { AlertCircle } from "lucide-react";
+import { MOTION_MS, usePresence, usePresenceEntered } from "../lib/motion";
 import { todayISO } from "../domain/dates";
 import type { AppData } from "../domain/model";
 import type { HarnessNote } from "../lib/harness-types";
@@ -160,22 +161,28 @@ function SyncConflictNotice({
   onDismiss(): void;
 }) {
   const [open, setOpen] = useState(false);
+  const presence = usePresence(!!notice && open, MOTION_MS.base);
+  const entered = usePresenceEntered(presence.mounted);
+  const lastNotice = useRef<ConflictNotice | null>(null);
+  if (notice) lastNotice.current = notice;
   useEffect(() => {
     if (!notice) return;
     setOpen(true);
     const timer = window.setTimeout(() => setOpen(false), 8_000);
     return () => window.clearTimeout(timer);
   }, [notice?.id]);
-  if (!notice || !open) return null;
+  if (!presence.mounted || !lastNotice.current) return null;
   return (
     <div
       role="alert"
       aria-live="assertive"
-      className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2"
+      className={`app-notice pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 ${
+        presence.closing ? "is-closing" : entered ? "" : "is-pre"
+      }`}
     >
       <div className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-line-2 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50">
         <AlertCircle size={16} className="mt-0.5 shrink-0 text-rose" />
-        <span>{notice.message}</span>
+        <span>{lastNotice.current.message}</span>
         <button
           onClick={() => {
             setOpen(false);

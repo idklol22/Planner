@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { AlertCircle } from "lucide-react";
+import { MOTION_MS, usePresence, usePresenceEntered } from "../lib/motion";
 import { uid } from "../domain/ids";
 import { addDays, todayISO, type ISODate } from "../domain/dates";
 import { deleteCategory as deleteCategoryData, undoCategoryDelete } from "../domain/categories";
@@ -85,20 +86,30 @@ export function recoveryMessage(issue: LoadIssue): string {
 }
 
 /** The toast lives in the store so it can report a failed load on the very
- *  first render, before the app's toast provider (a child) is mounted. */
-function RecoveryNotice({ issue }: { issue: LoadIssue }) {
+ *  first render, before the app's toast provider (a child) is mounted.
+ *  Kept mounted through its exit (`usePresence`) so it fades instead of
+ *  vanishing; `issue` goes null when it is dismissed or replaced. */
+function RecoveryNotice({ issue }: { issue: LoadIssue | null }) {
   const [open, setOpen] = useState(true);
+  const presence = usePresence(!!issue && open, MOTION_MS.base);
+  const entered = usePresenceEntered(presence.mounted);
+  const lastIssue = useRef<LoadIssue | null>(null);
+  if (issue) lastIssue.current = issue;
   useEffect(() => {
+    if (!issue) return;
+    setOpen(true);
     const timer = window.setTimeout(() => setOpen(false), 8_000);
     return () => window.clearTimeout(timer);
-  }, []);
-  if (!open) return null;
-  const message = recoveryMessage(issue);
+  }, [issue]);
+  if (!presence.mounted || !lastIssue.current) return null;
+  const message = recoveryMessage(lastIssue.current);
   return (
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2"
+      className={`app-notice pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 ${
+        presence.closing ? "is-closing" : entered ? "" : "is-pre"
+      }`}
     >
       <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-line-2 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50">
         <AlertCircle size={16} className="shrink-0 text-rose" />
@@ -112,17 +123,25 @@ function RecoveryNotice({ issue }: { issue: LoadIssue }) {
 }
 
 /** Unlike a one-off load report, this stays up until saving has resumed. It
- *  has no dismiss button: the user must be able to see that edits are held. */
-function SaveBlockedNotice({ reason }: { reason: SaveBlockReason }) {
+ *  has no dismiss button: the user must be able to see that edits are held.
+ *  `reason` goes null when saving resumes, and the exit still animates. */
+function SaveBlockedNotice({ reason }: { reason: SaveBlockReason | null }) {
+  const presence = usePresence(!!reason, MOTION_MS.base);
+  const entered = usePresenceEntered(presence.mounted);
+  const lastReason = useRef<SaveBlockReason | null>(null);
+  if (reason) lastReason.current = reason;
+  if (!presence.mounted || !lastReason.current) return null;
   return (
     <div
       role="status"
       aria-live="assertive"
-      className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2"
+      className={`app-notice pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 ${
+        presence.closing ? "is-closing" : entered ? "" : "is-pre"
+      }`}
     >
       <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-rose/40 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50">
         <AlertCircle size={16} className="shrink-0 text-rose" />
-        <span>{saveBlockedMessage(reason)}</span>
+        <span>{saveBlockedMessage(lastReason.current)}</span>
       </div>
     </div>
   );
@@ -1099,11 +1118,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   return (
     <StoreContext.Provider value={value}>
       {children}
-      {blockReason ? (
-        <SaveBlockedNotice reason={blockReason} />
-      ) : (
-        loadIssue && <RecoveryNotice issue={loadIssue} />
-      )}
+      {/* Both stay mounted through their exit; the blocked notice wins the slot. */}
+      <SaveBlockedNotice reason={blockReason} />
+      <RecoveryNotice issue={blockReason ? null : loadIssue} />
     </StoreContext.Provider>
   );
 }

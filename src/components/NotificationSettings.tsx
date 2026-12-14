@@ -8,6 +8,7 @@ import { useNotifySettings } from "../notify/useNotifySettings";
 import { otherProfile, profileLabel } from "../shared/model";
 import { useStore } from "../state/store";
 import { useSync } from "../state/sync";
+import { Collapse } from "./Collapse";
 import { Button, Panel } from "./ui";
 
 function Switch({
@@ -86,7 +87,7 @@ export function NotificationSettings() {
         checked={settings.reminders}
         onChange={(next) => (next ? void turnOn({ reminders: true }) : update({ reminders: false }))}
       />
-      {settings.reminders && (
+      <Collapse open={settings.reminders}>
         <div className="mb-2 space-y-3 pl-1">
           <label className="flex min-h-11 items-center justify-between gap-3 text-sm text-ink">
             Every
@@ -147,7 +148,7 @@ export function NotificationSettings() {
             ))}
           </fieldset>
         </div>
-      )}
+      </Collapse>
 
       <Switch
         label={`Notify me when ${otherLabel} completes tasks`}

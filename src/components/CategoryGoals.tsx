@@ -20,10 +20,12 @@ import {
 } from "../domain/goals";
 import type { CategoryGoal, GoalGroup } from "../domain/model";
 import { activeCategories } from "../domain/tasks";
-import { MOTION_MS, usePresence } from "../lib/motion";
+import { MOTION_MS, usePresence, usePresenceEntered, useSheetDrag } from "../lib/motion";
+import { useFlipRows } from "../motion/dayMotion";
 import { useOutsideBlur } from "../lib/outsideBlur";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
+import { Collapse } from "./Collapse";
 import { GoalAddField } from "./GoalAddField";
 import { useDialogFocus } from "./shared/dialogFocus";
 import { TaskCheck, TaskMark } from "./TaskMark";
@@ -93,8 +95,15 @@ export function CategoryGoals({
   const prevFocusSignal = useRef(focusAddSignal);
   const [sheetTarget, setSheetTarget] = useState<GoalChipTarget | null>(null);
   const [shownSheet, setShownSheet] = useState<GoalChipTarget | null>(null);
-  const sheetPresence = usePresence(!!sheetTarget, MOTION_MS.base);
+  const sheetPresence = usePresence(!!sheetTarget, MOTION_MS.sheet);
   if (sheetTarget && sheetTarget !== shownSheet) setShownSheet(sheetTarget);
+  const sheetBackdropRef = useRef<HTMLButtonElement>(null);
+  const sheetEntered = usePresenceEntered(sheetPresence.mounted);
+  const sheetDrag = useSheetDrag(sheetRef, {
+    onClose: closeSheet,
+    disabled: sheetPresence.closing,
+    backdropRef: sheetBackdropRef,
+  });
   const [chipMenuFor, setChipMenuFor] = useState<GoalChipTarget | null>(null);
   const [confirmDeleteSubject, setConfirmDeleteSubject] = useState(false);
   const pressTimer = useRef<number | null>(null);
@@ -107,6 +116,27 @@ export function CategoryGoals({
   const chipPopAnchoredConfirm =
     !!confirmDeleteFor && !(sheetTarget?.kind === "group" && sheetTarget.groupId === confirmDeleteFor);
   const chipPopOpen = !sheetTarget && (!!chipMenuFor || chipPopAnchoredConfirm);
+  // Keep the chip popover mounted through its exit (MO-01) with a snapshot of
+  // the menu/confirm it was showing, so closing fades the real content out
+  // instead of snapping to an empty shell or vanishing at once.
+  const chipPopPresence = usePresence(chipPopOpen, MOTION_MS.fast);
+  const chipPopEntered = usePresenceEntered(chipPopPresence.mounted);
+  const [shownChipMenu, setShownChipMenu] = useState<GoalChipTarget | null>(null);
+  if (chipMenuFor && chipMenuFor !== shownChipMenu) setShownChipMenu(chipMenuFor);
+  const [shownConfirmFor, setShownConfirmFor] = useState<string | null>(null);
+  if (confirmDeleteFor && confirmDeleteFor !== shownConfirmFor) setShownConfirmFor(confirmDeleteFor);
+  const [shownConfirmSubject, setShownConfirmSubject] = useState(false);
+  if (confirmDeleteSubject && !shownConfirmSubject) setShownConfirmSubject(true);
+  const effChipMenu = chipMenuFor ?? shownChipMenu;
+  const effConfirmFor = confirmDeleteFor ?? shownConfirmFor;
+  const effConfirmSubject = confirmDeleteSubject || shownConfirmSubject;
+  // Once the exit has fully unmounted the popover, drop the snapshots so the
+  // next open starts from live state only.
+  if (!chipPopPresence.mounted) {
+    if (shownChipMenu) setShownChipMenu(null);
+    if (shownConfirmFor) setShownConfirmFor(null);
+    if (shownConfirmSubject) setShownConfirmSubject(false);
+  }
   useLayoutEffect(() => {
     if (!chipPopOpen) return;
     const place = () => {
@@ -146,6 +176,15 @@ export function CategoryGoals({
   const groups = groupsForCategory(data.goalGroups, categoryId);
   const chips = goalChipsForCategory(data, categoryId, displayDate);
   const hasGoalContent = open.length > 0 || done.length > 0 || groups.length > 0;
+  // Goal rows glide (FLIP) when reordered or moved between open/achieved.
+  const flip = useFlipRows([
+    ...open.map((g) => g.id),
+    ...done.map((g) => g.id),
+    ...groups.flatMap((group) => [
+      ...openGoalsInGroup(data.goals, group.id).map((g) => g.id),
+      ...achievedGoalsInGroup(data.goals, group.id).map((g) => g.id),
+    ]),
+  ]);
 
   const anyPopupOpen =
     !!goalMenuFor || !!groupMenuFor || !!confirmDeleteFor || !!chipMenuFor || confirmDeleteSubject;
@@ -421,7 +460,7 @@ export function CategoryGoals({
     );
     const hasMoveOffer = !!g.groupId || destinations.length > 0 || otherSubjects.length > 0;
     return (
-      <div>
+      <div ref={flip(g.id)} className="animate-fade">
         <div className="flex min-h-11 items-center gap-1.5">
           <button
             type="button"
@@ -499,9 +538,9 @@ export function CategoryGoals({
             ...
           </button>
         </div>
-        {goalMenuFor === g.id && (
+        <Collapse open={goalMenuFor === g.id}>
           <div
-            className="relative z-20 mb-1 ml-11 max-h-64 overflow-y-auto border-l border-line pl-3"
+            className={`relative z-20 mb-1 ml-11 max-h-64 overflow-y-auto border-l border-line pl-3 ${goalMenuFor === g.id ? "" : "closing"}`}
             role="menu"
             aria-label={`Goal options ${g.title}`}
             data-goal-popup
@@ -605,7 +644,7 @@ export function CategoryGoals({
               Remove
             </button>
           </div>
-        )}
+        </Collapse>
       </div>
     );
   };
@@ -614,7 +653,7 @@ export function CategoryGoals({
     const task = data.tasks.find((t) => t.id === taskId);
     if (!task) return null;
     return (
-      <div key={task.id} className="flex min-h-11 items-center gap-1.5">
+      <div key={task.id} className="animate-fade flex min-h-11 items-center gap-1.5">
         <TaskCheck
           checked={task.done}
           color={color}
@@ -668,13 +707,13 @@ export function CategoryGoals({
           >
             {showDone ? "Hide" : "Show"} achieved ({doneList.length})
           </button>
-          {showDone && (
+          <Collapse open={showDone}>
             <ul>
               {doneList.map((g, i) => (
                 <li key={g.id}>{row(g, i, false, doneList)}</li>
               ))}
             </ul>
-          )}
+          </Collapse>
         </>
       )}
     </>
@@ -870,7 +909,7 @@ export function CategoryGoals({
         setEditingSubject(false);
         setChipMenuFor(chip.target);
       }}
-      className="day-press flex min-h-11 min-w-11 shrink-0 select-none items-center justify-center px-1 [-webkit-touch-callout:none]"
+      className="day-press animate-fade flex min-h-11 min-w-11 shrink-0 select-none items-center justify-center px-1 [-webkit-touch-callout:none]"
     >
       <span className="goal-chip-pill flex items-center gap-1.5 px-2.5 text-[12px]">
         <span aria-hidden className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: color }} />
@@ -883,12 +922,24 @@ export function CategoryGoals({
   );
 
   const menuGroup =
-    chipMenuFor?.kind === "group"
-      ? (groups.find((g) => g.id === chipMenuFor.groupId) ?? null)
+    effChipMenu?.kind === "group"
+      ? (groups.find((g) => g.id === effChipMenu.groupId) ?? null)
       : null;
-  const confirmGroup = confirmDeleteFor
-    ? (groups.find((g) => g.id === confirmDeleteFor) ?? null)
+  const confirmGroup = effConfirmFor
+    ? (groups.find((g) => g.id === effConfirmFor) ?? null)
     : null;
+  // Branch key for the popover's menu↔confirm swaps: the inner wrapper fades
+  // on the fast token when the branch changes instead of flashing new content.
+  const chipPopBranch =
+    effConfirmSubject && effChipMenu?.kind === "standalone"
+      ? "subject-confirm"
+      : effChipMenu?.kind === "group" && menuGroup && effConfirmFor === menuGroup.id
+        ? "group-confirm"
+        : effChipMenu
+          ? "menu"
+          : confirmGroup
+            ? "confirm"
+            : "empty";
   const sheetGroup =
     shownSheet?.kind === "group"
       ? (goalGroupById(data.goalGroups, shownSheet.groupId) ??
@@ -910,10 +961,11 @@ export function CategoryGoals({
         }`}
       >
         <button
+          ref={sheetBackdropRef}
           aria-label="Close goals"
           onPointerDown={(e) => e.preventDefault()}
           onClick={closeSheet}
-          className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
+          className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : sheetEntered ? "" : "is-pre"}`}
         />
         <div
           ref={sheetRef}
@@ -924,9 +976,12 @@ export function CategoryGoals({
           data-goal-sheet
           data-inline-add-keep-tap
           className={`panel-sheet goal-sheet relative flex w-full max-w-[560px] flex-col overflow-hidden bg-canvas ${
-            closing ? "is-closing" : ""
+            closing ? "is-closing" : sheetEntered ? "" : "is-pre"
           }`}
         >
+          <div aria-hidden className="sheet-drag-handle" {...sheetDrag}>
+            <span className="sheet-drag-pill" />
+          </div>
           <div className="flex shrink-0 items-center gap-1 px-5 pb-1 pt-[calc(14px+var(--safe-top))] md:pt-5">
             {shownSheet.kind === "group" && (
               <button
@@ -1043,13 +1098,16 @@ export function CategoryGoals({
             </button>
           </div>
 
-          {shownSheet.kind === "standalone" && confirmDeleteSubject && (
-            <div className="shrink-0 px-5">{subjectDeleteConfirm()}</div>
+          {shownSheet.kind === "standalone" && (
+            <Collapse open={confirmDeleteSubject}>
+              <div className="shrink-0 px-5">{subjectDeleteConfirm()}</div>
+            </Collapse>
           )}
 
-          {shownSheet.kind === "group" && sheetGroup && groupMenuFor === sheetGroup.id && confirmDeleteFor !== sheetGroup.id && (
+          {shownSheet.kind === "group" && sheetGroup && confirmDeleteFor !== sheetGroup.id && (
+            <Collapse open={groupMenuFor === sheetGroup.id}>
             <div
-              className="relative z-20 shrink-0 border-t border-line px-2"
+              className={`relative z-20 shrink-0 border-t border-line px-2 ${groupMenuFor === sheetGroup.id ? "" : "closing"}`}
               role="menu"
               aria-label={`Heading menu ${sheetGroup.title}`}
               data-goal-popup
@@ -1077,12 +1135,15 @@ export function CategoryGoals({
                 Delete heading
               </button>
             </div>
+            </Collapse>
           )}
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] pt-1">
             {shownSheet.kind === "group" && sheetGroup ? (
               <>
-                {confirmDeleteFor === sheetGroup.id && groupDeleteConfirm(sheetGroup)}
+                <Collapse open={confirmDeleteFor === sheetGroup.id}>
+                  {groupDeleteConfirm(sheetGroup)}
+                </Collapse>
                 {goalList(
                   openGoalsInGroup(data.goals, sheetGroup.id),
                   achievedGoalsInGroup(data.goals, sheetGroup.id),
@@ -1167,12 +1228,12 @@ export function CategoryGoals({
           portalled out of the flow like CategoryHeader's menu, anchored to
           the chip and flipped above it when the viewport is cramped, so
           they never push the category's tasks down or fall below the fold. */}
-      {chipPopOpen &&
+      {chipPopPresence.mounted &&
         createPortal(
           <>
             <button
               aria-label="Close goals menu"
-              className="day-backdrop fixed inset-0 z-10 cursor-default"
+              className={`day-backdrop fixed inset-0 z-10 cursor-default ${chipPopPresence.closing ? "closing" : chipPopEntered ? "" : "is-pre"}`}
               onClick={closeAllPopups}
             />
             <div
@@ -1183,13 +1244,14 @@ export function CategoryGoals({
               data-popup-open="true"
               className={`day-pop fixed z-20 max-h-[70dvh] w-64 max-w-[calc(100vw-16px)] overflow-y-auto border border-line bg-[var(--pop)] py-1 ${
                 chipPopPos.above ? "origin-bottom-left" : "origin-top-left"
-              }`}
+              } ${chipPopPresence.closing ? "closing" : chipPopEntered ? "" : "is-pre"}`}
             >
-              {confirmDeleteSubject && chipMenuFor?.kind === "standalone" ? (
+              <div key={chipPopBranch} className="animate-fade">
+              {effConfirmSubject && effChipMenu?.kind === "standalone" ? (
                 subjectDeleteConfirm()
-              ) : chipMenuFor?.kind === "group" && menuGroup && confirmDeleteFor === menuGroup.id ? (
+              ) : effChipMenu?.kind === "group" && menuGroup && effConfirmFor === menuGroup.id ? (
                 groupDeleteConfirm(menuGroup)
-              ) : chipMenuFor?.kind === "group" && menuGroup ? (
+              ) : effChipMenu?.kind === "group" && menuGroup ? (
                 <div role="menu" aria-label={`Options for ${menuGroup.title}`}>
                   <p className="px-3 py-1 text-[12px] font-semibold text-faint">{menuGroup.title}</p>
                   <button
@@ -1209,7 +1271,7 @@ export function CategoryGoals({
                     Delete heading
                   </button>
                 </div>
-              ) : chipMenuFor?.kind === "standalone" ? (
+              ) : effChipMenu?.kind === "standalone" ? (
                 <div role="menu" aria-label={`Options for ${categoryName}`}>
                   <p className="px-3 py-1 text-[12px] font-semibold text-faint">{categoryName}</p>
                   {editingSubject ? (
@@ -1262,6 +1324,7 @@ export function CategoryGoals({
               ) : confirmGroup ? (
                 groupDeleteConfirm(confirmGroup)
               ) : null}
+              </div>
             </div>
           </>,
           document.body,

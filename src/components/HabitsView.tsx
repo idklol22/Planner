@@ -24,7 +24,7 @@ export function HabitsView({ date }: { date: ISODate }) {
   const archivedRows = useListExit(archived);
 
   // Keep the habit alive through the editor's slide-down.
-  const editorPresence = usePresence(!!editor, MOTION_MS.base);
+  const editorPresence = usePresence(!!editor, MOTION_MS.sheet);
   if (editor && editor !== shownEditor) setShownEditor(editor);
 
   // Archived categories still supply the saved name/colour — the habit is not deleted.

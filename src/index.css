@@ -121,7 +121,9 @@ button {
   border: 1px solid var(--color-line);
   border-radius: 12px;
   background: var(--bg);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  /* No box-shadow transition (MO-01): the focus ring appears at once while
+     the border colour eases over the fast token. */
+  transition: border-color var(--motion-fast) var(--ease-out);
 }
 .inset-field:focus-within,
 .inset-field:focus {
@@ -245,7 +247,7 @@ html[data-theme="blue"] .sheet {
   stroke: var(--color-ink);
   stroke-linecap: round;
   transition:
-    stroke-dashoffset var(--motion-slow) var(--ease-out),
+    stroke-dashoffset var(--motion-sheet) var(--ease-out),
     stroke var(--motion) var(--ease-out);
 }
 .day-ring-fill[data-full="true"] {
@@ -255,10 +257,10 @@ html[data-theme="blue"] .sheet {
 /* Profile pair in the header: quiet dots, the active one tinted with the accent. */
 .profile-dot {
   background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  /* The inset ring (box-shadow) snaps on purpose: box-shadow is never animated. */
   transition:
     background var(--motion-fast) var(--ease-out),
-    color var(--motion-fast) var(--ease-out),
-    box-shadow var(--motion-fast) var(--ease-out);
+    color var(--motion-fast) var(--ease-out);
 }
 .profile-dot.is-active {
   background: color-mix(in srgb, var(--color-accent) 16%, transparent);
@@ -328,7 +330,7 @@ html[data-theme="contrast"] .sheet {
 }
 
 .hover-lift {
-  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+  transition: transform var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
 }
 .hover-lift:hover {
   transform: translateY(-1px);
@@ -382,13 +384,13 @@ html[data-theme="contrast"] .sheet {
   transform-box: fill-box;
   transform-origin: center;
   transform: scale(0.85);
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
 }
 .task-mark-ring {
   fill: none;
   stroke: var(--color-faint);
   stroke-width: 1.5;
-  transition: stroke 0.15s ease;
+  transition: stroke var(--motion-fast) var(--ease-out);
 }
 .task-mark-tick {
   fill: none;
@@ -397,7 +399,7 @@ html[data-theme="contrast"] .sheet {
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-out);
 }
 .task-mark.on .task-mark-disk {
   opacity: 1;
@@ -421,7 +423,8 @@ html[data-theme="contrast"] .sheet {
 
 /* ── Calendar ─────────────────────────────────────────────────────────── */
 .cal-day {
-  transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+  /* No box-shadow transition (MO-01): the selected ring snaps, colour eases. */
+  transition: background-color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
 }
 .cal-day[aria-pressed="true"] {
   background: color-mix(in srgb, var(--text) 9%, transparent);
@@ -433,7 +436,7 @@ html[data-theme="contrast"] .sheet {
   border-radius: 2px;
   box-shadow: inset 0 0 0 1px currentColor;
   background: color-mix(in srgb, currentColor 14%, transparent);
-  transition: background-color 0.25s ease;
+  transition: background-color var(--motion) var(--ease-out);
 }
 .cal-tile.done {
   background: currentColor;
@@ -459,7 +462,9 @@ html[data-theme="contrast"] .sheet {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 }
 
@@ -558,6 +563,6 @@ html[data-theme="contrast"] .sheet {
 /* ── rows polish ──────────────────────────────────────────────────────────
    Calorie/protein meters: soft ends, calmer fill. */
 section[aria-label="Calories"] .cal-meter-fill {
-  transition-duration: var(--motion-slow);
-  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  transition-duration: var(--motion-sheet);
+  transition-timing-function: var(--ease-ios);
 }

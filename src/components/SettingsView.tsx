@@ -315,7 +315,7 @@ export function SettingsView() {
           </Button>
         </div>
         {hubResult && (
-          <p className={`mt-2 text-[11.5px] ${hubResult.ok ? "text-mint" : "text-rose"}`} role="status">
+          <p className={`animate-fade mt-2 text-[11.5px] ${hubResult.ok ? "text-mint" : "text-rose"}`} role="status">
             {hubResult.message}
           </p>
         )}

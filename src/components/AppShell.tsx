@@ -1,7 +1,7 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronLeft } from "lucide-react";
 import { addDays, todayISO, type ISODate } from "../domain/dates";
-import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, useSceneHold } from "../lib/motion";
+import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, usePresenceEntered, useSceneHold } from "../lib/motion";
 import { useNavCommand } from "../state/deeplink";
 import { otherProfile, type SharedProfile } from "../shared/model";
 import { selfWidgetSnapshot } from "../shared/widget";
@@ -74,10 +74,11 @@ function MenuPageView({
   pageRef: RefObject<HTMLDivElement | null>;
 }) {
   const backRef = useRef<HTMLButtonElement>(null);
+  const entered = usePresenceEntered(true);
   const bodyReady = useAfterFirstPaint();
-  useSceneHold(MOTION_MS.push);
+  useSceneHold(MOTION_MS.sheet);
   useLayoutEffect(() => {
-    flagMoving(pageRef.current, MOTION_MS.push);
+    flagMoving(pageRef.current, MOTION_MS.sheet);
   }, [pageRef]);
   // The page covers the app, so move focus to its Back button as it opens.
   // AppShell puts focus back on the trigger once the page has closed.
@@ -89,7 +90,7 @@ function MenuPageView({
       {...bind}
       ref={pageRef}
       className={`page touch-pan-y fixed inset-0 z-50 overflow-y-auto overflow-x-hidden overscroll-contain ${
-        closing ? "is-exiting" : ""
+        closing ? "is-exiting" : entered ? "" : "is-pre"
       }`}
     >
       <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col overscroll-contain">
@@ -206,7 +207,7 @@ export function AppShell() {
   const lastNav = useRef(0);
 
   // Keep the last page mounted until its pop-out animation has finished.
-  const presence = usePresence(!!page, MOTION_MS.slow);
+  const presence = usePresence(!!page, MOTION_MS.sheet);
   if (page && page !== shownPage) setShownPage(page);
   const menuTrigger = useRef<HTMLElement | null>(null);
   const openPage = useCallback((next: MenuPage) => {
@@ -232,7 +233,7 @@ export function AppShell() {
   // The day underneath is parallaxed while a page is pushed or popped. will-change is only set for that long.
   useLayoutEffect(() => {
     if (!presence.mounted) return;
-    flagMoving(behindRef.current, presence.closing ? MOTION_MS.slow : MOTION_MS.push);
+    flagMoving(behindRef.current, MOTION_MS.sheet);
   }, [presence.mounted, presence.closing]);
   useEffect(() => {
     // The drag leaves its last position behind as the pop's starting point; clear it once the page is gone.
@@ -240,7 +241,7 @@ export function AppShell() {
     behindRef.current?.style.removeProperty("--behind-x");
     behindRef.current?.style.removeProperty("--behind-o");
   }, [presence.mounted]);
-  useSceneHold(MOTION_MS.slow, presence.closing);
+  useSceneHold(MOTION_MS.sheet, presence.closing);
 
   // The task page slides over the whole shell: give the shell the same parallax and dim, with no React work
   // (the attribute drives CSS keyframes in motion/composer.css). Layout effect: it must start with the page.
@@ -250,7 +251,7 @@ export function AppShell() {
     const el = viewportRef.current;
     if (!el || wasOnTask.current === onTask) return;
     wasOnTask.current = onTask;
-    const ms = onTask ? MOTION_MS.push : MOTION_MS.slow;
+    const ms = MOTION_MS.sheet;
     el.dataset.taskMotion = onTask ? "push" : "pop";
     const timer = window.setTimeout(() => {
       delete el.dataset.taskMotion;

@@ -23,7 +23,7 @@ import { TASK_KINDS, type Task } from "../../domain/model";
 import { parseDays, REPEAT_OPTIONS } from "../../domain/recurrence";
 import { activeCategories } from "../../domain/tasks";
 import { useKeyboardInset } from "../../lib/keyboard";
-import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, useSceneHold } from "../../lib/motion";
+import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, usePresenceEntered, useSceneHold } from "../../lib/motion";
 import { addPhoto, resolveFileUrl, scheduleUploads, setFileHubClient } from "../../lib/note-files";
 import { useStore } from "../../state/store";
 import { useSync } from "../../state/sync";
@@ -62,9 +62,9 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
   // The editor mounts one frame after the page starts to slide: the commit that begins the push stays small
   // (the compositor keeps the slide going while BlockNote builds itself).
   const bodyReady = useAfterFirstPaint();
-  useSceneHold(MOTION_MS.push);
+  useSceneHold(MOTION_MS.sheet);
   useLayoutEffect(() => {
-    flagMoving(pageRef.current, MOTION_MS.push);
+    flagMoving(pageRef.current, MOTION_MS.sheet);
   }, []);
 
   // Left-edge swipe: while held, the page follows the finger one to one. The finger moves the page through
@@ -139,7 +139,7 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
           shell.style.removeProperty("--behind-o");
         }
       },
-      prefersReducedMotion() ? 0 : MOTION_MS.slow,
+      prefersReducedMotion() ? 0 : MOTION_MS.sheet,
     );
   }
 
@@ -233,11 +233,14 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
       : swipeMode
         ? " is-swiping"
         : "";
+  // `.is-pre` parks the page off-screen for the first painted frames; removing
+  // it transitions the push in. Reversing mid-flight continues from where it is.
+  const entered = usePresenceEntered(true);
 
   return (
     <div
       ref={pageRef}
-      className={`task-page fixed inset-0 z-50 max-w-[100vw] overflow-x-hidden overflow-y-auto overscroll-contain bg-canvas${closing ? " task-page--closing" : ""}${swipeClass}`}
+      className={`task-page fixed inset-0 z-50 max-w-[100vw] overflow-x-hidden overflow-y-auto overscroll-contain bg-canvas${closing ? " task-page--closing" : entered ? "" : " is-pre"}${swipeClass}`}
       style={pageStyle}
       onPointerDown={onSwipeDown}
       onPointerMove={onSwipeMove}
@@ -329,6 +332,7 @@ const TaskDocument = memo(function TaskDocument({
   };
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const viewerPresence = usePresence(!!viewer, MOTION_MS.base);
+  const viewerEntered = usePresenceEntered(viewerPresence.mounted);
   const viewerRef = useRef<Viewer | null>(null);
   if (viewer) viewerRef.current = viewer;
   const shownViewer = viewer ?? viewerRef.current;
@@ -998,7 +1002,7 @@ const TaskDocument = memo(function TaskDocument({
           role="dialog"
           aria-modal="true"
           aria-label="Photo viewer"
-          className={`photo-viewer ${viewerPresence.closing ? "is-closing" : ""}`}
+          className={`photo-viewer ${viewerPresence.closing ? "is-closing" : viewerEntered ? "" : "is-pre"}`}
           onClick={() => setViewer(null)}
         >
           <button

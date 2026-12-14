@@ -5,44 +5,54 @@
    index.css (reduced motion is handled globally there). */
 
 /* ── Note screen ──────────────────────────────────────────────────────────
-   Enter has no fill mode: once it ends there is no transform left on the
-   page, so the fixed keyboard bar keeps working on iOS. */
+   Transition-based enter/exit (MO-01): `.is-pre` parks the page off-screen
+   right with no transition and no fill, so once entered there is no resting
+   transform and the fixed keyboard bar keeps working on iOS. Closing during
+   the push, or re-opening during the slide-out, reverses from the current
+   position (a committed edge swipe hands its --swipe-x offset to `.is-closing`
+   through the same transition — see TaskPage). Padding-bottom is in the
+   transition list so keyboard inset steps glide instead of jumping. */
 .task-page {
-  animation: task-page-in var(--motion-push) var(--ease-ios);
+  transition:
+    transform var(--motion-sheet) var(--ease-ios),
+    opacity var(--motion-sheet) var(--ease-ios),
+    padding-bottom var(--motion) var(--ease-out);
   /* The edge swipe locks to x in JS; let the browser keep vertical scrolling. */
   touch-action: pan-y;
 }
+.task-page.is-pre {
+  transform: translateX(100%);
+  transition: none;
+}
 .task-page--closing {
-  animation: task-page-out var(--motion-slow) var(--ease-ios) forwards;
+  transform: translateX(100%);
+  transition:
+    transform var(--motion-sheet) var(--ease-ios),
+    opacity var(--motion-sheet) var(--ease-ios),
+    padding-bottom var(--motion) var(--ease-out);
   pointer-events: none;
 }
-@keyframes task-page-in {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
-}
-@keyframes task-page-out {
-  from { transform: translateX(var(--swipe-x, 0px)); }
-  to { transform: translateX(100%); }
-}
 
-/* Edge swipe: follows the finger while held, then springs back or commits. */
+/* Edge swipe: follows the finger 1:1 while held (no transition), then springs
+   back or commits through the sheet transition. */
 .task-page.is-swiping {
   transform: translateX(var(--swipe-x, 0px));
   opacity: var(--swipe-opacity, 1);
+  transition: none;
 }
 .task-page.is-snapping {
   transform: translateX(0);
   opacity: 1;
-  transition: transform var(--motion-slow) var(--ease-ios), opacity var(--motion-slow) var(--ease-ios);
+  transition: transform var(--motion-sheet) var(--ease-ios), opacity var(--motion-sheet) var(--ease-ios);
 }
 
 /* The day underneath the note: parallaxed and dimmed like the page under a menu push. AppShell sets the
    attribute, and TaskPage drives --behind-x / --behind-o while the edge swipe follows the finger. */
 .app-viewport[data-task-motion="push"] {
-  animation: behind-push var(--motion-push) var(--ease-ios);
+  animation: behind-push var(--motion-sheet) var(--ease-ios);
 }
 .app-viewport[data-task-motion="pop"] {
-  animation: behind-pop var(--motion-slow) var(--ease-ios);
+  animation: behind-pop var(--motion-sheet) var(--ease-ios);
 }
 .app-viewport[data-task-motion="drag"] {
   transform: translateX(var(--behind-x, var(--push-parallax)));
@@ -51,7 +61,7 @@
 .app-viewport[data-task-motion="settle"] {
   transform: translateX(var(--push-parallax));
   opacity: 0.5;
-  transition: transform var(--motion-slow) var(--ease-ios), opacity var(--motion-slow) var(--ease-ios);
+  transition: transform var(--motion-sheet) var(--ease-ios), opacity var(--motion-sheet) var(--ease-ios);
 }
 .task-page.is-moving,
 .task-page--closing,
@@ -79,6 +89,7 @@
 .bar-button:active:not(:disabled) {
   opacity: 0.7;
   transform: scale(0.97);
+  transition-duration: 0ms;
 }
 
 /* ── Photos ───────────────────────────────────────────────────────────────
@@ -91,43 +102,39 @@
   to { opacity: 1; transform: scale(1); }
 }
 
+/* Transition-based (MO-01): the backdrop fades via `.is-pre` → resting →
+   `.is-closing`; the image rests at its thumbnail transform until measured
+   (`is-ready` swaps in the transition and the centred transform), so
+   closing mid-zoom reverses from the current position back to the thumbnail. */
 .photo-viewer {
-  animation: viewer-backdrop-in var(--motion) var(--ease-out);
+  transition: opacity var(--motion) var(--ease-out);
+}
+.photo-viewer.is-pre {
+  opacity: 0;
+  transition: none;
 }
 .photo-viewer.is-closing {
-  animation: viewer-backdrop-out var(--motion) var(--ease-in) forwards;
+  opacity: 0;
+  transition: opacity var(--motion) var(--ease-in);
   pointer-events: none;
-}
-@keyframes viewer-backdrop-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes viewer-backdrop-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
 }
 .photo-viewer-image {
   opacity: 0;
+  transform: translate(var(--photo-dx, 0px), var(--photo-dy, 0px)) scale(var(--photo-scale, 1));
 }
 .photo-viewer-image.is-ready {
-  animation: photo-zoom-in var(--motion) var(--ease-out) forwards;
+  opacity: 1;
+  transform: translate(0, 0) scale(1);
+  transition:
+    transform var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-out);
 }
 .photo-viewer.is-closing .photo-viewer-image.is-ready {
-  animation: photo-zoom-out var(--motion) var(--ease-in) forwards;
-}
-@keyframes photo-zoom-in {
-  from {
-    opacity: 0;
-    transform: translate(var(--photo-dx, 0px), var(--photo-dy, 0px)) scale(var(--photo-scale, 1));
-  }
-  to { opacity: 1; transform: translate(0, 0) scale(1); }
-}
-@keyframes photo-zoom-out {
-  from { opacity: 1; transform: translate(0, 0) scale(1); }
-  to {
-    opacity: 0;
-    transform: translate(var(--photo-dx, 0px), var(--photo-dy, 0px)) scale(var(--photo-scale, 1));
-  }
+  opacity: 0;
+  transform: translate(var(--photo-dx, 0px), var(--photo-dy, 0px)) scale(var(--photo-scale, 1));
+  transition:
+    transform var(--motion) var(--ease-in),
+    opacity var(--motion) var(--ease-in);
 }
 .photo-viewer-close,
 .photo-viewer-remove {
@@ -137,4 +144,5 @@
 .photo-viewer-remove:active {
   opacity: 0.7;
   transform: scale(0.97);
+  transition-duration: 0ms;
 }

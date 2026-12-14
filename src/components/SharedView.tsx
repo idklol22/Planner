@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { addDays, formatDayTitle, todayISO, type ISODate } from "../domain/dates";
-import { prefersReducedMotion } from "../lib/motion";
+import { MOTION_MS, prefersReducedMotion, usePresence, usePresenceEntered, useSheetDrag } from "../lib/motion";
 import {
   emptySharedView,
   groupSharedTasks,
@@ -197,7 +197,21 @@ export function SharedView({
   // sheet below is read-only, exactly like the list it replaces.
   const goalChips = useMemo(() => sharedGoalChips(goals, data.categories), [goals, data.categories]);
   const selectedGoalChip = goalChips.find((chip) => chip.categoryId === openGoalChip) ?? null;
-  useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef);
+  // Exit presence (MO-01): this sheet previously unmounted with no exit at
+  // all. The snapshot keeps the closing sheet's content while it slides down.
+  const goalSheetPresence = usePresence(!!openGoalChip, MOTION_MS.sheet);
+  const goalSheetEntered = usePresenceEntered(goalSheetPresence.mounted);
+  const goalBackdropRef = useRef<HTMLButtonElement>(null);
+  const closeGoalSheet = useCallback(() => setOpenGoalChip(null), []);
+  const goalSheetDrag = useSheetDrag(goalSheetRef, {
+    onClose: closeGoalSheet,
+    disabled: goalSheetPresence.closing,
+    backdropRef: goalBackdropRef,
+  });
+  const [shownGoalChipId, setShownGoalChipId] = useState<string | null>(null);
+  if (openGoalChip !== null && openGoalChip !== shownGoalChipId) setShownGoalChipId(openGoalChip);
+  const shownGoalChip = goalChips.find((chip) => chip.categoryId === shownGoalChipId) ?? selectedGoalChip;
+  useDialogFocus(!!shownGoalChip && !goalSheetPresence.closing, goalSheetRef, goalSheetRef);
 
   useEffect(() => {
     if (!selectedGoalChip) return;
@@ -427,7 +441,9 @@ export function SharedView({
                 </div>
               )}
 
-              <section className="page-block mb-6">
+              {/* Keyed by the filter: switching tabs fades the list in on the
+                  fast token instead of swapping it abruptly (MO-01). */}
+              <section key={filter ?? "all"} className="page-block animate-fade mb-6">
                 <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
                   Tasks
                 </h2>
@@ -493,7 +509,7 @@ export function SharedView({
                           aria-haspopup="dialog"
                           aria-label={`Open goals: ${chip.name}, ${chip.done} of ${chip.total} done`}
                           onClick={() => setOpenGoalChip(chip.categoryId)}
-                          className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1 focus-visible:ring-2 focus-visible:ring-accent"
+                          className="day-press animate-fade flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1 focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           <span className="goal-chip-pill flex items-center gap-1.5 px-2.5 text-[12px]">
                             {chipCategory && (
@@ -540,30 +556,39 @@ export function SharedView({
       </div>
 
       {/* Read-only goal sheet (GR-01): a subject's shared goals behind its chip. */}
-      {selectedGoalChip &&
+      {goalSheetPresence.mounted &&
+        shownGoalChip &&
         createPortal(
-          <div className="fixed inset-0 z-[70] flex items-end justify-center md:items-center">
+          <div
+            className={`fixed inset-0 z-[70] flex items-end justify-center md:items-center ${
+              goalSheetPresence.closing ? "pointer-events-none" : ""
+            }`}
+          >
             <button
+              ref={goalBackdropRef}
               aria-label="Close goals"
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => setOpenGoalChip(null)}
-              className="panel-backdrop absolute inset-0 cursor-default bg-scrim"
+              className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${goalSheetPresence.closing ? "is-closing" : goalSheetEntered ? "" : "is-pre"}`}
             />
             <div
               ref={goalSheetRef}
               role="dialog"
               aria-modal="true"
-              aria-label={`Goals: ${selectedGoalChip.name}`}
+              aria-label={`Goals: ${shownGoalChip.name}`}
               tabIndex={-1}
               data-goal-sheet
-              className="panel-sheet goal-sheet relative max-h-[92dvh] w-full max-w-[460px] overflow-y-auto overscroll-contain bg-canvas px-5 pb-[calc(20px+var(--safe-bottom))] pt-[calc(14px+var(--safe-top))] md:pb-5"
+              className={`panel-sheet goal-sheet relative max-h-[92dvh] w-full max-w-[460px] overflow-y-auto overscroll-contain bg-canvas px-5 pb-[calc(20px+var(--safe-bottom))] pt-[calc(14px+var(--safe-top))] md:pb-5 ${goalSheetPresence.closing ? "is-closing" : goalSheetEntered ? "" : "is-pre"}`}
             >
+              <div aria-hidden className="sheet-drag-handle" {...goalSheetDrag}>
+                <span className="sheet-drag-pill" />
+              </div>
               <div className="mb-2 flex items-center gap-2">
                 <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">
-                  {selectedGoalChip.name}
+                  {shownGoalChip.name}
                 </h2>
                 <span className="shrink-0 text-[12px] tabular-nums text-faint">
-                  {selectedGoalChip.done}/{selectedGoalChip.total}
+                  {shownGoalChip.done}/{shownGoalChip.total}
                 </span>
                 <button
                   type="button"
@@ -574,7 +599,7 @@ export function SharedView({
                   Close
                 </button>
               </div>
-              {selectedGoalChip.goals.map((goal) => (
+              {shownGoalChip.goals.map((goal) => (
                 <div
                   key={goal.id}
                   className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"

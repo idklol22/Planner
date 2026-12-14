@@ -157,6 +157,8 @@ export function NoteEditor({ task }: { task: Task }) {
             </div>
 
             <div className="px-4 py-4">
+              {/* Keyed so switching Write/Preview fades the new pane in instead of cutting. */}
+              <div key={tab} className="animate-fade">
               {tab === "edit" ? (
                 <textarea
                   ref={textareaRef}
@@ -177,6 +179,7 @@ export function NoteEditor({ task }: { task: Task }) {
                   </ReactMarkdown>
                 </div>
               )}
+              </div>
 
               {note.images.length > 0 && (
                 <div className="mt-5">

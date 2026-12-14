@@ -283,9 +283,20 @@
   font-size: 15px;
   line-height: 1;
 }
+.quick-add-task {
+  transition: opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
 .quick-add-task:active {
   color: var(--color-ink);
   opacity: 0.7;
+  transition-duration: 0ms;
+}
+/* BlockNote's own suggestion/dropdown menus are library-rendered (MO-01):
+   fade them in on the fast token. They unmount without an exit; there is no
+   presence wrapper to drive one from app code. */
+.bn-suggestion-menu,
+.mantine-Menu-dropdown {
+  animation: fade-in var(--motion-fast) var(--ease-out);
 }
 .bar-button {
   display: flex;
@@ -395,17 +406,18 @@
   background: none;
   color: var(--color-ink);
   line-height: 0;
-  transition: transform 0.12s ease;
+  transition: transform var(--motion-fast) var(--ease-out);
 }
 .task-check:active {
   transform: scale(0.88);
+  transition-duration: 0ms;
 }
 .task-check-ring {
   rx: 5.5px;
   fill: none;
   stroke: var(--color-line-2);
   stroke-width: 1.8;
-  transition: fill 0.15s ease, stroke 0.15s ease;
+  transition: fill var(--motion-fast) var(--ease-out), stroke var(--motion-fast) var(--ease-out);
 }
 .task-check-tick {
   fill: none;
@@ -414,7 +426,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--motion-fast) var(--ease-out);
 }
 .task-block[data-checked="true"] .task-check-ring {
   fill: var(--color-ink);

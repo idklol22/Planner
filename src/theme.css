@@ -296,14 +296,16 @@ html[data-theme="contrast"] #scene-dim {
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
-  transition: background 0.12s, color 0.12s;
+  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
 }
 .mod-btn:hover {
   background: var(--hover);
   color: var(--text);
 }
 .mod-btn:active {
+  /* Instant while the finger is down; the release eases back (above). */
   transform: scale(0.94);
+  transition-duration: 0ms;
 }
 
 /* ── Focus + selection ───────────────────────────────────────────────────── */

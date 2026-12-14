@@ -432,7 +432,7 @@ export function CalorieBar({ date }: { date: ISODate }) {
       )}
 
       {burnedLine && (
-        <p className="break-words py-1.5 text-[12px] leading-relaxed text-faint">{burnedLine}</p>
+        <p className="animate-fade break-words py-1.5 text-[12px] leading-relaxed text-faint">{burnedLine}</p>
       )}
     </section>
   );

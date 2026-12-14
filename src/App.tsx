@@ -40,7 +40,7 @@ function Routes() {
 
   // Keep the page mounted through its slide-out. Re-opening (a deep link, a
   // different task, or Back during the exit) cancels the exit in usePresence.
-  const presence = usePresence(!!taskId, MOTION_MS.slow);
+  const presence = usePresence(!!taskId, MOTION_MS.sheet);
   const lastTaskId = useRef(taskId);
   if (taskId) lastTaskId.current = taskId;
   const shownId = taskId ?? lastTaskId.current;
