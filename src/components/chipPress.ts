@@ -22,9 +22,14 @@ export const IDLE_CHIP_PRESS: ChipPressFire = { chipId: null, firedAt: 0 };
 /** How long after a long-press its trailing click may still be swallowed. */
 export const CHIP_CLICK_SUPPRESS_MS = 1000;
 
-/** True only for the prompt click trailing this chip's own long-press. */
+/** True only for the prompt click trailing this chip's own long-press. A
+ *  backwards clock jump (NTP correction) must not leave the latch "in the
+ *  future" and swallow a later genuine activation, so a negative elapsed
+ *  time is treated as expired. */
 export function chipClickSuppressed(fire: ChipPressFire, chipId: string, now: number): boolean {
-  return fire.chipId === chipId && fire.firedAt > 0 && now - fire.firedAt <= CHIP_CLICK_SUPPRESS_MS;
+  if (fire.chipId !== chipId || fire.firedAt <= 0) return false;
+  const elapsed = now - fire.firedAt;
+  return elapsed >= 0 && elapsed <= CHIP_CLICK_SUPPRESS_MS;
 }
 
 /**

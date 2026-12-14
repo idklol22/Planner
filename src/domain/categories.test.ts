@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { categoryTaskIds, countCategoryGoalItems, countCategoryTasks, deleteCategory, undoCategoryDelete } from "./categories";
+import { newerStamp } from "./stamp";
 import {
   defaultData,
   makeCalorieEntry,
@@ -103,9 +104,11 @@ describe("deleteCategory — always deletes its tasks", () => {
     const next = deleteCategory(data, cat.id, NOW);
 
     expect(next).not.toBe(data);
+    // The tombstone stamp never regresses: the factory stamp can be newer
+    // than the injected `now`.
     expect(next.categories.find((c) => c.id === cat.id)).toMatchObject({
       deletedAt: NOW,
-      updatedAt: NOW,
+      updatedAt: newerStamp(NOW, cat.updatedAt),
       archived: false,
       name: cat.name,
       color: cat.color,
@@ -113,9 +116,10 @@ describe("deleteCategory — always deletes its tasks", () => {
     expect(next.categories.find((c) => c.id === other.id)).toBe(other);
 
     for (const id of tombstonedIds) {
+      const before = data.tasks.find((t) => t.id === id)!;
       expect(next.tasks.find((t) => t.id === id)).toMatchObject({
         deletedAt: NOW,
-        updatedAt: NOW,
+        updatedAt: newerStamp(NOW, before.updatedAt),
       });
     }
     // Already-deleted tasks are never re-tombstoned; unrelated tasks are untouched.
@@ -138,7 +142,7 @@ describe("deleteCategory — always deletes its tasks", () => {
       order: top.order,
       done: top.done,
       deletedAt: NOW,
-      updatedAt: NOW,
+      updatedAt: newerStamp(NOW, top.updatedAt),
     });
     // A cross-category child keeps its own categoryId; it is deleted, not reassigned.
     expect(next.tasks.find((t) => t.id === cross.id)).toMatchObject({
@@ -164,11 +168,14 @@ describe("deleteCategory — always deletes its tasks", () => {
 
     const next = deleteCategory(full, cat.id, NOW);
 
-    expect(next.goals.find((g) => g.id === goal.id)).toMatchObject({ deletedAt: NOW, updatedAt: NOW });
+    expect(next.goals.find((g) => g.id === goal.id)).toMatchObject({
+      deletedAt: NOW,
+      updatedAt: newerStamp(NOW, goal.updatedAt),
+    });
     expect(next.goals.find((g) => g.id === otherGoal.id)).toBe(otherGoal);
     expect(next.habits.find((h) => h.id === habit.id)).toMatchObject({
       categoryId: null,
-      updatedAt: NOW,
+      updatedAt: newerStamp(NOW, habit.updatedAt),
       title: habit.title,
     });
     expect(next.habits.find((h) => h.id === habit.id)?.deletedAt).toBeUndefined();
@@ -198,7 +205,7 @@ describe("deleteCategory — always deletes its tasks", () => {
     expect(next.categories.find((c) => c.id === cat.id)).toMatchObject({
       archived: true,
       deletedAt: NOW,
-      updatedAt: NOW,
+      updatedAt: newerStamp(NOW, cat.updatedAt),
     });
     for (const id of fixture().tombstonedIds) {
       expect(next.tasks.find((t) => t.id === id)?.deletedAt).toBe(NOW);
@@ -206,6 +213,33 @@ describe("deleteCategory — always deletes its tasks", () => {
     // No live task is merely uncategorised; the deleted ones keep their ids.
     expect(next.tasks.some((t) => t.categoryId === cat.id && !t.deletedAt)).toBe(false);
     expect(next.tasks.map((t) => t.id)).toEqual(archived.tasks.map((t) => t.id));
+  });
+
+  it("stamps tombstones past a future-dated hub row so the delete wins last-write-wins", () => {
+    const FUTURE = "2099-01-01T00:00:00.000Z";
+    const { cat, data } = fixture();
+    const future: AppData = {
+      ...data,
+      categories: data.categories.map((c) => (c.id === cat.id ? { ...c, updatedAt: FUTURE } : c)),
+      tasks: data.tasks.map((t) => (t.categoryId === cat.id ? { ...t, updatedAt: FUTURE } : t)),
+      goals: [{ ...makeGoal(cat.id, "Future goal", 0), id: "future-goal", updatedAt: FUTURE }],
+      goalGroups: [{ ...makeGoalGroup(cat.id, "Future heading", 0), id: "future-heading", updatedAt: FUTURE }],
+    };
+    const next = deleteCategory(future, cat.id, NOW);
+    const category = next.categories.find((c) => c.id === cat.id)!;
+    expect(category.deletedAt).toBe(NOW);
+    expect(category.updatedAt > FUTURE).toBe(true);
+    for (const before of future.tasks.filter((t) => t.categoryId === cat.id && !t.deletedAt)) {
+      const after = next.tasks.find((t) => t.id === before.id)!;
+      expect(after.deletedAt).toBe(NOW);
+      expect(after.updatedAt > FUTURE).toBe(true);
+    }
+    expect(Date.parse(next.goals.find((g) => g.id === "future-goal")!.updatedAt)).toBeGreaterThan(
+      Date.parse(FUTURE),
+    );
+    expect(
+      Date.parse(next.goalGroups?.find((g) => g.id === "future-heading")!.updatedAt ?? ""),
+    ).toBeGreaterThan(Date.parse(FUTURE));
   });
 });
 

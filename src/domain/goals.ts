@@ -77,6 +77,14 @@ export function tasksInGroup(tasks: Task[], groupId: string, date?: string): Tas
     .sort(byTaskOrder);
 }
 
+/** Linked tasks of a group that are not on `date` (same live, top-level rules
+ *  as `tasksInGroup`). The day-scoped heading lists this as a hint, so a task
+ *  moved to tomorrow does not seem to have vanished from the heading. */
+export function tasksInGroupOnOtherDays(tasks: Task[], groupId: string, date?: string): number {
+  if (!date) return 0;
+  return tasksInGroup(tasks, groupId).length - tasksInGroup(tasks, groupId, date).length;
+}
+
 /** The single source of truth for a group's collapsed state (review 9).
  *  Absent `collapsed` means expanded, matching the schema comment; the UI
  *  persists an explicit value on every toggle, so sync/undo changes apply
@@ -163,6 +171,15 @@ export function reconcileGoalGroupLink(data: AppData, task: Task): Task {
  */
 export function canRestoreTaskLink(task: Task | undefined, groupId: string | null | undefined): boolean {
   return !!groupId && !!task && !task.deletedAt && !task.archivedAt && !task.goalGroupId;
+}
+
+/**
+ * Whether an Undo of a relink may run: the task still carries exactly the link
+ * the action created, so a newer move is never clobbered. `expectedGroupId` is
+ * null for a move that unlinked. Pure.
+ */
+export function canUndoTaskLink(task: Task | undefined, expectedGroupId: string | null): boolean {
+  return !!task && !task.deletedAt && !task.archivedAt && (task.goalGroupId ?? null) === expectedGroupId;
 }
 
 /** Restore one deleted goal from its pre-delete snapshot (review 6 undo).
@@ -281,7 +298,16 @@ export function restoreGoalGroupDelete(
     };
   }
   for (const t of snapshot.tasks) {
-    next = { ...next, tasks: revive(next.tasks, t, { goalGroupId: t.goalGroupId } as Partial<Task>) };
+    // A task relinked to another heading since the deletion keeps that newer
+    // link: Undo must not steal it back (the Out Undo follows the same rule).
+    // A tombstoned task still carries its own link, so "delete items" Undo
+    // restores it exactly.
+    const current = next.tasks.find((x) => x.id === t.id);
+    const link =
+      current?.goalGroupId && current.goalGroupId !== t.goalGroupId
+        ? current.goalGroupId
+        : t.goalGroupId;
+    next = { ...next, tasks: revive(next.tasks, t, { goalGroupId: link } as Partial<Task>) };
   }
   // A task moved to another subject between the delete and the Undo must not
   // get its old heading link back (it would be listed under a foreign subject

@@ -25,6 +25,14 @@ describe("chip long-press click suppression (GQ pass 1 follow-up)", () => {
     expect(chipClickSuppressed(fire, "g1", 60_000)).toBe(false);
   });
 
+  it("treats a backwards clock jump as expired instead of swallowing a later click", () => {
+    // NTP can correct the clock backwards right after a long-press: a negative
+    // elapsed time is inside the numeric window but must not latch.
+    const fire = { chipId: "g1", firedAt: 10_000 };
+    expect(chipClickSuppressed(fire, "g1", 9_999)).toBe(false);
+    expect(chipClickSuppressed(fire, "g1", 1_000)).toBe(false);
+  });
+
   it("is idle by default and after the trailing click is consumed", () => {
     expect(chipClickSuppressed(IDLE_CHIP_PRESS, "g1", 10_000)).toBe(false);
     expect(chipClickSuppressed({ chipId: null, firedAt: 10_000 }, "g1", 10_100)).toBe(false);

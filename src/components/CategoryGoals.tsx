@@ -16,6 +16,7 @@ import {
   reorderedIds,
   standaloneGoalProgress,
   tasksInGroup,
+  tasksInGroupOnOtherDays,
   type GoalChip,
   type GoalChipTarget,
 } from "../domain/goals";
@@ -34,7 +35,7 @@ import {
   refreshedChipPress,
   type ChipPressFire,
 } from "./chipPress";
-import { placeChipPopover } from "./chipPopover";
+import { CHIP_POP_MIN_HEIGHT, placeChipPopover } from "./chipPopover";
 import { isComposingKey } from "./inlineSave";
 import { sheetTapIgnored } from "./sheetTap";
 import { useDialogFocus } from "./shared/dialogFocus";
@@ -141,7 +142,12 @@ export function CategoryGoals({
   // The chip the popover belongs to. Focus returns here on close: on a touch
   // long-press document.activeElement is often `body`, not the chip.
   const chipPopReturnRef = useRef<HTMLElement | null>(null);
-  const [chipPopPos, setChipPopPos] = useState({ top: 0, left: 0, above: false });
+  const [chipPopPos, setChipPopPos] = useState({
+    top: 0,
+    left: 0,
+    above: false,
+    maxHeight: CHIP_POP_MIN_HEIGHT,
+  });
   const chipPopAnchoredConfirm =
     !!confirmDeleteFor && !(sheetTarget?.kind === "group" && sheetTarget.groupId === confirmDeleteFor);
   const chipPopOpen = !sheetPresence.mounted && (!!chipMenuFor || chipPopAnchoredConfirm);
@@ -161,7 +167,9 @@ export function CategoryGoals({
       setChipPopPos(
         placeChipPopover(
           { top: rect.top, bottom: rect.bottom, left: rect.left },
-          { width: el.offsetWidth, height: el.offsetHeight },
+          // scrollHeight is the menu's natural height: offsetHeight may already
+          // be clipped by the previous max-height, which would misjudge a flip.
+          { width: el.offsetWidth, height: el.scrollHeight },
           {
             top: vv?.offsetTop ?? 0,
             left: vv?.offsetLeft ?? 0,
@@ -358,6 +366,14 @@ export function CategoryGoals({
     [],
   );
 
+  // Unmounting without a blur still saves what was typed. The day list is
+  // keyed by day, so a midnight rollover (or a planner:// deep link) remounts
+  // it while a rename or goal edit may be open: the inputs vanish with no
+  // blur event, and the draft used to be dropped. Same for a profile switch.
+  // The cleanup reads the latest handlers through a ref (assigned below).
+  const flushOnUnmount = useRef<() => void>(() => {});
+  useEffect(() => () => flushOnUnmount.current(), []);
+
   function focusGroupRename(groupId: string) {
     const input = document.querySelector<HTMLInputElement>(
       `[data-group-rename="${CSS.escape(groupId)}"]`,
@@ -407,6 +423,7 @@ export function CategoryGoals({
     if (editingGroup) saveGroupTitle();
     if (editingSubject) saveSubjectName();
   }
+  flushOnUnmount.current = flushEdits;
 
   /** A fresh open (from closed) starts the double-tap guard; navigating
    *  between buckets inside an open sheet does not. */
@@ -584,8 +601,13 @@ export function CategoryGoals({
     "day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] text-ink hover:text-accent";
 
   const row = (g: CategoryGoal, i: number, isOpen: boolean, siblings: CategoryGoal[]) => {
-    const destinations = groups.filter((group) => group.id !== g.groupId);
-    const otherSubjects = activeCategories(data.categories).filter((c) => c.id !== g.categoryId);
+    const menuOpen = goalMenuFor === g.id;
+    // Every row re-renders on any sheet state change: only the one with its
+    // menu open needs the (per subject/heading) destination lists.
+    const destinations = menuOpen ? groups.filter((group) => group.id !== g.groupId) : [];
+    const otherSubjects = menuOpen
+      ? activeCategories(data.categories).filter((c) => c.id !== g.categoryId)
+      : [];
     const otherGroups = otherSubjects.flatMap((cat) =>
       groupsForCategory(data.goalGroups, cat.id).map((group) => ({ group, cat })),
     );
@@ -657,6 +679,7 @@ export function CategoryGoals({
                 setEditDraft(g.title);
                 editCancelled.current = false;
               }}
+              aria-label={`Edit goal: ${g.title}`}
               className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${
                 isOpen ? "text-ink" : "text-faint line-through decoration-faint"
               }`}
@@ -672,6 +695,7 @@ export function CategoryGoals({
             type="button"
             aria-label={`Goal options: ${g.title}`}
             aria-expanded={goalMenuFor === g.id}
+            aria-haspopup="menu"
             data-goal-menu-trigger
             onClick={() => {
               setGoalMenuFor(goalMenuFor === g.id ? null : g.id);
@@ -892,6 +916,7 @@ export function CategoryGoals({
     const groupOpen = openGoalsInGroup(data.goals, group.id);
     const groupDone = achievedGoalsInGroup(data.goals, group.id);
     const groupTasks = tasksInGroup(data.tasks, group.id, displayDate);
+    const otherDayTasks = tasksInGroupOnOtherDays(data.tasks, group.id, displayDate);
     const showGroupDone = !!showDoneGroups[group.id];
     return (
       <section
@@ -919,6 +944,11 @@ export function CategoryGoals({
             <p className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">Tasks</p>
             <ul>{groupTasks.map((t) => <li key={t.id}>{taskRow(t.id)}</li>)}</ul>
           </>
+        )}
+        {otherDayTasks > 0 && (
+          <p className="px-1 pt-0.5 text-[11px] text-faint">
+            {otherDayTasks} more on other days
+          </p>
         )}
         <GoalAddField
           placeholder="Add to heading"
@@ -1021,8 +1051,8 @@ export function CategoryGoals({
       >
         <p className="px-1 py-1 text-[13px] text-muted">
           Delete &ldquo;{categoryName}&rdquo;? The subject will be archived — its goals and headings are
-          kept, and you can restore it from Archive or with Undo. Its tasks are hidden from the day
-          while it is archived.
+          kept, and you can restore it from Archive or with Undo. Its tasks keep showing on the day,
+          under Inbox, while it is archived.
         </p>
         <button
           type="button"
@@ -1267,6 +1297,7 @@ export function CategoryGoals({
                 type="button"
                 aria-label={`Heading options for ${sheetGroup.title}`}
                 aria-expanded={groupMenuFor === sheetGroup.id}
+                aria-haspopup="menu"
                 data-goal-menu-trigger
                 onClick={() => {
                   setGroupMenuFor(groupMenuFor === sheetGroup.id ? null : sheetGroup.id);
@@ -1366,18 +1397,29 @@ export function CategoryGoals({
                 )}
                 {(() => {
                   const groupTasks = tasksInGroup(data.tasks, sheetGroup.id, displayDate);
-                  return groupTasks.length > 0 ? (
+                  const otherDayTasks = tasksInGroupOnOtherDays(data.tasks, sheetGroup.id, displayDate);
+                  return (
                     <>
-                      <p className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
-                        Tasks
-                      </p>
-                      <ul>{groupTasks.map((t) => <li key={t.id}>{taskRow(t.id)}</li>)}</ul>
+                      {groupTasks.length > 0 && (
+                        <>
+                          <p className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+                            Tasks
+                          </p>
+                          <ul>{groupTasks.map((t) => <li key={t.id}>{taskRow(t.id)}</li>)}</ul>
+                        </>
+                      )}
+                      {otherDayTasks > 0 && (
+                        <p className="px-1 pt-0.5 text-[11px] text-faint">
+                          {otherDayTasks} more on other days
+                        </p>
+                      )}
                     </>
-                  ) : null;
+                  );
                 })()}
                 {openGoalsInGroup(data.goals, sheetGroup.id).length === 0 &&
                   achievedGoalsInGroup(data.goals, sheetGroup.id).length === 0 &&
-                  tasksInGroup(data.tasks, sheetGroup.id, displayDate).length === 0 && (
+                  tasksInGroup(data.tasks, sheetGroup.id, displayDate).length === 0 &&
+                  tasksInGroupOnOtherDays(data.tasks, sheetGroup.id, displayDate) === 0 && (
                     <p className="px-1 py-2 text-[13px] text-muted">
                       No goals or tasks in this heading yet. Add the first one below.
                     </p>
@@ -1397,7 +1439,7 @@ export function CategoryGoals({
             ) : (
               <>
                 {goalList(open, done, showDone, () => setShowDone((v) => !v))}
-                {open.length === 0 && done.length === 0 && (
+                {open.length === 0 && done.length === 0 && groups.length === 0 && (
                   <p className="px-1 py-2 text-[13px] text-muted">No goals yet. Add the first one below.</p>
                 )}
                 <div data-goal-add-for={categoryId}>
@@ -1462,7 +1504,7 @@ export function CategoryGoals({
               tabIndex={-1}
               data-chip-popover="true"
               data-inline-add-keep-tap
-              style={{ top: chipPopPos.top, left: chipPopPos.left }}
+              style={{ top: chipPopPos.top, left: chipPopPos.left, maxHeight: chipPopPos.maxHeight }}
               data-goal-popup
               data-popup-open="true"
               className={`day-pop fixed z-20 max-h-[70dvh] w-64 max-w-[calc(100vw-16px)] overflow-y-auto border border-line bg-[var(--pop)] py-1 ${

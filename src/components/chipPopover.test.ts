@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CHIP_POP_EDGE, CHIP_POP_GAP, placeChipPopover } from "./chipPopover";
+import {
+  CHIP_POP_EDGE,
+  CHIP_POP_GAP,
+  CHIP_POP_MAX_FRACTION,
+  CHIP_POP_MIN_HEIGHT,
+  placeChipPopover,
+} from "./chipPopover";
 
 const size = { width: 256, height: 120 };
 const anchor = { top: 300, bottom: 344, left: 40 };
@@ -55,5 +61,29 @@ describe("chip popover placement (GQ pass 1)", () => {
       height: 400,
     });
     expect(placed.top).toBeGreaterThanOrEqual(CHIP_POP_EDGE);
+  });
+
+  it("caps the menu height to the visual viewport so the keyboard cannot cover it", () => {
+    const tall = { width: 256, height: 500 };
+    // Full screen: the design cap (70%) still decides.
+    const full = placeChipPopover(anchor, tall, { top: 0, left: 0, width: 390, height: 844 });
+    expect(full.maxHeight).toBeLessThanOrEqual(Math.round(844 * CHIP_POP_MAX_FRACTION));
+    expect(full.top + full.maxHeight).toBeLessThanOrEqual(844);
+
+    // Keyboard open: the visible height wins and the box ends above it.
+    const keyboard = placeChipPopover(anchor, tall, { top: 0, left: 0, width: 390, height: 320 });
+    expect(keyboard.maxHeight).toBeLessThanOrEqual(320);
+    expect(keyboard.top + keyboard.maxHeight).toBeLessThanOrEqual(320);
+
+    // Notch and home indicator come off the visible box too.
+    const notched = placeChipPopover(anchor, tall, { top: 0, left: 0, width: 390, height: 320 }, {
+      top: 47,
+      bottom: 34,
+    });
+    expect(notched.top + notched.maxHeight).toBeLessThanOrEqual(320 - 34);
+
+    // A tiny viewport never collapses the menu to nothing.
+    const tiny = placeChipPopover(anchor, size, { top: 0, left: 0, width: 390, height: 80 });
+    expect(tiny.maxHeight).toBe(CHIP_POP_MIN_HEIGHT);
   });
 });

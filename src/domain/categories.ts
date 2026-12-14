@@ -59,22 +59,27 @@ export function deleteCategory(data: AppData, id: string, now: string): AppData 
   if (!category || category.deletedAt) return data;
 
   const taskIds = categoryTaskIds(data, id);
+  // Tombstones never carry an older stamp than the record they replace: the
+  // hub is last-write-wins, so a plain `now` under a future-dated hub row
+  // would be rejected and the subject/tasks would resurrect on the next pull.
   return {
     ...data,
     categories: data.categories.map((c) =>
-      c.id === id ? { ...c, deletedAt: now, updatedAt: now } : c,
+      c.id === id ? { ...c, deletedAt: now, updatedAt: newerStamp(now, c.updatedAt) } : c,
     ),
     tasks: data.tasks.map((t) =>
-      taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: now } : t,
+      taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: newerStamp(now, t.updatedAt) } : t,
     ),
     goals: data.goals.map((g) =>
-      g.categoryId === id ? { ...g, deletedAt: now, updatedAt: now } : g,
+      g.categoryId === id ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) } : g,
     ),
     goalGroups: (data.goalGroups ?? []).map((g) =>
-      g.categoryId === id && !g.deletedAt ? { ...g, deletedAt: now, updatedAt: now } : g,
+      g.categoryId === id && !g.deletedAt
+        ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) }
+        : g,
     ),
     habits: data.habits.map((h) =>
-      h.categoryId === id ? { ...h, categoryId: null, updatedAt: now } : h,
+      h.categoryId === id ? { ...h, categoryId: null, updatedAt: newerStamp(now, h.updatedAt) } : h,
     ),
     settings:
       data.settings.letcodeCategoryId === id

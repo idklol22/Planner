@@ -107,7 +107,7 @@ describe("goal audit pass 1 follow-up UI", () => {
     expect(goals).toContain("? { chipId: chip.id, firedAt: Date.now() }");
     expect(goals).not.toContain("pressFired");
     const helper = await source("./chipPress.ts");
-    expect(helper).toContain("now - fire.firedAt <= CHIP_CLICK_SUPPRESS_MS");
+    expect(helper).toContain("elapsed >= 0 && elapsed <= CHIP_CLICK_SUPPRESS_MS");
   });
 
   it("arms the context-menu latch only for touch/pen and clears it on keyboard activation", async () => {
@@ -138,9 +138,12 @@ describe("goal audit pass 1 follow-up UI", () => {
     expect(goals).toContain("line-through decoration-faint");
   });
 
-  it("spells out that archiving a subject hides its tasks, and scrolls the edit field into view", async () => {
+  it("spells out what archiving a subject does to its tasks, and scrolls the edit field into view", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain("Its tasks are hidden from the day");
+    // Verified: archived-category tasks stay on the day under Inbox
+    // (sectionsForDay's loose bucket), so the confirm says exactly that.
+    expect(goals).toContain("Its tasks keep showing on the day");
+    expect(goals).toContain("under Inbox, while it is archived");
     expect(goals).toContain('onFocus={(e) => e.currentTarget.scrollIntoView({ block: "center", inline: "nearest" })}');
   });
 
