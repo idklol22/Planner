@@ -92,4 +92,26 @@ heading-to-heading task move all still hold.
   subject. Existing pins updated only where the pinned behaviour changed
   (sheet focus/Escape keys, shared sheet focus call).
 
+---
+
+## Review follow-up
+
+A review of `62a9d08` re-checked every pass-4 row in code and found no high or
+medium issue: the four items below are all low and outside the suites'
+coverage. All four are fixed, with tests; `npx tsc --noEmit` is clean and
+`npx vitest run` passes 112 files / 1167 tests.
+
+| Severity | What | Where | Fixed? |
+|---|---|---|---|
+| Low | The keyboard lift ignored `visualViewport.offsetTop`: the sheet is anchored to the layout viewport's bottom, so when iOS panned the page under the keyboard the padding exceeded the real overlap and could squeeze the scroll area (and the add field) to a sliver. | `src/lib/keyboard.ts`; `src/components/CategoryGoals.tsx` | **Yes** — `keyboardOverlap` is the offsetTop-aware `keyboardInset`, and `useKeyboardOverlap` follows the visual viewport's `scroll` as well as `resize`. Tests in `keyboard.test.ts`; pin in `goalPass4-ui.test.ts`. |
+| Low (a11y) | Moving between buckets inside the open sheet unmounted the tapped heading row and dropped focus to `body` while the sheet stayed modal. | `src/components/CategoryGoals.tsx` `openSheet` | **Yes** — a switch while the sheet is already open applies the new target and focuses the sheet panel (only its keyed content remounts). Pin in `goalPass4-ui.test.ts`. |
+| Low (a11y) | Cancel autofocuses in the delete confirms, but dismissing one unmounted the focused button and left focus on `body`. | `src/components/CategoryGoals.tsx` | **Yes** — Cancel and both Escape branches hand focus back to the surviving container (the sheet, else the chip popover). Pin in `goalPass4-ui.test.ts`. |
+| Low (UX) | Materialised recurring copies carry the heading link, so a daily repeat flooded the "N more tasks on other days" hint (the widget materialises a week, the calendar months) and read as hidden work. | `src/domain/goals.ts` `tasksInGroupOnOtherDays` | **Yes** — `seriesId` copies are excluded; the template stands for its series. Test in `goalPass4.test.ts`. The delete confirm still counts every linked copy. |
+
+The review's test-quality note is addressed where a decision is extractable:
+the keyboard geometry and the series hint are pure tests, and the focus
+hand-offs are source pins. A new pin also covers the earlier pass-4 a11y
+choices (confirm actions without `menuitem` roles, Cancel autofocus, header
+layer clearing, the "Goals for \<subject\>" label).
+
 REMAINING HIGH/MED: 0

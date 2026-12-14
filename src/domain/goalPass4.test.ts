@@ -5,9 +5,11 @@ import {
   deleteGoalGroup,
   goalGroupDeleteSnapshot,
   goalSubjectExists,
+  otherDayTasksHint,
   reorderedIds,
   restoreGoal,
   restoreGoalGroupDelete,
+  tasksInGroupOnOtherDays,
 } from "./goals";
 import { materializeOccurrences } from "./recurrence";
 import {
@@ -198,5 +200,23 @@ describe("GQ pass 4: recurring occurrences inherit the heading link", () => {
     const template: Task = { ...makeTask(DAY, "plain repeat", 0), rrule: "daily" };
     const [occurrence] = materializeOccurrences([template], ["2026-12-16"], NOW);
     expect("goalGroupId" in occurrence).toBe(false);
+  });
+});
+
+describe("GQ pass 4: recurring copies do not flood the other-day hint", () => {
+  it("counts a repeating linked task once, by its template, not per occurrence", () => {
+    const template = task("repeat", { goalGroupId: "g1", rrule: "daily" });
+    const copies = ["2026-12-16", "2026-12-17", "2026-12-18"].map((date, i) =>
+      task(`copy-${i}`, { goalGroupId: "g1", date, seriesId: template.id }),
+    );
+    const tasks = [template, ...copies];
+    // On the template's own day the series is already represented there.
+    expect(tasksInGroupOnOtherDays(tasks, "g1", DAY)).toBe(0);
+    // On any other day the template stands for the series: one, not four.
+    expect(tasksInGroupOnOtherDays(tasks, "g1", "2026-12-16")).toBe(1);
+    // A non-repeating task moved to another day still gets its hint.
+    const moved = task("moved", { goalGroupId: "g1", date: "2026-12-19", order: 9 });
+    expect(tasksInGroupOnOtherDays([...tasks, moved], "g1", DAY)).toBe(1);
+    expect(otherDayTasksHint(1)).toBe("1 more task on another day");
   });
 });

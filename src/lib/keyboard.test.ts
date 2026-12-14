@@ -66,11 +66,15 @@ describe("keyboardOverlap", () => {
     expect(keyboardOverlap(800, 712.4)).toBe(88);
   });
 
-  it("cannot be collapsed by the page scrolling under the keyboard", () => {
-    // keyboardInset takes offsetTop into account (for docked bars); a fixed
-    // sheet must stay lifted whatever the page does behind it.
-    expect(keyboardInset(812, 375, 300)).toBe(137);
-    expect(keyboardOverlap(812, 375)).toBe(437);
+  it("subtracts what the visual viewport has already scrolled past", () => {
+    // The sheet is fixed to the layout viewport's bottom: when iOS pans the
+    // page under the keyboard (offsetTop grows, height does not), the keyboard
+    // covers only the remainder. Padding by the full height squeezed the
+    // sheet's scroll area on a small phone.
+    expect(keyboardOverlap(812, 375, 300)).toBe(137);
+    expect(keyboardOverlap(812, 375, 437)).toBe(0);
+    // Same geometry as the docked-bar measure.
+    expect(keyboardOverlap(812, 375, 300)).toBe(keyboardInset(812, 375, 300));
   });
 });
 

@@ -43,10 +43,48 @@ describe("goal pass 4 UI", () => {
     expect(goals).toContain("const keyboard = useKeyboardOverlap(sheetPresence.mounted);");
     expect(goals).toContain("style={keyboard > 0 ? { paddingBottom: keyboard } : undefined}");
     const keyboard = await source("../lib/keyboard.ts");
-    // Height-only on purpose: offsetTop moves when the page scrolls.
+    // OffsetTop-aware, and it follows the visual viewport's scroll too: the
+    // sheet is anchored to the layout bottom, so the full height over-lifted it.
     expect(keyboard).toMatch(
-      /export function keyboardOverlap\(innerHeight: number, height: number\): number \{\s*return keyboardOpenFromHeight\(innerHeight, height\) \? Math\.round\(innerHeight - height\) : 0;/,
+      /export function keyboardOverlap\(innerHeight: number, height: number, offsetTop = 0\): number \{\s*return keyboardInset\(innerHeight, height, offsetTop\);/,
     );
+    expect(keyboard).toContain('viewport.addEventListener("scroll", measure);');
+  });
+
+  it("keeps focus on a surviving container when a bucket or confirm changes", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    const open = /function openSheet\(([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
+    expect(open).toContain("const wasOpen = !!sheetTarget;");
+    expect(open).toContain("flushSync(() => setSheetTarget(target));");
+    expect(open).toContain("sheetRef.current?.focus({ preventScroll: true });");
+    // Cancel autofocuses, so dismissing a confirm must hand focus back to the
+    // sheet or popover that stays mounted (both Escape branches + both
+    // Cancel buttons).
+    expect(goals).toContain("(sheetRef.current ?? chipPopRef.current)?.focus({ preventScroll: true });");
+    expect(goals.match(/focusAfterConfirm\(\);/g)?.length ?? 0).toBe(4);
+  });
+
+  it("keeps the pass-4 a11y choices pinned", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain('aria-label={`Goals for ${categoryName}`}');
+    // The delete confirms are alertdialogs whose actions are plain buttons
+    // (menuitem roles made a screen reader announce a menu), and Cancel takes
+    // focus when each opens.
+    const confirms = goals.split('role="alertdialog"').slice(1);
+    expect(confirms.length).toBe(2);
+    for (const part of confirms) {
+      const block = part.slice(0, part.indexOf("</div>"));
+      expect(block).not.toContain('role="menuitem"');
+      expect(block).toContain("autoFocus");
+    }
+    // Header Rename/Delete each clear the other layer before starting.
+    const rename =
+      /aria-label=\{`Rename subject \$\{categoryName\}`\}[\s\S]*?setEditingSubject\(true\);/.exec(goals)?.[0] ?? "";
+    expect(rename).toContain("setConfirmDeleteSubject(false);");
+    expect(rename).toContain("setGoalMenuFor(null);");
+    const del =
+      /aria-label=\{`Delete subject \$\{categoryName\}`\}[\s\S]*?setConfirmDeleteSubject\(true\);/.exec(goals)?.[0] ?? "";
+    expect(del).toContain("setGoalMenuFor(null);");
   });
 
   it("offers Move up/down for headings in both heading menus", async () => {

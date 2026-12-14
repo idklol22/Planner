@@ -29,14 +29,14 @@ export function keyboardOpenFromHeight(innerHeight: number, height: number): boo
 }
 
 /**
- * How much of the layout viewport the keyboard covers, from height alone.
- * Unlike `keyboardInset` this ignores `offsetTop`: it is for fixed overlays
- * (the goal sheet) that must stay above the keyboard whatever the page behind
- * them does - a scroll of the page must not collapse the padding and drop the
- * overlay back under the keyboard.
+ * How much of the layout viewport's bottom the keyboard actually covers for a
+ * fixed overlay (the goal sheet): the visual viewport's lost height minus the
+ * distance it has already scrolled (`offsetTop`). The sheet is anchored to the
+ * layout viewport's bottom, so ignoring `offsetTop` over-lifted it by exactly
+ * that scroll and squeezed its scroll area on a small phone.
  */
-export function keyboardOverlap(innerHeight: number, height: number): number {
-  return keyboardOpenFromHeight(innerHeight, height) ? Math.round(innerHeight - height) : 0;
+export function keyboardOverlap(innerHeight: number, height: number, offsetTop = 0): number {
+  return keyboardInset(innerHeight, height, offsetTop);
 }
 
 /**
@@ -77,10 +77,11 @@ export function useKeyboardInset(): number {
   return inset;
 }
 
-/** Height-only keyboard overlap for fixed overlays (see `keyboardOverlap`).
- *  No scroll listener: scrolling changes offsetTop, never the height, and this
- *  measure must ignore offsetTop on purpose. `enabled` keeps the listener (and
- *  the re-renders it causes) to the one overlay that is actually open. */
+/** Bottom overlap for fixed overlays (see `keyboardOverlap`).
+ *  Listens to both `resize` and `scroll`: the visual viewport's offsetTop moves
+ *  when iOS pans the page under the keyboard, and that changes the overlap.
+ *  `enabled` keeps the listeners (and the re-renders they cause) to the one
+ *  overlay that is actually open. */
 export function useKeyboardOverlap(enabled = true): number {
   const [overlap, setOverlap] = useState(0);
   useEffect(() => {
@@ -90,10 +91,15 @@ export function useKeyboardOverlap(enabled = true): number {
     }
     const viewport = window.visualViewport;
     if (!viewport) return;
-    const measure = () => setOverlap(keyboardOverlap(window.innerHeight, viewport.height));
+    const measure = () =>
+      setOverlap(keyboardOverlap(window.innerHeight, viewport.height, viewport.offsetTop));
     measure();
     viewport.addEventListener("resize", measure);
-    return () => viewport.removeEventListener("resize", measure);
+    viewport.addEventListener("scroll", measure);
+    return () => {
+      viewport.removeEventListener("resize", measure);
+      viewport.removeEventListener("scroll", measure);
+    };
   }, [enabled]);
   return overlap;
 }

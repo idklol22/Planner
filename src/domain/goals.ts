@@ -79,10 +79,18 @@ export function tasksInGroup(tasks: Task[], groupId: string, date?: string): Tas
 
 /** Linked tasks of a group that are not on `date` (same live, top-level rules
  *  as `tasksInGroup`). The day-scoped heading lists this as a hint, so a task
- *  moved to tomorrow does not seem to have vanished from the heading. */
+ *  moved to tomorrow does not seem to have vanished from the heading.
+ *  Recurring occurrences are excluded: they are copies of one template, which
+ *  stands for its whole series, so a daily repeat must not read as dozens of
+ *  tasks "on other days" (the widget materialises a week, the calendar
+ *  months). */
 export function tasksInGroupOnOtherDays(tasks: Task[], groupId: string, date?: string): number {
   if (!date) return 0;
-  return tasksInGroup(tasks, groupId).length - tasksInGroup(tasks, groupId, date).length;
+  const single = (t: Task) => !t.seriesId;
+  return (
+    tasksInGroup(tasks, groupId).filter(single).length -
+    tasksInGroup(tasks, groupId, date).filter(single).length
+  );
 }
 
 /** The hint shown under a day-scoped heading list for `tasksInGroupOnOtherDays`:

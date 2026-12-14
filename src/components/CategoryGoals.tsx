@@ -287,9 +287,13 @@ export function CategoryGoals({
       if (active instanceof HTMLInputElement && chipPopRef.current?.contains(active)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (confirmDeleteSubject) setConfirmDeleteSubject(false);
-      else if (confirmDeleteFor) setConfirmDeleteFor(null);
-      else if (chipMenuFor) setChipMenuFor(null);
+      if (confirmDeleteSubject) {
+        setConfirmDeleteSubject(false);
+        focusAfterConfirm();
+      } else if (confirmDeleteFor) {
+        setConfirmDeleteFor(null);
+        focusAfterConfirm();
+      } else if (chipMenuFor) setChipMenuFor(null);
       else if (groupMenuFor) setGroupMenuFor(null);
       else setGoalMenuFor(null);
     };
@@ -456,6 +460,10 @@ export function CategoryGoals({
   }
 
   function openSheet(target: GoalChipTarget, opener: HTMLElement | null = null) {
+    // A switch inside an open sheet remounts only the scroll content (it is
+    // keyed per bucket), not the panel: without moving focus to the panel it
+    // falls to `body` while the sheet is still modal.
+    const wasOpen = !!sheetTarget;
     flushEdits();
     markSheetOpened();
     // A switch inside an open sheet has no new opener: keep the one that got
@@ -469,7 +477,20 @@ export function CategoryGoals({
     setEditingSubject(false);
     setGoalMenuFor(null);
     setGroupMenuFor(null);
+    if (wasOpen) {
+      flushSync(() => setSheetTarget(target));
+      sheetRef.current?.focus({ preventScroll: true });
+      return;
+    }
     setSheetTarget(target);
+  }
+
+  /** Return focus to the container that survives a dismissed confirmation:
+   *  the sheet while it is up, else the day-view chip popover. Cancel
+   *  autofocuses, so closing the confirm otherwise dropped focus to `body`
+   *  while its dialog was still open. */
+  function focusAfterConfirm() {
+    (sheetRef.current ?? chipPopRef.current)?.focus({ preventScroll: true });
   }
 
   /** Open a task from a goal sheet row. Task pages are a higher layer (and the
@@ -1074,7 +1095,10 @@ export function CategoryGoals({
         <button
           type="button"
           autoFocus
-          onClick={() => setConfirmDeleteFor(null)}
+          onClick={() => {
+            setConfirmDeleteFor(null);
+            focusAfterConfirm();
+          }}
           className={`${menuItemClass} text-muted`}
         >
           Cancel
@@ -1111,7 +1135,10 @@ export function CategoryGoals({
         <button
           type="button"
           autoFocus
-          onClick={() => setConfirmDeleteSubject(false)}
+          onClick={() => {
+            setConfirmDeleteSubject(false);
+            focusAfterConfirm();
+          }}
           className={`${menuItemClass} text-muted`}
         >
           Cancel
