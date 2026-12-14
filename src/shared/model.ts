@@ -131,14 +131,14 @@ export interface SharedGoalChip {
   goals: SharedGoal[];
 }
 
+const orderOf = (category: SharedCategory, fallback: number): number =>
+  typeof category.order === "number" && Number.isFinite(category.order) ? category.order : fallback;
+
 /**
  * Group shared goals into one chip per subject, in category order (unknown
  * subjects last, under a plain "Goals" name). Goals keep the order at the
  * call site gave them; `done` counts those with an achieved stamp. Pure.
  */
-const orderOf = (category: SharedCategory, fallback: number): number =>
-  typeof category.order === "number" && Number.isFinite(category.order) ? category.order : fallback;
-
 export function sharedGoalChips(goals: SharedGoal[], categories: SharedCategory[]): SharedGoalChip[] {
   const byId = new Map<string, { category: SharedCategory; index: number; goals: SharedGoal[] }>();
   categories.forEach((category, index) => {

@@ -26,7 +26,8 @@ import { useOutsideBlur } from "../lib/outsideBlur";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { GoalAddField } from "./GoalAddField";
-import { IDLE_CHIP_PRESS, chipClickSuppressed, type ChipPressFire } from "./chipPress";
+import { IDLE_CHIP_PRESS, chipClickSuppressed, contextMenuArmsSuppression, type ChipPressFire } from "./chipPress";
+import { placeChipPopover } from "./chipPopover";
 import { useDialogFocus } from "./shared/dialogFocus";
 import { TaskCheck, TaskMark } from "./TaskMark";
 
@@ -36,6 +37,12 @@ const CHIP_LONG_PRESS_MS = 500;
 /** The day-view chip id a target's button carries (`data-goal-chip`). */
 function chipIdForTarget(target: GoalChipTarget): string {
   return target.kind === "standalone" ? `standalone:${target.categoryId}` : target.groupId;
+}
+
+/** A px custom property (safe-area inset); 0 when absent or unparsable. */
+function cssPx(style: CSSStyleDeclaration, name: string): number {
+  const value = Number.parseFloat(style.getPropertyValue(name));
+  return Number.isFinite(value) ? value : 0;
 }
 
 /**
@@ -104,10 +111,16 @@ export function CategoryGoals({
   // here survived presses released outside the chip and swallowed the next
   // genuine (e.g. keyboard/AT) click.
   const pressFire = useRef<ChipPressFire>(IDLE_CHIP_PRESS);
+  // Last pointer kind seen on a chip: only touch/pen context menus stand in
+  // for a long-press and may arm the click-suppression latch (chipPress.ts).
+  const lastPointerType = useRef<string | null>(null);
   // Day-view chip popover (review 3): portalled like CategoryHeader's menu,
   // anchored to its chip button and flipped above the chip when cramped.
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
   const chipPopRef = useRef<HTMLDivElement>(null);
+  // The chip the popover belongs to. Focus returns here on close: on a touch
+  // long-press document.activeElement is often `body`, not the chip.
+  const chipPopReturnRef = useRef<HTMLElement | null>(null);
   const [chipPopPos, setChipPopPos] = useState({ top: 0, left: 0, above: false });
   const chipPopAnchoredConfirm =
     !!confirmDeleteFor && !(sheetTarget?.kind === "group" && sheetTarget.groupId === confirmDeleteFor);
@@ -119,23 +132,30 @@ export function CategoryGoals({
       const rect = anchorId ? chipRefs.current.get(anchorId)?.getBoundingClientRect() : undefined;
       const el = chipPopRef.current;
       if (!rect || !el) return;
-      const width = el.offsetWidth;
-      const height = el.offsetHeight;
-      const gap = 4;
-      const edge = 8;
-      const below = rect.bottom + gap;
-      const above = rect.top - gap - height;
       // The keyboard shrinks the visual viewport without resizing the layout
-      // one (iOS): clamp against what is actually visible so the popover —
-      // its subject-rename input included — never hides behind the keyboard.
+      // one (iOS) and the page may be scrolled under it: clamp against the
+      // visible origin (offsetTop/offsetLeft), not just its size, plus the
+      // notch/home/landscape safe-area insets. `viewport-fit=cover` is set.
       const vv = window.visualViewport;
-      const viewportBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-      const flip = below + height + edge > viewportBottom && above >= edge;
-      setChipPopPos({
-        top: flip ? above : Math.max(edge, Math.min(below, viewportBottom - height - edge)),
-        left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)),
-        above: flip,
-      });
+      const safe = getComputedStyle(document.documentElement);
+      setChipPopPos(
+        placeChipPopover(
+          { top: rect.top, bottom: rect.bottom, left: rect.left },
+          { width: el.offsetWidth, height: el.offsetHeight },
+          {
+            top: vv?.offsetTop ?? 0,
+            left: vv?.offsetLeft ?? 0,
+            width: vv?.width ?? window.innerWidth,
+            height: vv?.height ?? window.innerHeight,
+          },
+          {
+            top: cssPx(safe, "--safe-top"),
+            right: cssPx(safe, "--safe-right"),
+            bottom: cssPx(safe, "--safe-bottom"),
+            left: cssPx(safe, "--safe-left"),
+          },
+        ),
+      );
     };
     place();
     window.addEventListener("scroll", place, true);
@@ -151,9 +171,10 @@ export function CategoryGoals({
   // lands on the sheet container itself (review 4), not the first control.
   useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef);
   // Same trap for the chip popover: without it Tab walked the page behind the
-  // menu while the menu claimed the screen. Focus lands on (and returns from)
-  // the popover container.
-  useDialogFocus(chipPopOpen, chipPopRef, chipPopRef);
+  // menu while the menu claimed the screen. Focus lands on the popover
+  // container and returns to the chip that opened it (not to `body`, which is
+  // where a touch long-press leaves focus).
+  useDialogFocus(chipPopOpen, chipPopRef, chipPopRef, chipPopReturnRef);
 
   const category = data.categories.find((c) => c.id === categoryId && !c.deletedAt);
   const categoryName = category?.name ?? "Goals";
@@ -923,19 +944,34 @@ export function CategoryGoals({
         openSheet(chip.target);
       }}
       onPointerDown={(e) => {
+        lastPointerType.current = e.pointerType || null;
         // A secondary-button press (right-click) must not arm the long-press.
         if (e.pointerType === "mouse" && e.button !== 0) return;
+        chipPopReturnRef.current = chipRefs.current.get(chip.id) ?? null;
         startChipPress(chip.target);
       }}
       onPointerUp={cancelChipPress}
       onPointerCancel={cancelChipPress}
       onPointerLeave={cancelChipPress}
+      onKeyDown={() => {
+        // Keyboard activation arrives with no pointerdown to reset the latch.
+        pressFire.current = IDLE_CHIP_PRESS;
+        lastPointerType.current = null;
+      }}
+      onAuxClick={() => {
+        pressFire.current = IDLE_CHIP_PRESS;
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         // The context menu replaces the long-press here, so it also arms the
         // trailing-click suppression for this chip (and disarms the timer).
+        // Only touch/pen does: a mouse right-click or the keyboard menu key
+        // is followed by activations that carry no pointerdown to reset it.
         cancelChipPress();
-        pressFire.current = { chipId: chip.id, firedAt: Date.now() };
+        pressFire.current = contextMenuArmsSuppression(lastPointerType.current)
+          ? { chipId: chip.id, firedAt: Date.now() }
+          : IDLE_CHIP_PRESS;
+        chipPopReturnRef.current = chipRefs.current.get(chip.id) ?? null;
         setConfirmDeleteFor(null);
         setConfirmDeleteSubject(false);
         setEditingSubject(false);
@@ -1258,6 +1294,7 @@ export function CategoryGoals({
           <>
             <button
               aria-label="Close goals menu"
+              data-inline-add-keep-tap
               className="day-backdrop fixed inset-0 z-10 cursor-default"
               onClick={closeAllPopups}
             />
@@ -1265,6 +1302,7 @@ export function CategoryGoals({
               ref={chipPopRef}
               tabIndex={-1}
               data-chip-popover="true"
+              data-inline-add-keep-tap
               style={{ top: chipPopPos.top, left: chipPopPos.left }}
               data-goal-popup
               data-popup-open="true"

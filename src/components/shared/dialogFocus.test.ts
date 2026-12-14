@@ -24,6 +24,9 @@ describe("modal Tab containment", () => {
     expect(tabTarget({ key: "Tab", shiftKey: false }, dialog, items[2])).toBe(items[0]);
     expect(tabTarget({ key: "Tab", shiftKey: true }, dialog, items[0])).toBe(items[2]);
     expect(tabTarget({ key: "Tab", shiftKey: false }, dialog, items[1])).toBeNull();
+    // The container itself is focused on open: Tab enters at the near edge.
+    expect(tabTarget({ key: "Tab", shiftKey: false }, dialog, dialog)).toBe(items[0]);
+    expect(tabTarget({ key: "Tab", shiftKey: true }, dialog, dialog)).toBe(items[2]);
     // Focus that escaped the sheet is pulled back to the appropriate end.
     expect(tabTarget({ key: "Tab", shiftKey: false }, dialog, null)).toBe(items[0]);
     expect(tabTarget({ key: "Tab", shiftKey: true }, dialog, null)).toBe(items[2]);
@@ -39,6 +42,7 @@ describe("modal Tab containment", () => {
       expect(sheet).toContain("useDialogFocus(");
     }
     const hook = await source("./dialogFocus.ts");
-    expect(hook).toContain("if (trigger?.isConnected) trigger.focus();");
+    expect(hook).toContain("const target = returnRef?.current ?? trigger;");
+    expect(hook).toContain("if (target?.isConnected) target.focus();");
   });
 });

@@ -102,15 +102,29 @@ describe("goal audit pass 1 follow-up UI", () => {
   it("scopes long-press click suppression to the fired chip within a short window", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain("chipClickSuppressed(pressFire.current, chip.id, Date.now())");
-    expect(goals).toContain("pressFire.current = { chipId: chip.id, firedAt: Date.now() }");
+    expect(goals).toContain("? { chipId: chip.id, firedAt: Date.now() }");
     expect(goals).not.toContain("pressFired");
     const helper = await source("./chipPress.ts");
     expect(helper).toContain("now - fire.firedAt <= CHIP_CLICK_SUPPRESS_MS");
   });
 
+  it("arms the context-menu latch only for touch/pen and clears it on keyboard activation", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("contextMenuArmsSuppression(lastPointerType.current)");
+    expect(goals).toContain("lastPointerType.current = e.pointerType || null;");
+    expect(goals).toContain("onAuxClick={() => {");
+    expect(goals).toContain("lastPointerType.current = null;");
+    const helper = await source("./chipPress.ts");
+    expect(helper).toContain('return pointerType === "touch" || pointerType === "pen";');
+  });
+
   it("marks sheet backdrops keep-tap so the day guard never eats the closing tap", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals.match(/data-inline-add-keep-tap/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
+    expect(goals.match(/data-inline-add-keep-tap/g)?.length ?? 0).toBeGreaterThanOrEqual(6);
+    // The chip popover is portalled outside any keep-tap ancestor, so both it
+    // and its backdrop need the marker or the first tap on them is swallowed.
+    expect(goals).toMatch(/aria-label="Close goals menu"[\s\S]{0,120}data-inline-add-keep-tap/);
+    expect(goals).toMatch(/data-chip-popover="true"[\s\S]{0,120}data-inline-add-keep-tap/);
     const shared = await source("./SharedView.tsx");
     expect(shared).toContain("data-inline-add-keep-tap");
   });
@@ -135,13 +149,16 @@ describe("goal audit pass 1 follow-up UI", () => {
 
   it("clamps the chip popover to the visual viewport so the keyboard cannot cover it", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain("vv.offsetTop + vv.height");
+    expect(goals).toContain("placeChipPopover(");
+    expect(goals).toContain("top: vv?.offsetTop ?? 0");
+    expect(goals).toContain("left: vv?.offsetLeft ?? 0");
     expect(goals).toContain('window.visualViewport?.addEventListener("resize", place)');
   });
 
-  it("traps Tab inside the chip popover like the sheets", async () => {
+  it("traps Tab inside the chip popover and returns focus to its chip", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain("useDialogFocus(chipPopOpen, chipPopRef, chipPopRef)");
+    expect(goals).toContain("useDialogFocus(chipPopOpen, chipPopRef, chipPopRef, chipPopReturnRef)");
+    expect(goals).toContain("chipPopReturnRef.current = chipRefs.current.get(chip.id) ?? null;");
     expect(goals).toMatch(/ref=\{chipPopRef\}\s+tabIndex=\{-1\}/);
   });
 });

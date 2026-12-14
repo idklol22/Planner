@@ -160,3 +160,26 @@ pre-pass sheet was already bounded and its internal scroll area did engage.
   `goalAudit-ui.test.ts` (+9), `goalChips.test.ts` (+1),
   `shared/model.test.ts` (+1), and updated long-press pins in
   `goalChips-ui.test.ts`.
+
+---
+
+## Review 2: follow-up on the pass-1 commit
+
+A second review of commit `b9e5523` found the items below. All six are fixed,
+with tests; `npx tsc --noEmit` is clean and `npx vitest run` passes 105 files /
+1090 tests.
+
+| Severity | What | Where | Fixed? |
+|---|---|---|---|
+| Medium | The chip popover was the one overlay without `data-inline-add-keep-tap`. With a day inline add field open, DayView's outside-tap guard committed the field and swallowed the first pointerdown, so the first menu item tap did nothing and the first backdrop tap did not close the popover. | `src/components/CategoryGoals.tsx` popover backdrop + container | **Yes** — both now carry the marker (like the sheet). Pinned in `goalAudit-ui.test.ts`. |
+| Medium | The popover focus trap leaked on the first Shift+Tab: the container is focused on open (`tabIndex={-1}`), and `tabTarget` returned null when `active === dialog`, so the browser moved focus to the backdrop and out. | `src/components/shared/dialogFocus.ts` `tabTarget` | **Yes** — the dialog element is treated as the near edge (Tab → first control, Shift+Tab → last). Pure test added in `dialogFocus.test.ts`. |
+| Low | Popover focus return was not the chip: the hook captured `document.activeElement` at open, which on a touch long-press is often `body` (iOS does not focus buttons on tap). | `src/components/shared/dialogFocus.ts` `useDialogFocus`; `CategoryGoals.tsx` chip button | **Yes** — the hook takes an explicit return ref; the chip records itself on pointerdown/contextmenu and the popover returns focus there. The addendum's "returning focus to the chip" claim is now accurate. Pinned in `goalAudit-ui.test.ts`. |
+| Low | The visual-viewport clamp ignored `visualViewport.offsetTop`/`offsetLeft`, and had no safe-area insets, so on iOS with the keyboard open (page scrolled) the popover could still land above the visible region or under the notch. | `src/components/CategoryGoals.tsx` placement | **Yes** — placement moved to pure `src/components/chipPopover.ts` `placeChipPopover`, which clamps to the visual origin plus safe-area insets and only flips when the flipped box fits. `--safe-left`/`--safe-right` added to `src/index.css`. Six pure tests in `chipPopover.test.ts`. |
+| Low | `onContextMenu` armed the 1 s click-suppression latch for mouse right-clicks and the keyboard context-menu key too; the next keyboard/AT activation (no pointerdown to reset it) could be swallowed. | `src/components/CategoryGoals.tsx` chip button; `src/components/chipPress.ts` | **Yes** — the last pointer kind is tracked and only touch/pen context menus arm the latch; keydown and auxclick clear it. `contextMenuArmsSuppression` tested in `chipPress.test.ts`, wiring pinned in `goalAudit-ui.test.ts`. |
+| Low | The new `orderOf` helper was inserted between `sharedGoalChips`' JSDoc and the function, so the doc comment attached to `orderOf` and the export lost its documentation. | `src/shared/model.ts` | **Yes** — `orderOf` moved above the comment. |
+
+Test-quality note from the review (exact source-string pins can pass while the
+behaviour is broken) is addressed where the behaviour is testable: `tabTarget`
+and the popover placement are now covered as pure functions, not only as
+source pins.
+

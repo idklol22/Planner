@@ -26,3 +26,13 @@ export const CHIP_CLICK_SUPPRESS_MS = 1000;
 export function chipClickSuppressed(fire: ChipPressFire, chipId: string, now: number): boolean {
   return fire.chipId === chipId && fire.firedAt > 0 && now - fire.firedAt <= CHIP_CLICK_SUPPRESS_MS;
 }
+
+/**
+ * A context menu stands in for a long-press only on touch/pen. A mouse
+ * right-click or the keyboard context-menu key must not arm the click
+ * suppression latch: the activation that follows them (Enter, a screen-reader
+ * click) has no pointerdown to reset it.
+ */
+export function contextMenuArmsSuppression(pointerType: string | null): boolean {
+  return pointerType === "touch" || pointerType === "pen";
+}

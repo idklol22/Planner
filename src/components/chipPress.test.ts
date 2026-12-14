@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CHIP_CLICK_SUPPRESS_MS, IDLE_CHIP_PRESS, chipClickSuppressed } from "./chipPress";
+import {
+  CHIP_CLICK_SUPPRESS_MS,
+  IDLE_CHIP_PRESS,
+  chipClickSuppressed,
+  contextMenuArmsSuppression,
+} from "./chipPress";
 
 describe("chip long-press click suppression (GQ pass 1 follow-up)", () => {
   it("swallows only the prompt click trailing the same chip's long-press", () => {
@@ -23,5 +28,12 @@ describe("chip long-press click suppression (GQ pass 1 follow-up)", () => {
     expect(chipClickSuppressed(IDLE_CHIP_PRESS, "g1", 10_000)).toBe(false);
     expect(chipClickSuppressed({ chipId: null, firedAt: 10_000 }, "g1", 10_100)).toBe(false);
     expect(chipClickSuppressed({ chipId: "g1", firedAt: 0 }, "g1", 10_100)).toBe(false);
+  });
+
+  it("arms the latch from a touch/pen context menu, never a mouse or keyboard one", () => {
+    expect(contextMenuArmsSuppression("touch")).toBe(true);
+    expect(contextMenuArmsSuppression("pen")).toBe(true);
+    expect(contextMenuArmsSuppression("mouse")).toBe(false);
+    expect(contextMenuArmsSuppression(null)).toBe(false);
   });
 });
