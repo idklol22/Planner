@@ -100,8 +100,8 @@ describe("usePresence", () => {
 });
 
 describe("timing tokens", () => {
-  it("exports the three shared durations", () => {
-    expect(MOTION_MS).toEqual({ fast: 150, base: 220, sheet: 280 });
+  it("exports the shared durations and the two small offsets", () => {
+    expect(MOTION_MS).toEqual({ fast: 150, base: 220, sheet: 280, stagger: 20, tick: 40 });
   });
 
   it("matches the CSS custom properties exactly", async () => {
@@ -110,6 +110,8 @@ describe("timing tokens", () => {
     expect(css).toContain(`--motion-fast: ${MOTION_MS.fast}ms;`);
     expect(css).toContain(`--motion: ${MOTION_MS.base}ms;`);
     expect(css).toContain(`--motion-sheet: ${MOTION_MS.sheet}ms;`);
+    expect(css).toContain(`--motion-stagger: ${MOTION_MS.stagger}ms;`);
+    expect(css).toContain(`--motion-tick-delay: ${MOTION_MS.tick}ms;`);
     expect(css).toContain(`--ease-ios: ${MOTION_EASE.ios};`);
     expect(css).toContain(`--ease-out: ${MOTION_EASE.out};`);
     expect(css).toContain(`--ease-in: ${MOTION_EASE.in};`);

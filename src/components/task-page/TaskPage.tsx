@@ -134,7 +134,9 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
         endSwipeMotion();
         const shell = shellRef.current;
         if (shell) {
-          delete shell.dataset.taskMotion;
+          // Still open: rest at the covered parallax (no transition from here),
+          // so a later pop starts where the push left the day.
+          shell.dataset.taskMotion = "covered";
           shell.style.removeProperty("--behind-x");
           shell.style.removeProperty("--behind-o");
         }

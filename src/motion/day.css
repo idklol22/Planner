@@ -19,8 +19,12 @@
   min-height: 0;
   overflow: hidden;
 }
-/* First painted frames of an entering row: faded, no transition yet. */
+/* First painted frames of an entering row: no height and faded, no
+   transition yet. Removing this class then grows the slot 0fr→1fr while it
+   fades in, so the rows below glide instead of jumping by a full row. */
 .day-slot.is-pre {
+  grid-template-rows: 0fr;
+  overflow: hidden;
   opacity: 0;
   transition: none;
 }
@@ -342,8 +346,8 @@
 }
 .task-mark.day-mark .task-mark-tick.day-tick {
   transition:
-    stroke-dashoffset var(--motion) var(--ease-ios) 40ms,
-    opacity var(--motion-fast) var(--ease-out) 40ms;
+    stroke-dashoffset var(--motion) var(--ease-ios) var(--motion-tick-delay),
+    opacity var(--motion-fast) var(--ease-out) var(--motion-tick-delay);
 }
 .task-mark.day-mark:not(.on) .task-mark-tick.day-tick {
   transition-delay: 0ms;

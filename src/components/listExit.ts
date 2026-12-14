@@ -14,28 +14,43 @@ export interface ExitingEntry<T> {
 export interface RenderedEntry<T> {
   item: T;
   exiting: boolean;
+  /** True only for the first painted frames of a row that was just added, so
+   *  fresh rows can start collapsed while rows already on screen keep their
+   *  height (a blanket rule would fold every row on page mount). */
+  entering: boolean;
 }
 
 /** Pure merge of live items and still-collapsing ones, preserving row order. */
-export function mergeExiting<T extends { id: string }>(items: T[], exiting: ExitingEntry<T>[]): RenderedEntry<T>[] {
-  const merged: RenderedEntry<T>[] = items.map((item) => ({ item, exiting: false }));
+export function mergeExiting<T extends { id: string }>(
+  items: T[],
+  exiting: ExitingEntry<T>[],
+  entering: ReadonlySet<string> = new Set(),
+): RenderedEntry<T>[] {
+  const merged: RenderedEntry<T>[] = items.map((item) => ({
+    item,
+    exiting: false,
+    entering: entering.has(item.id),
+  }));
   for (const entry of exiting) {
     if (items.some((item) => item.id === entry.item.id)) continue;
     const at = entry.afterId ? merged.findIndex((row) => row.item.id === entry.afterId) : -1;
-    merged.splice(at < 0 ? merged.length : at, 0, { item: entry.item, exiting: true });
+    merged.splice(at < 0 ? merged.length : at, 0, { item: entry.item, exiting: true, entering: false });
   }
   return merged;
 }
 
-/** Track a keyed list and expose rows plus the ones that are animating out.
- *  Depend on the id list, not the array identity, so derived lists are safe. */
+/** Track a keyed list and expose rows plus the ones that are animating out,
+ *  and the fresh ones that should animate in. Depend on the id list, not the
+ *  array identity, so derived lists are safe. */
 export function useListExit<T extends { id: string }>(items: T[], exitMs = MOTION_MS.base): RenderedEntry<T>[] {
   const reduced = useReducedMotion();
   const key = items.map((item) => item.id).join("\u0000");
   const latest = useRef(items);
   latest.current = items;
   const previous = useRef(items);
+  const seen = useRef<Set<string>>(new Set(items.map((item) => item.id)));
   const [exiting, setExiting] = useState<ExitingEntry<T>[]>([]);
+  const [entering, setEntering] = useState<Set<string>>(new Set());
   const timers = useRef<number[]>([]);
   useEffect(
     () => () => {
@@ -70,5 +85,23 @@ export function useListExit<T extends { id: string }>(items: T[], exitMs = MOTIO
     // `reduced` is reactive so an OS change mid-exit drops the collapsed row now.
   }, [key, exitMs, reduced]);
 
-  return mergeExiting(latest.current, exiting);
+  // Fresh rows are flagged for exactly two frames (the first painted one plus
+  // the one that removes the flag), then the caller's transition grows them in.
+  useEffect(() => {
+    const fresh = latest.current.filter((item) => !seen.current.has(item.id)).map((item) => item.id);
+    seen.current = new Set(latest.current.map((item) => item.id));
+    if (!fresh.length || reduced) return;
+    setEntering(new Set(fresh));
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setEntering(new Set()));
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, reduced]);
+
+  return mergeExiting(latest.current, exiting, entering);
 }

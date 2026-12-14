@@ -64,8 +64,8 @@ export function HabitsView({ date }: { date: ISODate }) {
         </div>
       ) : (
         <div className="page-block pg-list">
-          {activeRows.map(({ item: habit, exiting }) => (
-            <div key={habit.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+          {activeRows.map(({ item: habit, exiting, entering }) => (
+            <div key={habit.id} className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}>
               <div className="flex min-h-14 items-center gap-3 border-b border-line">
                 <span
                   aria-hidden
@@ -99,8 +99,8 @@ export function HabitsView({ date }: { date: ISODate }) {
       {archivedRows.length > 0 && (
         <section className="page-block mt-7">
           <h2 className="mb-2 px-4 text-[11px] font-semibold uppercase tracking-wider text-faint">Archived</h2>
-          {archivedRows.map(({ item: habit, exiting }) => (
-            <div key={habit.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+          {archivedRows.map(({ item: habit, exiting, entering }) => (
+            <div key={habit.id} className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}>
               <div className="flex min-h-14 items-center gap-3 border-b border-line opacity-60">
                 <span
                   aria-hidden

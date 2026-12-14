@@ -47,21 +47,29 @@
 }
 
 /* The day underneath the note: parallaxed and dimmed like the page under a menu push. AppShell sets the
-   attribute, and TaskPage drives --behind-x / --behind-o while the edge swipe follows the finger. */
-.app-viewport[data-task-motion="push"] {
-  animation: behind-push var(--motion-sheet) var(--ease-ios);
+   attribute, and TaskPage drives --behind-x / --behind-o while the edge swipe follows the finger.
+   Every state is a TRANSITION (never a keyframe): `covered` is the resting parallax while the note is
+   open, `push`/`pop` move to and from it, `drag` follows the finger, and `settle` returns home. A reversal
+   (Back mid-push, re-open mid-pop) therefore continues from the current computed transform/opacity. */
+.app-viewport[data-task-motion="push"],
+.app-viewport[data-task-motion="covered"],
+.app-viewport[data-task-motion="settle"] {
+  transform: translateX(var(--push-parallax));
+  opacity: 0.5;
 }
 .app-viewport[data-task-motion="pop"] {
-  animation: behind-pop var(--motion-sheet) var(--ease-ios);
+  transform: translateX(0);
+  opacity: 1;
+}
+.app-viewport[data-task-motion="push"],
+.app-viewport[data-task-motion="pop"],
+.app-viewport[data-task-motion="settle"] {
+  transition: transform var(--motion-sheet) var(--ease-ios), opacity var(--motion-sheet) var(--ease-ios);
 }
 .app-viewport[data-task-motion="drag"] {
   transform: translateX(var(--behind-x, var(--push-parallax)));
   opacity: var(--behind-o, 0.5);
-}
-.app-viewport[data-task-motion="settle"] {
-  transform: translateX(var(--push-parallax));
-  opacity: 0.5;
-  transition: transform var(--motion-sheet) var(--ease-ios), opacity var(--motion-sheet) var(--ease-ios);
+  transition: none;
 }
 .task-page.is-moving,
 .task-page--closing,

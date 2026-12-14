@@ -50,13 +50,17 @@ describe("pages motion", () => {
 
   it("pushes and pops like iOS: transform + opacity on the iOS curve, parallax underneath", async () => {
     const styles = await css();
-    expect(styles).toContain("page-cover var(--motion-sheet)");
     expect(styles).toContain("transition: transform var(--motion-sheet) var(--ease-ios)");
-    expect(styles).toContain("@keyframes behind-push");
-    expect(styles).toContain("@keyframes behind-pop");
     expect(styles).toContain("transform: translateX(var(--push-parallax))");
-    // The drag settle shares the curve, and dragging never swaps the animation (it would replay the push).
-    expect(styles).not.toMatch(/\.page\.is-dragging[^{]*\{[^}]*animation:\s*none/);
+    // Both directions are transitions from a resting state, not keyframes, so a
+    // reversal continues from the current position instead of restarting.
+    expect(styles).not.toContain("@keyframes behind-");
+    expect(styles).toMatch(/\.page-behind\s*\{[^}]*transition:\s*opacity var\(--motion-sheet\) var\(--ease-ios\),\s*transform var\(--motion-sheet\) var\(--ease-ios\)/);
+    expect(styles).toMatch(/\.page-behind\.is-page-exiting\s*\{[^}]*transform: translateX\(0\)/);
+    // The opaque fill comes from the moving states; no viewport-wide background animation.
+    expect(styles).not.toContain("@keyframes page-cover");
+    expect(styles).not.toContain("animation: page-cover");
+    expect(styles).toMatch(/\.page\.is-pre,\s*\.page\.is-moving,\s*\.page\.is-dragging,\s*\.page\.is-exiting\s*\{[^}]*background-color: var\(--bg\)/);
   });
 
   it("keeps the blur off while a layer moves, and off nearly opaque bars", async () => {

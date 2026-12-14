@@ -109,13 +109,17 @@ export function HabitEditor({
         aria-modal="true"
         aria-label={habit ? "Edit habit" : "New habit"}
         tabIndex={-1}
-        className={`panel-sheet habit-sheet relative w-full max-w-[460px] overflow-y-auto overscroll-contain bg-canvas px-5 pb-[calc(20px+var(--safe-bottom))] pt-[calc(12px+var(--safe-top))] md:pb-5 ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
+        className={`panel-sheet habit-sheet relative flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden bg-canvas ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
       >
-        {/* Draggable grabber: the sheet follows the finger down to dismiss. */}
+        {/* Draggable grabber: stays pinned to the sheet's top edge while the form
+            scrolls, so a scrolled sheet can still be dragged down to dismiss. */}
         <div aria-hidden className="sheet-drag-handle" {...drag}>
           <span className="sheet-drag-pill" />
         </div>
-        <h2 className="mb-4 text-[15px] font-semibold tracking-tight">{habit ? "Edit habit" : "New habit"}</h2>
+        <h2 className="shrink-0 px-5 pb-4 pt-[calc(12px+var(--safe-top))] text-[15px] font-semibold tracking-tight">
+          {habit ? "Edit habit" : "New habit"}
+        </h2>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] md:pb-5">
 
         <label className={LABEL}>Habit</label>
         <input
@@ -220,6 +224,7 @@ export function HabitEditor({
           >
             {habit ? "Save" : "Add habit"}
           </button>
+        </div>
         </div>
       </div>
     </div>,

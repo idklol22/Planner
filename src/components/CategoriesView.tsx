@@ -553,8 +553,12 @@ export function CategoriesView() {
         </div>
       ) : (
         <div className="page-block pg-list">
-          {activeRows.map(({ item: cat, exiting }, i) => (
-            <div key={cat.id} ref={flip(cat.id)} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+          {activeRows.map(({ item: cat, exiting, entering }, i) => (
+            <div
+              key={cat.id}
+              ref={flip(cat.id)}
+              className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}
+            >
               <CategoryRow
                 cat={cat}
                 index={i}
@@ -589,8 +593,8 @@ export function CategoriesView() {
       {archivedRows.length > 0 && (
         <section className="page-block mt-7">
           <h3 className="mb-2 px-4 text-[11px] font-semibold uppercase tracking-wider text-faint">Archived</h3>
-          {archivedRows.map(({ item: cat, exiting }) => (
-            <div key={cat.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+          {archivedRows.map(({ item: cat, exiting, entering }) => (
+            <div key={cat.id} className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}>
               <div className="flex min-h-11 items-center gap-2.5 border-b border-line">
                 <span
                   aria-hidden

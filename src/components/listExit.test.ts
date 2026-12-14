@@ -8,9 +8,19 @@ describe("mergeExiting", () => {
 
   it("renders live rows in place when nothing is exiting", () => {
     expect(mergeExiting(live, [])).toEqual([
-      { item: { id: "a" }, exiting: false },
-      { item: { id: "b" }, exiting: false },
-      { item: { id: "c" }, exiting: false },
+      { item: { id: "a" }, exiting: false, entering: false },
+      { item: { id: "b" }, exiting: false, entering: false },
+      { item: { id: "c" }, exiting: false, entering: false },
+    ]);
+  });
+
+  it("marks only the fresh rows as entering, never the exiting copies", () => {
+    const rows = mergeExiting(live, [{ item: { id: "z" }, afterId: "a" }], new Set(["b"]));
+    expect(rows.map((row) => [row.item.id, row.entering])).toEqual([
+      ["z", false],
+      ["a", false],
+      ["b", true],
+      ["c", false],
     ]);
   });
 

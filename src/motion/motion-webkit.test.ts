@@ -104,4 +104,15 @@ describe("WebKit-safe collapses", () => {
     expect(leaving).toContain("pointer-events: none");
     expect(leaving).not.toMatch(/\bheight\s*:/);
   });
+
+  it("an entering day row or list row starts at no height", async () => {
+    const day = await css("./day.css");
+    const entering = rule(day, ".day-slot.is-pre");
+    expect(entering).toContain("grid-template-rows: 0fr");
+    expect(entering).toContain("overflow: hidden");
+    const pages = await css("./pages.css");
+    const row = rule(pages, ".row-shell.is-pre");
+    expect(row).toContain("grid-template-rows: 0fr");
+    expect(row).toContain("overflow: hidden");
+  });
 });

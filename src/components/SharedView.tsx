@@ -578,12 +578,14 @@ export function SharedView({
               aria-label={`Goals: ${shownGoalChip.name}`}
               tabIndex={-1}
               data-goal-sheet
-              className={`panel-sheet goal-sheet relative max-h-[92dvh] w-full max-w-[460px] overflow-y-auto overscroll-contain bg-canvas px-5 pb-[calc(20px+var(--safe-bottom))] pt-[calc(14px+var(--safe-top))] md:pb-5 ${goalSheetPresence.closing ? "is-closing" : goalSheetEntered ? "" : "is-pre"}`}
+              className={`panel-sheet goal-sheet relative flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden bg-canvas ${goalSheetPresence.closing ? "is-closing" : goalSheetEntered ? "" : "is-pre"}`}
             >
+              {/* The grabber and header stay pinned; only the goal list scrolls,
+                  so a scrolled sheet can still be dragged down to dismiss. */}
               <div aria-hidden className="sheet-drag-handle" {...goalSheetDrag}>
                 <span className="sheet-drag-pill" />
               </div>
-              <div className="mb-2 flex items-center gap-2">
+              <div className="mb-2 flex shrink-0 items-center gap-2 px-5 pt-[calc(14px+var(--safe-top))] md:pt-5">
                 <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">
                   {shownGoalChip.name}
                 </h2>
@@ -599,23 +601,25 @@ export function SharedView({
                   Close
                 </button>
               </div>
-              {shownGoalChip.goals.map((goal) => (
-                <div
-                  key={goal.id}
-                  className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"
-                >
-                  <span className="flex h-11 w-6 shrink-0 items-center justify-center">
-                    <TaskMark done={Boolean(goal.achievedAt)} size={18} />
-                  </span>
-                  <span
-                    className={`min-w-0 flex-1 truncate text-[14px] ${
-                      goal.achievedAt ? "text-faint line-through" : "text-ink"
-                    }`}
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] md:pb-5">
+                {shownGoalChip.goals.map((goal) => (
+                  <div
+                    key={goal.id}
+                    className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"
                   >
-                    {sharedGoalLabel(goal)}
-                  </span>
-                </div>
-              ))}
+                    <span className="flex h-11 w-6 shrink-0 items-center justify-center">
+                      <TaskMark done={Boolean(goal.achievedAt)} size={18} />
+                    </span>
+                    <span
+                      className={`min-w-0 flex-1 truncate text-[14px] ${
+                        goal.achievedAt ? "text-faint line-through" : "text-ink"
+                      }`}
+                    >
+                      {sharedGoalLabel(goal)}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>,
           document.body,

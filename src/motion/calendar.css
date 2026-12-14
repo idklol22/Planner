@@ -180,7 +180,8 @@
   min-height: 0;
   overflow: hidden;
   opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-out);
+  /* The content fade runs with the 220ms row, not ahead of it. */
+  transition: opacity var(--motion) var(--ease-out);
 }
 .cal-collapse[data-open="true"] > .cal-collapse-inner {
   opacity: 1;

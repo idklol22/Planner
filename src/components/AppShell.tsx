@@ -254,6 +254,12 @@ export function AppShell() {
     const ms = MOTION_MS.sheet;
     el.dataset.taskMotion = onTask ? "push" : "pop";
     const timer = window.setTimeout(() => {
+      if (onTask) {
+        // Hold the parallax for the whole task visit: the pop must start from
+        // here, not from a snapped-back rest position under an opaque page.
+        el.dataset.taskMotion = "covered";
+        return;
+      }
       delete el.dataset.taskMotion;
       el.style.removeProperty("--behind-x");
       el.style.removeProperty("--behind-o");

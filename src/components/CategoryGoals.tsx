@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ChevronLeft } from "lucide-react";
 import { todayISO, type ISODate } from "../domain/dates";
@@ -27,6 +27,7 @@ import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { Collapse } from "./Collapse";
 import { GoalAddField } from "./GoalAddField";
+import { useListExit } from "./listExit";
 import { useDialogFocus } from "./shared/dialogFocus";
 import { TaskCheck, TaskMark } from "./TaskMark";
 
@@ -690,32 +691,28 @@ export function CategoryGoals({
     onToggleDone: () => void,
   ) => (
     <>
-      {openList.length > 0 && (
-        <ul>
-          {openList.map((g, i) => (
-            <li key={g.id}>{row(g, i, true, openList)}</li>
-          ))}
-        </ul>
-      )}
+      {/* Both buckets always render their slot component, even when empty, so
+          the last removed row can finish its exit before it leaves the tree. */}
+      <GoalRows
+        goals={openList}
+        render={(g) => row(g, openList.findIndex((item) => item.id === g.id), true, openList)}
+      />
       {doneList.length > 0 && (
-        <>
-          <button
-            type="button"
-            aria-expanded={showDone}
-            onClick={onToggleDone}
-            className="day-press min-h-11 text-[12px] text-muted hover:text-ink"
-          >
-            {showDone ? "Hide" : "Show"} achieved ({doneList.length})
-          </button>
-          <Collapse open={showDone}>
-            <ul>
-              {doneList.map((g, i) => (
-                <li key={g.id}>{row(g, i, false, doneList)}</li>
-              ))}
-            </ul>
-          </Collapse>
-        </>
+        <button
+          type="button"
+          aria-expanded={showDone}
+          onClick={onToggleDone}
+          className="day-press min-h-11 text-[12px] text-muted hover:text-ink"
+        >
+          {showDone ? "Hide" : "Show"} achieved ({doneList.length})
+        </button>
       )}
+      <Collapse open={showDone}>
+        <GoalRows
+          goals={doneList}
+          render={(g) => row(g, doneList.findIndex((item) => item.id === g.id), false, doneList)}
+        />
+      </Collapse>
     </>
   );
 
@@ -1209,7 +1206,7 @@ export function CategoryGoals({
     <>
       <div ref={rootRef} aria-label="Goals" className="mb-1" data-goal-chips={categoryId}>
         <div className="flex flex-wrap items-center gap-1">
-          {chips.map(chipButton)}
+          <ChipRows chips={chips} render={chipButton} />
           <button
             type="button"
             aria-label="New heading"
@@ -1330,6 +1327,37 @@ export function CategoryGoals({
           document.body,
         )}
       {sheetContent}
+    </>
+  );
+}
+
+/** Goal rows with one presence slot each (MO-01): a removed goal keeps its row
+ *  mounted while the slot collapses 1fr→0fr and fades, then drops it. Kept as a
+ *  component so each bucket (subject, heading) owns its own exit state. */
+function GoalRows({ goals, render }: { goals: CategoryGoal[]; render: (goal: CategoryGoal) => ReactNode }) {
+  const rows = useListExit(goals);
+  return (
+    <ul>
+      {rows.map(({ item: goal, exiting }) => (
+        <li key={goal.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+          {render(goal)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Chips with one presence slot each: a removed chip closes its own column
+ *  (the horizontal counterpart of the row collapse) and fades before it goes. */
+function ChipRows({ chips, render }: { chips: GoalChip[]; render: (chip: GoalChip) => ReactNode }) {
+  const rows = useListExit(chips);
+  return (
+    <>
+      {rows.map(({ item: chip, exiting }) => (
+        <span key={chip.id} className={`chip-slot ${exiting ? "is-exiting" : ""}`}>
+          {render(chip)}
+        </span>
+      ))}
     </>
   );
 }

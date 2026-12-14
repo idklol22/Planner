@@ -16,8 +16,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { holdScenes } from "../theme/scenes";
 
-/** Canonical durations in ms. Mirrors --motion-fast / --motion / --motion-sheet in CSS. */
-export const MOTION_MS = { fast: 150, base: 220, sheet: 280 } as const;
+/** Canonical durations in ms. Mirrors --motion-fast / --motion / --motion-sheet
+ *  plus the two small offsets --motion-stagger / --motion-tick-delay in CSS. */
+export const MOTION_MS = { fast: 150, base: 220, sheet: 280, stagger: 20, tick: 40 } as const;
 
 /** Canonical easings. Mirrors --ease-ios / --ease-out / --ease-in / --ease-spring in CSS. */
 export const MOTION_EASE = {

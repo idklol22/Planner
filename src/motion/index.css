@@ -8,6 +8,11 @@
   --motion-fast: 150ms;
   --motion: 220ms;
   --motion-sheet: 280ms;
+  /* Small offsets inside a larger motion: the page-block stagger and the
+     delay before the completion tick draws. Kept here so no CSS file owns a
+     raw duration (mirrored in MOTION_MS). */
+  --motion-stagger: 20ms;
+  --motion-tick-delay: 40ms;
   /* The iOS navigation curve: fast start, long soft landing. Used for pushes, pops and their drag settle. */
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
   /* How far the page underneath slides while another is pushed over it. */

@@ -12,7 +12,6 @@
   /* No resting transform once entered, so fixed children keep the viewport
      as their containing block. The push and the drag settle share the iOS
      curve, so a released swipe lands the way a tapped push does. */
-  animation: page-cover var(--motion-sheet) linear;
   transition: transform var(--motion-sheet) var(--ease-ios);
 }
 /* First painted frames: parked off-screen right, no transition yet. Removing
@@ -23,14 +22,11 @@
   transition: none;
 }
 /* While a page moves it is opaque, so the two screens never show through each other.
-   At rest it is see-through again and the theme background stays behind its header. */
-@keyframes page-cover {
-  from,
-  to {
-    background-color: var(--bg);
-  }
-}
-/* No `animation: none` while dragging: dropping and restoring the animation would replay the push. */
+   At rest it is see-through again and the theme background stays behind its header.
+   The opaque fill is set by the moving states themselves (no viewport-wide
+   background-color keyframe: MO-01 allows transform/opacity only). */
+.page.is-pre,
+.page.is-moving,
 .page.is-dragging,
 .page.is-exiting {
   background-color: var(--bg);
@@ -39,46 +35,26 @@
   transition: none;
 }
 .page.is-exiting {
-  animation: none;
   transform: translateX(100%);
   transition: transform var(--motion-sheet) var(--ease-ios);
   pointer-events: none;
 }
 
 /* The screen underneath is parallaxed and dimmed while a page covers it, and returns the same way. It is
-   transform + opacity only, so nothing re-lays out. At rest it is hidden (the page is on top, and a scene
-   theme keeps its see-through header), so the keyframes end where the resting style begins. The animation
-   leaves no fill: no resting transform stays behind to re-anchor the fixed add bar and popovers on iOS. */
-@keyframes behind-push {
-  from {
-    transform: translateX(0);
-    opacity: 1;
-  }
-  to {
-    transform: translateX(var(--push-parallax));
-    opacity: 0.5;
-  }
-}
-@keyframes behind-pop {
-  from {
-    transform: translateX(var(--behind-x, var(--push-parallax)));
-    opacity: var(--behind-o, 0.5);
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
+   transform + opacity only, so nothing re-lays out. Both directions are TRANSITIONS from a resting state
+   (not keyframes), so a Back mid-push, or a fast push→pop→push, continues from the current computed
+   transform/opacity instead of restarting at a keyframe's from-value. The page is opaque on top, so the
+   resting values underneath are only ever seen through a moving page. */
 .page-behind {
-  opacity: 0;
-  animation: behind-push var(--motion-sheet) var(--ease-ios);
+  transform: translateX(var(--push-parallax));
+  opacity: 0.5;
   transition:
     opacity var(--motion-sheet) var(--ease-ios),
     transform var(--motion-sheet) var(--ease-ios);
 }
 .page-behind.is-page-exiting {
+  transform: translateX(0);
   opacity: 1;
-  animation: behind-pop var(--motion-sheet) var(--ease-ios);
 }
 /* Following the finger: JS sets --behind-x / --behind-o from the drag. State is set as classes by AppShell,
    so WKWebView before iOS 15.4 (no :has()) needs nothing else. */
@@ -96,7 +72,7 @@
 .page-behind.is-page-dragging,
 .page-behind.is-page-exiting,
 .task-page.is-moving,
-.app-viewport[data-task-motion] {
+.app-viewport[data-task-motion]:not([data-task-motion="covered"]) {
   will-change: transform;
 }
 
@@ -125,19 +101,19 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
   animation: page-block-in var(--motion) var(--ease-out) backwards;
 }
 .page-block:nth-child(2) {
-  animation-delay: 20ms;
+  animation-delay: var(--motion-stagger);
 }
 .page-block:nth-child(3) {
-  animation-delay: 40ms;
+  animation-delay: calc(var(--motion-stagger) * 2);
 }
 .page-block:nth-child(4) {
-  animation-delay: 60ms;
+  animation-delay: calc(var(--motion-stagger) * 3);
 }
 .page-block:nth-child(5) {
-  animation-delay: 80ms;
+  animation-delay: calc(var(--motion-stagger) * 4);
 }
 .page-block:nth-child(6) {
-  animation-delay: 100ms;
+  animation-delay: calc(var(--motion-stagger) * 5);
 }
 
 /* ── Row / detail collapse ───────────────────────────────────────────── */
@@ -177,6 +153,35 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
   overflow: hidden;
   opacity: 0;
   /* Never let a collapsing row take a tap meant for the row that slid up. */
+  pointer-events: none;
+}
+/* First painted frames of a newly added row (useListExit's per-row entering
+   flag): start at no height so the row grows in, then transition to 1fr.
+   Only fresh rows get this; existing rows keep their height on page mount. */
+.row-shell.is-pre {
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  opacity: 0;
+  transition: none;
+}
+
+/* A chip is the horizontal counterpart of a row: it collapses its own column
+   (grid-template-columns, the analogue of the sanctioned 0fr↔1fr row collapse)
+   and fades, so removing a goal chip closes its gap instead of snapping. */
+.chip-slot {
+  display: grid;
+  grid-template-columns: 1fr;
+  transition:
+    grid-template-columns var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-out);
+}
+.chip-slot > * {
+  min-width: 0;
+  overflow: hidden;
+}
+.chip-slot.is-exiting {
+  grid-template-columns: 0fr;
+  opacity: 0;
   pointer-events: none;
 }
 .collapse-inner,
