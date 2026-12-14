@@ -39,7 +39,38 @@ describe("goal pass 3 UI", () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain("tasksInGroupOnOtherDays(data.tasks, group.id, displayDate)");
     expect(goals).toContain("tasksInGroupOnOtherDays(data.tasks, sheetGroup.id, displayDate)");
-    expect(goals).toContain("{otherDayTasks} more on other days");
+    // One sentence, not a bare count: "1 more task on another day".
+    expect(goals.match(/\{otherDayTasksHint\(otherDayTasks\)\}/g)?.length ?? 0).toBe(2);
+    expect(goals).not.toContain("{otherDayTasks} more on other days");
+  });
+
+  it("returns focus to the sheet opener on close, not to body", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("const sheetReturnRef = useRef<HTMLElement | null>(null);");
+    expect(goals).toContain(
+      "useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef, sheetReturnRef);",
+    );
+    // A touch tap does not focus the chip on iOS: record it explicitly.
+    expect(goals).toContain("openSheet(chip.target, chipRefs.current.get(chip.id) ?? null);");
+    // A heading row in the subject sheet opens its own sheet.
+    expect(goals).toContain(
+      'onClick={(e) => openSheet({ kind: "group", categoryId, groupId: group.id }, e.currentTarget)}',
+    );
+  });
+
+  it("wraps very long subject/heading names in the popover and toasts", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    // Both delete confirms (shared by the popover and the sheet copies).
+    expect(
+      goals.match(/px-1 py-1 text-\[13px\] text-muted break-words \[overflow-wrap:anywhere\]/g)
+        ?.length ?? 0,
+    ).toBe(2);
+    // The heading and subject menu headers.
+    expect(
+      goals.match(/font-semibold text-faint break-words \[overflow-wrap:anywhere\]/g)?.length ?? 0,
+    ).toBe(2);
+    const toast = await source("../state/toast.tsx");
+    expect(toast).toContain("min-w-0 flex-1 py-1.5 break-words [overflow-wrap:anywhere]");
   });
 
   it("moves a linked board task straight to another heading, with a guarded Undo", async () => {

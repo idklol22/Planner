@@ -94,3 +94,22 @@ when they keep showing under Inbox (#7).
   `src/components/goalPass3-ui.test.ts` (6), `chipPopover.test.ts` (+1),
   `chipPress.test.ts` (+1), `categories.test.ts` (+1, four updated), and the
   pass-1 pins updated for the corrected confirm wording and the clock guard.
+
+---
+
+## Review: follow-up on the pass-3 commit
+
+A review of `af8b73b` re-checked every pass-3 row in code and found the three
+items below, all low and all outside the suites' coverage. All three are fixed,
+with tests; `npx tsc --noEmit` is clean and `npx vitest run` passes 110 files /
+1144 tests.
+
+| Severity | What | Where | Fixed? |
+|---|---|---|---|
+| Low | The other-day hint was ungrammatical for a single task ("1 more on other days") and never named what it counted. | `src/components/CategoryGoals.tsx` heading lists | **Yes** — pure `otherDayTasksHint` (`src/domain/goals.ts`) renders "1 more task on another day" / "N more tasks on other days"; used by both lists. Test: `goalPass3.test.ts`; pins in `goalPass3-ui.test.ts`. |
+| Low (a11y) | Closing the goal sheet dropped focus to `body` for touch users: `useDialogFocus` captured `document.activeElement` at open, which on iOS is not the tapped button (the reason the chip popover already had an explicit return ref). Keyboard/screen-reader users lost their place after every Close/Back. | `src/components/CategoryGoals.tsx` sheet focus hook | **Yes** — the opener (chip via `chipRefs`, heading row, "+" chip, popover chip) is recorded in `sheetReturnRef` and passed as the hook's fourth argument, mirroring the popover; it is cleared once the sheet has fully closed so a later header-opened sheet cannot focus a stale control. Pins in `goalPass3-ui.test.ts`; related pins updated. |
+| Low | Very long subject/heading names overflowed the 256px chip popover: both delete confirms interpolated the name into an unwrapped `<p>`, and the heading/subject menu headers did too (clipped text plus a stray horizontal scroller). The toast message had the same latent issue. | `src/components/CategoryGoals.tsx` confirms and menu headers; `src/state/toast.tsx` | **Yes** — `break-words [overflow-wrap:anywhere]` on both confirm paragraphs (shared by the popover and the sheet copies), both menu headers and the toast message span. Pin in `goalPass3-ui.test.ts`. |
+
+The review's test-quality note is addressed where the decision is extractable:
+the hint text is now a pure function with its own tests, not only a source pin.
+

@@ -85,6 +85,15 @@ export function tasksInGroupOnOtherDays(tasks: Task[], groupId: string, date?: s
   return tasksInGroup(tasks, groupId).length - tasksInGroup(tasks, groupId, date).length;
 }
 
+/** The hint shown under a day-scoped heading list for `tasksInGroupOnOtherDays`:
+ *  names the unit and pluralises the task and the day ("1 more task on another
+ *  day", "3 more tasks on other days") so the count cannot read as a mystery. */
+export function otherDayTasksHint(count: number): string {
+  return `${count} more task${count === 1 ? "" : "s"} on ${
+    count === 1 ? "another day" : "other days"
+  }`;
+}
+
 /** The single source of truth for a group's collapsed state (review 9).
  *  Absent `collapsed` means expanded, matching the schema comment; the UI
  *  persists an explicit value on every toggle, so sync/undo changes apply

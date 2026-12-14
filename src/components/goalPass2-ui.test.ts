@@ -109,9 +109,9 @@ describe("goal pass 2 UI: sheet mechanics", () => {
   it("flushes in-progress edits before switching to another sheet", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect((goals.match(/flushEdits\(\);/g) ?? []).length).toBeGreaterThanOrEqual(3);
-    const open = /function openSheet\(target: GoalChipTarget\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
+    const open = /function openSheet\(target: GoalChipTarget, opener: HTMLElement \| null = null\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
     expect(open).toContain("flushEdits()");
-    const create = /function createGroup\(\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
+    const create = /function createGroup\(opener: HTMLElement \| null = null\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
     expect(create).toContain("flushEdits()");
     const rename = /function renameGroupInSheet\(group: GoalGroup\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
     expect(rename).toContain("flushEdits()");

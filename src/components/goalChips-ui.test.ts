@@ -31,7 +31,7 @@ describe("goal chips UI (GR-01)", () => {
     expect(goals).toContain('aria-modal="true"');
     expect(goals).toContain("panel-sheet goal-sheet");
     expect(goals).toContain("createPortal(");
-    expect(goals).toContain("openSheet(chip.target)");
+    expect(goals).toContain("openSheet(chip.target, chipRefs.current.get(chip.id) ?? null)");
     // Tick, edit in place, reorder, move between subjects, delete with undo.
     expect(goals).toContain("actions.achieveGoal(g.id)");
     expect(goals).toContain("actions.unachieveGoal(g.id)");
@@ -60,7 +60,7 @@ describe("goal chips UI (GR-01)", () => {
   it("has a + chip that creates a new heading, opening it for renaming", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain('aria-label="New heading"');
-    expect(goals).toContain("onClick={createGroup}");
+    expect(goals).toContain("onClick={(e) => createGroup(e.currentTarget)}");
     expect(goals).toContain('actions.addGoalGroup(categoryId, "New heading")');
     expect(goals).toContain("findUntouchedNewGroup(data, categoryId)");
     expect(goals).toContain('data-group-rename={sheetGroup.id}');
@@ -140,7 +140,9 @@ describe("goal chips UI (GR-01)", () => {
     expect(back).toContain("sheetRef.current?.focus({ preventScroll: true })");
     // Heading rows inside the subject sheet still navigate to one heading;
     // Back is the way back (no Close + reopen, no lost place).
-    expect(goals).toContain('onClick={() => openSheet({ kind: "group", categoryId, groupId: group.id })}');
+    expect(goals).toContain(
+      'onClick={(e) => openSheet({ kind: "group", categoryId, groupId: group.id }, e.currentTarget)}',
+    );
   });
 
   it("deletes the subject chip by archiving with confirm + Undo, in menu and sheet header (review 2)", async () => {
@@ -188,7 +190,9 @@ describe("goal chips UI (GR-01)", () => {
 
   it("focuses the sheet container on open, keeping the Add-goal field focus (review 4)", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain("useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef)");
+    expect(goals).toContain(
+      "useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef, sheetReturnRef)",
+    );
     const shared = await source("./SharedView.tsx");
     expect(shared).toContain("useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef)");
     // The header Add-goal flow still claims focus after the dialog hook.

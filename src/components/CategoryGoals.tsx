@@ -13,6 +13,7 @@ import {
   groupsForCategory,
   openGoals,
   openGoalsInGroup,
+  otherDayTasksHint,
   reorderedIds,
   standaloneGoalProgress,
   tasksInGroup,
@@ -142,6 +143,10 @@ export function CategoryGoals({
   // The chip the popover belongs to. Focus returns here on close: on a touch
   // long-press document.activeElement is often `body`, not the chip.
   const chipPopReturnRef = useRef<HTMLElement | null>(null);
+  // The control that opened the sheet. Focus returns here on close for the
+  // same reason as the popover: a tapped button is not focused on iOS, so the
+  // hook's captured trigger would be `body`.
+  const sheetReturnRef = useRef<HTMLElement | null>(null);
   const [chipPopPos, setChipPopPos] = useState({
     top: 0,
     left: 0,
@@ -207,8 +212,14 @@ export function CategoryGoals({
   // chip) runs first and the sheet's focus wins.
   useDialogFocus(chipPopOpen, chipPopRef, chipPopRef, chipPopReturnRef);
   // Trap Tab in the sheet. Focus lands on the sheet container itself
-  // (review 4), not the first control.
-  useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef);
+  // (review 4), not the first control; on close it returns to the opener
+  // recorded in sheetReturnRef (the chip/heading row), not to `body`.
+  useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef, sheetReturnRef);
+  // Once the sheet has fully closed, drop the opener: a later open from a path
+  // that knows no opener (header "Add goal") must not focus a stale control.
+  useEffect(() => {
+    if (!sheetTarget && !sheetPresence.mounted) sheetReturnRef.current = null;
+  }, [sheetTarget, sheetPresence.mounted]);
 
   const category = data.categories.find((c) => c.id === categoryId && !c.deletedAt);
   const categoryName = category?.name ?? "Goals";
@@ -301,7 +312,8 @@ export function CategoryGoals({
     pendingFocusAdd.current = true;
     setAddRevealed(true);
     // Same reset as any other sheet switch: an in-progress rename is saved
-    // instead of being left set behind the new target's header.
+    // instead of being left set behind the new target's header. The header
+    // trigger lives outside this component, so no opener is known here.
     openSheet({ kind: "standalone", categoryId });
   }, [focusAddSignal, categoryId]);
 
@@ -431,9 +443,12 @@ export function CategoryGoals({
     if (!sheetTarget) sheetOpenedAt.current = Date.now();
   }
 
-  function openSheet(target: GoalChipTarget) {
+  function openSheet(target: GoalChipTarget, opener: HTMLElement | null = null) {
     flushEdits();
     markSheetOpened();
+    // A switch inside an open sheet has no new opener: keep the one that got
+    // us here (cleared once the sheet has fully closed).
+    if (opener) sheetReturnRef.current = opener;
     setChipMenuFor(null);
     setConfirmDeleteFor(null);
     setConfirmDeleteSubject(false);
@@ -533,9 +548,13 @@ export function CategoryGoals({
 
   /** Create (or reuse the untouched) "New heading" heading, then open its
    *  sheet in rename mode so it can be named in the same visit. */
-  function createGroup() {
+  function createGroup(opener: HTMLElement | null = null) {
     flushEdits();
     markSheetOpened();
+    // Only a day-view opener replaces the return target: the sheet's own
+    // "+ New heading" button unmounts on close, so keeping the original
+    // opener (the chip that opened the sheet) is the useful return.
+    if (opener) sheetReturnRef.current = opener;
     const existing = findUntouchedNewGroup(data, categoryId);
     const id = existing ? existing.id : actions.addGoalGroup(categoryId, "New heading");
     if (!id) return;
@@ -553,6 +572,7 @@ export function CategoryGoals({
   function renameGroupInSheet(group: GoalGroup) {
     flushEdits();
     markSheetOpened();
+    sheetReturnRef.current = chipPopReturnRef.current;
     groupCancelled.current = false;
     setGroupDraft(group.title);
     setChipMenuFor(null);
@@ -928,7 +948,7 @@ export function CategoryGoals({
         <button
           type="button"
           aria-label={`Open heading ${group.title}: ${progress.done} of ${progress.total} done`}
-          onClick={() => openSheet({ kind: "group", categoryId, groupId: group.id })}
+          onClick={(e) => openSheet({ kind: "group", categoryId, groupId: group.id }, e.currentTarget)}
           className="day-press flex min-h-11 w-full items-center gap-2 text-left"
         >
           <span className="min-w-0 truncate text-[13px] font-semibold text-ink">{group.title}</span>
@@ -947,7 +967,7 @@ export function CategoryGoals({
         )}
         {otherDayTasks > 0 && (
           <p className="px-1 pt-0.5 text-[11px] text-faint">
-            {otherDayTasks} more on other days
+            {otherDayTasksHint(otherDayTasks)}
           </p>
         )}
         <GoalAddField
@@ -980,7 +1000,7 @@ export function CategoryGoals({
         data-goal-popup
         data-popup-open="true"
       >
-        <p className="px-1 py-1 text-[13px] text-muted">
+        <p className="px-1 py-1 text-[13px] text-muted break-words [overflow-wrap:anywhere]">
           Delete &ldquo;{group.title}&rdquo;? Keep its items (its goals move out to this subject&rsquo;s goals
           and its tasks stay on the main day board) or delete them with it: its goals are deleted and its
           linked tasks{allLinkedTasks > 0 ? ` (${allLinkedTasks})` : ""} are also deleted from the
@@ -1049,7 +1069,7 @@ export function CategoryGoals({
         data-goal-popup
         data-popup-open="true"
       >
-        <p className="px-1 py-1 text-[13px] text-muted">
+        <p className="px-1 py-1 text-[13px] text-muted break-words [overflow-wrap:anywhere]">
           Delete &ldquo;{categoryName}&rdquo;? The subject will be archived — its goals and headings are
           kept, and you can restore it from Archive or with Undo. Its tasks keep showing on the day,
           under Inbox, while it is archived.
@@ -1092,7 +1112,7 @@ export function CategoryGoals({
           pressFire.current = IDLE_CHIP_PRESS;
           return;
         }
-        openSheet(chip.target);
+        openSheet(chip.target, chipRefs.current.get(chip.id) ?? null);
       }}
       onPointerDown={(e) => {
         lastPointerType.current = e.pointerType || null;
@@ -1410,7 +1430,7 @@ export function CategoryGoals({
                       )}
                       {otherDayTasks > 0 && (
                         <p className="px-1 pt-0.5 text-[11px] text-faint">
-                          {otherDayTasks} more on other days
+                          {otherDayTasksHint(otherDayTasks)}
                         </p>
                       )}
                     </>
@@ -1453,7 +1473,7 @@ export function CategoryGoals({
                 {groups.map((group) => groupSection(group))}
                 <button
                   type="button"
-                  onClick={createGroup}
+                  onClick={() => createGroup()}
                   className="day-press mt-2 flex min-h-11 w-full items-center px-1 text-left text-[13px] text-muted hover:text-ink"
                 >
                   + New heading
@@ -1476,7 +1496,7 @@ export function CategoryGoals({
             type="button"
             aria-label="New heading"
             data-inline-add-keep-tap
-            onClick={createGroup}
+            onClick={(e) => createGroup(e.currentTarget)}
             className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1"
           >
             <span className="goal-chip-pill flex w-8 items-center justify-center text-[16px] leading-none text-muted">
@@ -1517,7 +1537,7 @@ export function CategoryGoals({
                 groupDeleteConfirm(menuGroup)
               ) : chipMenuFor?.kind === "group" && menuGroup ? (
                 <div role="menu" aria-label={`Options for ${menuGroup.title}`}>
-                  <p className="px-3 py-1 text-[12px] font-semibold text-faint">{menuGroup.title}</p>
+                  <p className="px-3 py-1 text-[12px] font-semibold text-faint break-words [overflow-wrap:anywhere]">{menuGroup.title}</p>
                   <button
                     type="button"
                     role="menuitem"
@@ -1537,7 +1557,7 @@ export function CategoryGoals({
                 </div>
               ) : chipMenuFor?.kind === "standalone" ? (
                 <div role="menu" aria-label={`Options for ${categoryName}`}>
-                  <p className="px-3 py-1 text-[12px] font-semibold text-faint">{categoryName}</p>
+                  <p className="px-3 py-1 text-[12px] font-semibold text-faint break-words [overflow-wrap:anywhere]">{categoryName}</p>
                   {editingSubject ? (
                     <input
                       autoFocus

@@ -3,6 +3,7 @@ import {
   canUndoTaskLink,
   deleteGoalGroup,
   goalGroupDeleteSnapshot,
+  otherDayTasksHint,
   restoreGoalGroupDelete,
   tasksInGroupOnOtherDays,
 } from "./goals";
@@ -79,6 +80,12 @@ describe("GQ pass 3: other-day tasks stay visible as a hint", () => {
       ],
     };
     expect(tasksInGroupOnOtherDays(noisy.tasks, "g1", DAY)).toBe(1);
+  });
+
+  it("names the unit and pluralises the task and the day in the hint", () => {
+    expect(otherDayTasksHint(1)).toBe("1 more task on another day");
+    expect(otherDayTasksHint(2)).toBe("2 more tasks on other days");
+    expect(otherDayTasksHint(50)).toBe("50 more tasks on other days");
   });
 });
 
