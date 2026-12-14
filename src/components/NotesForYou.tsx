@@ -30,7 +30,7 @@ export function NotesList({ notes }: { notes: SharedNote[] }) {
       {notes.map((note) => {
         const stamp = formatNoteStamp(note.createdAt);
         return (
-          <div key={note.id} className="border-b border-line-2 py-2.5">
+          <div key={note.id} className="animate-fade border-b border-line-2 py-2.5">
             <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
               {note.text}
             </div>

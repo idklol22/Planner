@@ -66,7 +66,7 @@ export function ProfileSwitcher({
             aria-label={`View ${label}'s day`}
             aria-pressed={active}
             title={`View ${label}'s day`}
-            className="ui-press group flex h-11 min-h-11 w-11 min-w-11 items-center justify-center rounded-full transition-colors duration-[var(--motion-fast)] focus-visible:ring-2 focus-visible:ring-accent"
+            className="ui-press group flex h-11 min-h-11 w-11 min-w-11 items-center justify-center rounded-full transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-accent"
           >
             {/* The tap target stays 44px; the visible mark is a small, quiet dot. */}
             <span

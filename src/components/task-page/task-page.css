@@ -219,6 +219,9 @@
   z-index: 40;
   background: var(--color-canvas);
   border-top: 1px solid var(--color-line);
+  /* The safe-area padding swaps with the keyboard inset; glide it so the row
+     does not step by the home-indicator height in the same frame. */
+  transition: padding-bottom var(--motion-fast) var(--ease-out);
 }
 .keyboard-bar-row {
   display: grid;

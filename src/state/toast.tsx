@@ -105,7 +105,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={notify}>
       {children}
-      <div className="pointer-events-none toast-stack fixed left-1/2 z-[100] flex w-max min-w-[min(280px,calc(100vw-32px))] max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col-reverse items-stretch gap-2">
+      <div className="pointer-events-none toast-stack fixed left-1/2 z-[100] flex w-max min-w-[min(280px,calc(100vw-32px))] max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col-reverse items-stretch">
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onGone={onGone} />
         ))}

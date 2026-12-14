@@ -92,12 +92,33 @@
   position: static;
 }
 .bar-button {
-  transition: color var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+  transition:
+    background-color var(--motion-fast) var(--ease-ios),
+    color var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
 }
 .bar-button:active:not(:disabled) {
   opacity: 0.7;
   transform: scale(0.97);
   transition-duration: 0ms;
+}
+/* Done's column collapses (the horizontal counterpart of the row collapse)
+   instead of appearing/disappearing in one frame: the quick row's five 1fr
+   columns keep their width change on the base transition, so no label jumps
+   when the keyboard opens or closes. */
+.bar-done-slot {
+  display: grid;
+  grid-template-columns: 0fr;
+  min-width: 0;
+  transition: grid-template-columns var(--motion) var(--ease-out);
+}
+.bar-done-slot.is-open {
+  grid-template-columns: 1fr;
+}
+.bar-done-slot > * {
+  min-width: 0;
+  overflow: hidden;
 }
 
 /* ── Photos ───────────────────────────────────────────────────────────────

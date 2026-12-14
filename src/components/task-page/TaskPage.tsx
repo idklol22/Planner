@@ -257,7 +257,7 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
             onClick={goBack}
             aria-label="Back to day"
             title="Back (Esc)"
-            className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors hover:text-ink active:scale-90"
+            className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full text-muted transition-[color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-ink active:scale-90 active:duration-0"
           >
             <ArrowLeft size={20} />
           </button>

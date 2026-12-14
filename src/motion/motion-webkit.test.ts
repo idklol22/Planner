@@ -75,8 +75,10 @@ describe("WebKit-safe collapses", () => {
     const calendar = await css("./calendar.css");
     const block = rule(calendar, ".cal-block.is-closing");
     expect(block).toContain("pointer-events: none");
-    // The block fades/slides out (transform + opacity); it never animates height.
-    expect(block).toContain("animation: cal-fall");
+    // The block fades/slides out as a transition (interruptible on re-open);
+    // it never animates height.
+    expect(block).toContain("transition:");
+    expect(block).not.toContain("animation:");
     expect(block).not.toMatch(/\bheight\s*:/);
     expect(calendar).not.toMatch(/transition:\s*height/);
   });
@@ -114,5 +116,17 @@ describe("WebKit-safe collapses", () => {
     const row = rule(pages, ".row-shell.is-pre");
     expect(row).toContain("grid-template-rows: 0fr");
     expect(row).toContain("overflow: hidden");
+  });
+});
+
+describe("reduced motion", () => {
+  it("shortens durations, drops delays and stops infinite loops", async () => {
+    const styles = await css("../index.css");
+    expect(styles).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(styles).toContain("animation-duration: 0.01ms !important;");
+    expect(styles).toContain("animation-delay: 0ms !important;");
+    expect(styles).toContain("animation-iteration-count: 1 !important;");
+    expect(styles).toContain("transition-duration: 0.01ms !important;");
+    expect(styles).toContain("transition-delay: 0ms !important;");
   });
 });

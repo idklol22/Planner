@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { addDays, type ISODate } from "../domain/dates";
 import { nearestCategoryColor } from "../domain/palette";
-import { MOTION_MS, usePresence } from "../lib/motion";
+import { MOTION_MS, usePresence, usePresenceEntered } from "../lib/motion";
 import { useStore } from "../state/store";
 import { useSync } from "../state/sync";
 import { deadlinesForCategory } from "../sync/mirror-view";
@@ -39,14 +39,20 @@ export function DeadlinesCard({ date }: { date: ISODate }) {
   }, [date, configured, mirror, data.categories]);
 
   // The block rises in when deadlines appear and settles away when they leave.
-  // The closing animation uses --motion-fast; hold the block for exactly that.
+  // Both are transitions, so re-opening mid-exit continues from where it is.
   const presence = usePresence(groups.length > 0, MOTION_MS.fast);
+  const entered = usePresenceEntered(presence.mounted);
   if (!presence.mounted) return null;
 
   const subjectName = (id: string) => mirror.subjects.find((s) => s.id === id)?.name ?? "";
 
   return (
-    <section aria-label="Deadlines" className={`cal-block sheet-card mt-4 ${presence.closing ? "is-closing" : ""}`}>
+    <section
+      aria-label="Deadlines"
+      className={`cal-block sheet-card mt-4 ${
+        presence.closing ? "is-closing" : entered ? "" : "is-pre"
+      }`}
+    >
       <h2 className="px-1 text-[14px] font-semibold">Deadlines</h2>
       <div className="mt-2">
         {groups.map((group) => (

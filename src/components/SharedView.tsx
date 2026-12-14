@@ -441,9 +441,10 @@ export function SharedView({
                 </div>
               )}
 
-              {/* Keyed by the filter: switching tabs fades the list in on the
-                  fast token instead of swapping it abruptly (MO-01). */}
-              <section key={filter ?? "all"} className="page-block animate-fade mb-6">
+              {/* Keyed by the day and the filter: a date step or a tab switch
+                  fades the list in on the fast token instead of swapping it
+                  abruptly (MO-01). */}
+              <section key={`${date}:${filter ?? "all"}`} className="animate-fade mb-6">
                 <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
                   Tasks
                 </h2>

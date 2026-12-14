@@ -82,7 +82,8 @@ html[data-theme] .page-behind .sheet,
 html[data-theme] .page.is-moving .sheet,
 html[data-theme] .page.is-dragging .sheet,
 html[data-theme] .page.is-exiting .sheet,
-html[data-theme] .app-viewport[data-task-motion] .sheet {
+html[data-theme] .app-viewport[data-task-motion] .sheet,
+html[data-theme] .sheet[data-folding="true"] {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -152,6 +153,13 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
   grid-template-rows: 0fr;
   overflow: hidden;
   opacity: 0;
+  /* The mount fade must hand over to the exit transition from its current
+     opacity: a still-running enter animation would hold the row visible. */
+  animation: none;
+  /* Height eases out; the fade accelerates away like every other exit. */
+  transition:
+    grid-template-rows var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-in);
   /* Never let a collapsing row take a tap meant for the row that slid up. */
   pointer-events: none;
 }
@@ -182,7 +190,18 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 .chip-slot.is-exiting {
   grid-template-columns: 0fr;
   opacity: 0;
+  transition:
+    grid-template-columns var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-in);
   pointer-events: none;
+}
+/* First painted frames of a newly added chip: no width yet, so the row makes
+   room by growing instead of reflowing in one frame. Existing chips are not
+   flagged (useListExit marks only fresh ids). */
+.chip-slot.is-pre {
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition: none;
 }
 .collapse-inner,
 .row-shell > * {
@@ -269,9 +288,15 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-ink) 22%, transparent);
   pointer-events: none;
+  /* Same feedback as the calendar grabber: the pill is a press target too. */
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
 }
 .sheet-drag-handle:active .sheet-drag-pill {
   background: color-mix(in srgb, var(--color-ink) 42%, transparent);
+  transform: scaleX(1.18);
+  transition-duration: 0ms;
 }
 @media (min-width: 768px) {
   .sheet-drag-handle {
@@ -322,6 +347,10 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 .toast-slot > * {
   min-height: 0;
   overflow: hidden;
+  /* The stack's spacing lives inside the collapsing slot (not as a flex gap):
+     it shrinks and clips with the slot, so the toasts above do not step by
+     the gap when the leaving one unmounts. */
+  padding-top: 8px;
 }
 .toast-card {
   --toast-lift: 0 12px 32px rgb(0 0 0 / 0.32);
@@ -424,7 +453,10 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 /* Large title under a quiet accent back chevron. */
 .page-back {
   margin-left: 2px;
-  transition: opacity var(--motion-fast) linear;
+  /* Transform too: this rule overrides .ui-press's transition. */
+  transition:
+    opacity var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
 }
 .page-title {
   margin-top: -2px;
@@ -543,7 +575,13 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 .habit-day {
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-ink) 6%, transparent);
-  transition: background-color var(--motion-fast) var(--ease-ios), color var(--motion-fast) var(--ease-ios);
+  /* Includes the press transform: this rule overrides .ui-press's transition,
+     so leaving transform out snapped the chip back on release. */
+  transition:
+    background-color var(--motion-fast) var(--ease-ios),
+    color var(--motion-fast) var(--ease-ios),
+    transform var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out);
 }
 .habit-day.is-on {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);

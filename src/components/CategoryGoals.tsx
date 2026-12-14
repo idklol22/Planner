@@ -1338,8 +1338,8 @@ function GoalRows({ goals, render }: { goals: CategoryGoal[]; render: (goal: Cat
   const rows = useListExit(goals);
   return (
     <ul>
-      {rows.map(({ item: goal, exiting }) => (
-        <li key={goal.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+      {rows.map(({ item: goal, exiting, entering }) => (
+        <li key={goal.id} className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}>
           {render(goal)}
         </li>
       ))}
@@ -1353,8 +1353,8 @@ function ChipRows({ chips, render }: { chips: GoalChip[]; render: (chip: GoalChi
   const rows = useListExit(chips);
   return (
     <>
-      {rows.map(({ item: chip, exiting }) => (
-        <span key={chip.id} className={`chip-slot ${exiting ? "is-exiting" : ""}`}>
+      {rows.map(({ item: chip, exiting, entering }) => (
+        <span key={chip.id} className={`chip-slot ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}>
           {render(chip)}
         </span>
       ))}

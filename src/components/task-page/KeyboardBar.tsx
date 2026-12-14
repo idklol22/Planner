@@ -273,11 +273,18 @@ export function KeyboardBar({
             </span>
             <span className="bar-button-label">Heading</span>
           </BarButton>
-          {keyboard > 0 && (
+          {/* Always mounted: its column collapses instead of popping, so the
+              five quick columns never resize in one frame when the keyboard
+              opens or closes. */}
+          <span
+            className={`bar-done-slot ${keyboard > 0 ? "is-open" : ""}`}
+            inert={keyboard === 0}
+            aria-hidden={keyboard === 0}
+          >
             <BarButton label="Done" onAction={() => editor.blur()} className="bar-done">
               Done
             </BarButton>
-          )}
+          </span>
         </div>
       </div>
     </div>

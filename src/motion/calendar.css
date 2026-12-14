@@ -202,26 +202,34 @@
     transform: translate3d(0, 0, 0);
   }
 }
-@keyframes cal-fall {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0);
-  }
-}
 /* `backwards`, not `both`: the rise ends on the resting style, so no permanent
-   transform is left behind to re-anchor fixed descendants. */
-.cal-block {
+   transform is left behind to re-anchor fixed descendants. Used by blocks that
+   re-mount on content change (the week summary); Deadlines uses the
+   interruptible transition below instead. */
+.cal-block.cal-rise {
   animation: cal-rise var(--motion-sheet) var(--ease-out) backwards;
 }
+/* Deadlines enter/exit as TRANSITIONS from `.is-pre` / to `.is-closing`, so a
+   re-open mid-exit reverses from the current transform/opacity instead of
+   snapping back from a cancelled keyframe. */
+.cal-block {
+  transition:
+    opacity var(--motion-sheet) var(--ease-out),
+    transform var(--motion-sheet) var(--ease-out);
+}
+.cal-block.is-pre {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+  transition: none;
+}
 .cal-block.is-closing {
-  /* Fade/slide away over the fast token (presence unmounts the block when
-     it finishes); taps pass through from the first closing frame. `both`
-     holds the faded end state until the unmount. */
-  animation: cal-fall var(--motion-fast) var(--ease-in) both;
+  /* The exit runs on the fast token (presence holds the block for exactly
+     that); taps pass through from the first closing frame. */
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+  transition:
+    opacity var(--motion-fast) var(--ease-in),
+    transform var(--motion-fast) var(--ease-in);
   pointer-events: none;
 }
 

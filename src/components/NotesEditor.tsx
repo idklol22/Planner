@@ -167,7 +167,7 @@ export function NoteEditor({ task }: { task: Task }) {
                   placeholder={
                     "Write notes in Markdown…\n\n- [ ] nested tasks\n$x^2$ inline math, $$blocks$$\n[[wikilinks]] and pasted images"
                   }
-                  className="min-h-[16rem] w-full resize-y rounded-xl border border-line bg-canvas p-4 font-mono text-[16px] leading-7 text-ink outline-none transition-colors placeholder:text-faint focus:border-ink/40"
+                  className="min-h-[16rem] w-full resize-y rounded-xl border border-line bg-canvas p-4 font-mono text-[16px] leading-7 text-ink outline-none transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] placeholder:text-faint focus:border-ink/40"
                 />
               ) : (
                 <div className="md-preview min-h-[16rem] rounded-xl border border-line bg-canvas p-5">
@@ -196,7 +196,7 @@ export function NoteEditor({ task }: { task: Task }) {
                         />
                         <button
                           onClick={() => actions.removeImage(task.id, image.id)}
-                          className="absolute -right-1.5 -top-1.5 rounded-full border border-line-2 bg-surface-2 p-1.5 text-muted opacity-0 shadow-lg transition-opacity group-hover:opacity-100 hover:text-rose"
+                          className="absolute -right-1.5 -top-1.5 rounded-full border border-line-2 bg-surface-2 p-1.5 text-muted opacity-0 shadow-lg transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover:opacity-100 hover:text-rose"
                           title="Remove image"
                         >
                           <Trash2 size={12} />

@@ -231,6 +231,16 @@ describe("wiring (source)", () => {
     expect(page).not.toContain("QUICK_BAR_HEIGHT");
   });
 
+  it("collapses Done's column instead of resizing the quick row in one frame", () => {
+    const bar = read("./KeyboardBar.tsx");
+    const css = read("../../motion/composer.css");
+    expect(bar).toContain("bar-done-slot");
+    expect(bar).toContain("inert={keyboard === 0}");
+    expect(css).toContain(".bar-done-slot");
+    expect(css).toMatch(/\.bar-done-slot\.is-open\s*\{[^}]*grid-template-columns:\s*1fr/);
+    expect(css).toMatch(/\.bar-done-slot\s*\{[^}]*transition:\s*grid-template-columns/);
+  });
+
   it("keeps editor focus when '+ Task' is tapped, capturing the cursor first", () => {
     const bar = read("./KeyboardBar.tsx");
     const page = read("./TaskPage.tsx");

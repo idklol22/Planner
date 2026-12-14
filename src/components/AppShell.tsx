@@ -231,9 +231,12 @@ export function AppShell() {
   const dayActive = useDeferredValue(!page && !onTask);
 
   // The day underneath is parallaxed while a page is pushed or popped. will-change is only set for that long.
+  // The page is re-flagged on every direction change too: re-opening during the pop must keep its opaque
+  // moving background until it has slid back in (the initial push is flagged on mount as well).
   useLayoutEffect(() => {
     if (!presence.mounted) return;
     flagMoving(behindRef.current, MOTION_MS.sheet);
+    flagMoving(pageRef.current, MOTION_MS.sheet);
   }, [presence.mounted, presence.closing]);
   useEffect(() => {
     // The drag leaves its last position behind as the pop's starting point; clear it once the page is gone.

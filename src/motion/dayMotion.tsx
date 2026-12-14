@@ -36,7 +36,10 @@ export function useEnteringIds(ids: readonly string[]): ReadonlySet<string> {
   });
   const signature = ids.join("\u0000");
   if (signature !== state.current.signature) {
-    const fresh = ids.filter((id) => !state.current.ids.has(id) && !moving.has(id));
+    // The first layout is the baseline, not a batch of new rows: a day change
+    // remounts the list and the whole list slide already covers it.
+    const first = state.current.signature === "\u0000initial";
+    const fresh = first ? [] : ids.filter((id) => !state.current.ids.has(id) && !moving.has(id));
     state.current = { signature, ids: new Set(ids), entering: new Set(fresh) };
   }
   return state.current.entering;
@@ -180,6 +183,10 @@ export function useFlipRows(ids: readonly string[]) {
     (id: string) => (node: HTMLElement | null) => {
       if (node) nodes.current.set(id, node);
       else {
+        // The same id can exist twice for a moment (an exiting copy in one
+        // list while its live copy mounts in another). Only release the id
+        // when the stored node is really gone, never the newer copy.
+        if (nodes.current.get(id)?.isConnected) return;
         nodes.current.delete(id);
         inflight.current.get(id)?.cancel();
         inflight.current.delete(id);

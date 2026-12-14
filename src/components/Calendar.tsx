@@ -284,7 +284,7 @@ function CalendarPage({
   } | null>(null);
   const suppressClick = useRef(false);
   const prev = useRef(dates);
-  const run = useRef({ token: 0, busy: false, timer: 0, committing: false });
+  const run = useRef({ token: 0, busy: false, timer: 0, committing: false, end: null as ((e: TransitionEvent) => void) | null });
   const onPagingRef = useRef(onPaging);
   onPagingRef.current = onPaging;
 
@@ -314,6 +314,9 @@ function CalendarPage({
       const r = run.current;
       const token = ++r.token;
       window.clearTimeout(r.timer);
+      // An interrupted slide's listener would otherwise stay on the track
+      // forever (its token is stale, so it can never remove itself).
+      if (r.end) el?.removeEventListener("transitionend", r.end);
       r.busy = true;
       setX(dx, ms);
       let fired = false;
@@ -322,12 +325,14 @@ function CalendarPage({
         fired = true;
         window.clearTimeout(r.timer);
         el?.removeEventListener("transitionend", onEnd);
+        if (r.end === onEnd) r.end = null;
         r.busy = false;
         done();
       };
       const onEnd = (e: TransitionEvent) => {
         if (e.target === el && e.propertyName === "transform") fin();
       };
+      r.end = onEnd;
       el?.addEventListener("transitionend", onEnd);
       r.timer = window.setTimeout(fin, ms > 0 ? ms + 80 : 0);
     },
@@ -384,6 +389,8 @@ function CalendarPage({
   useEffect(
     () => () => {
       window.clearTimeout(run.current.timer);
+      if (run.current.end) trackRef.current?.removeEventListener("transitionend", run.current.end);
+      run.current.end = null;
       run.current.token++;
     },
     [],
@@ -611,6 +618,7 @@ export function Calendar({
     token: 0,
     busy: false,
     timer: 0,
+    end: null as ((e: TransitionEvent) => void) | null,
   });
 
   const measure = useCallback(() => {
@@ -686,6 +694,10 @@ export function Calendar({
     const f = fold.current;
     f.visualP = f.layoutP;
     f.busy = false;
+    const sheet = getSheet();
+    // An interrupted settle's listener is stale forever otherwise.
+    if (f.end) sheet?.removeEventListener("transitionend", f.end);
+    f.end = null;
     const pages = pagesRef.current;
     if (pages) delete pages.dataset.fold;
     for (const page of [weekPageRef.current, monthPageRef.current]) {
@@ -699,7 +711,6 @@ export function Calendar({
       el.style.transform = "";
       el.style.transition = "";
     }
-    const sheet = getSheet();
     if (sheet) delete sheet.dataset.folding;
   }, [movers, getSheet]);
 
@@ -714,12 +725,15 @@ export function Calendar({
       setTransitions(ms);
       paint(toP);
       const sheet = getSheet();
+      // Reversing mid-settle must not leave the previous listener behind.
+      if (f.end) sheet?.removeEventListener("transitionend", f.end);
       let fired = false;
       const fin = () => {
         if (fired || token !== f.token) return;
         fired = true;
         window.clearTimeout(f.timer);
         sheet?.removeEventListener("transitionend", onEnd);
+        if (f.end === onEnd) f.end = null;
         f.busy = false;
         const target: CalendarMode = toP >= 0.5 ? "month" : "week";
         if (target !== modeRef.current) flushSync(() => onModeRef.current(target));
@@ -729,6 +743,7 @@ export function Calendar({
       const onEnd = (e: TransitionEvent) => {
         if (e.target === sheet && e.propertyName === "transform") fin();
       };
+      f.end = onEnd;
       sheet?.addEventListener("transitionend", onEnd);
       f.timer = window.setTimeout(fin, ms > 0 ? ms + 80 : 0);
     },

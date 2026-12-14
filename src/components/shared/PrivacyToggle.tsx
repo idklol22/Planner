@@ -61,7 +61,7 @@ export function PrivacyToggle({
               app's existing short spring motion (ui-switch-knob). */}
           <span
             aria-hidden
-            className={`absolute inset-x-0 inset-y-2.5 rounded-full transition-colors ${shared ? "bg-accent" : "bg-ink/15"}`}
+            className={`absolute inset-x-0 inset-y-2.5 rounded-full transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] ${shared ? "bg-accent" : "bg-ink/15"}`}
           />
           <span
             aria-hidden

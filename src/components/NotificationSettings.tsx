@@ -29,7 +29,7 @@ function Switch({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-7 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${checked ? "bg-accent" : "bg-ink/10"}`}
+        className={`relative inline-flex h-7 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${checked ? "bg-accent" : "bg-ink/10"}`}
       >
         <span
           className={`ui-switch-knob inline-block h-[22px] w-[22px] rounded-full bg-surface-3 shadow-sm ${checked ? "translate-x-4" : "translate-x-0"}`}
