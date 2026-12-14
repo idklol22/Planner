@@ -274,6 +274,9 @@ export function AppShell() {
       // An open menu/popover owns the keyboard: its capture handler closes it on
       // Escape, and arrows/letters belong to the menu, not to the day beneath.
       if (hasOpenPopup()) return;
+      // A dialog (goal sheet, habit editor, task panel…) owns the keyboard too:
+      // day shortcuts must not change the day, open a field or reorder behind it.
+      if (document.querySelector('[role="dialog"]')) return;
       if (e.key === "Escape") {
         // A full-screen sheet (e.g. the habit editor) owns Escape while it is open.
         if (page && !document.querySelector('[role="dialog"]')) setPage(null);

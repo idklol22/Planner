@@ -85,22 +85,20 @@ export function isGoalGroupExpanded(group: GoalGroup): boolean {
   return group.collapsed !== true;
 }
 
-/** Live group ids, for orphan-link pruning. */
-export function liveGoalGroupIds(data: AppData): Set<string> {
-  return new Set((data.goalGroups ?? []).filter(liveGroup).map((g) => g.id));
-}
-
 /**
- * Clear links that point at a group that does not (live) exist on this device.
+ * Clear links that cannot be rendered on this device: the group does not
+ * (live) exist here, or it belongs to another subject than the linked record.
  * Groups are local-only, so a task synced from the other device may carry a
  * `goalGroupId` for a group that was never created here (review 8): without
  * this its only unlink control (inside a rendered group) is unreachable.
- * Goals in an orphaned group become standalone again instead of stranded.
+ * A link to a live group of a different subject is just as stranded: the
+ * heading lists only its own subject's records, while the standalone lists
+ * exclude anything carrying a group link. Goals in such a group become
+ * standalone again instead of stranded.
  * Pure; same object when nothing is orphaned. */
 export function pruneOrphanGoalGroupLinks(data: AppData): AppData {
-  const liveIds = liveGoalGroupIds(data);
-  const taskOrphan = (t: Task) => !!t.goalGroupId && !liveIds.has(t.goalGroupId);
-  const goalOrphan = (g: CategoryGoal) => !!g.groupId && !liveIds.has(g.groupId);
+  const taskOrphan = (t: Task) => !!t.goalGroupId && !resolveGoalGroupLink(data, t.categoryId, t.goalGroupId);
+  const goalOrphan = (g: CategoryGoal) => !!g.groupId && !resolveGoalGroupLink(data, g.categoryId, g.groupId);
   if (!data.tasks.some(taskOrphan) && !data.goals.some(goalOrphan)) return data;
   return {
     ...data,
@@ -143,6 +141,28 @@ export function resolveGoalGroupLink(
   if (!groupId || !categoryId) return undefined;
   const group = goalGroupById(data.goalGroups, groupId);
   return group && group.categoryId === categoryId ? group.id : undefined;
+}
+
+/**
+ * Keep a task's heading link only while it can be rendered: the heading must
+ * be live and belong to the task's own subject. A category change (edit, drag
+ * to another day section, or a synced row) would otherwise leave the task
+ * listed under a foreign heading and counted in its progress, while its board
+ * row sits in another subject. Pure; the same object when the link is fine.
+ */
+export function reconcileGoalGroupLink(data: AppData, task: Task): Task {
+  const link = resolveGoalGroupLink(data, task.categoryId, task.goalGroupId);
+  if ((task.goalGroupId ?? undefined) === link) return task;
+  return { ...task, goalGroupId: link };
+}
+
+/**
+ * Whether an Undo of an unlink may relink: the task still exists, is live and
+ * has not been linked elsewhere since the toast appeared. Undo must never
+ * clobber a newer link the user made in the meantime. Pure.
+ */
+export function canRestoreTaskLink(task: Task | undefined, groupId: string | null | undefined): boolean {
+  return !!groupId && !!task && !task.deletedAt && !task.archivedAt && !task.goalGroupId;
 }
 
 /** Restore one deleted goal from its pre-delete snapshot (review 6 undo).
@@ -226,7 +246,14 @@ export function restoreGoalGroupDelete(
   ): T[] => {
     const current = list.find((x) => x.id === item.id);
     if (!current) {
-      const restored = { ...item, ...link, deletedAt: undefined, updatedAt: now } as T & { updatedAt: string };
+      const restored = {
+        ...item,
+        ...link,
+        deletedAt: undefined,
+        // Never regress a stamp: the snapshot may be newer than `now` when
+        // another device's clock was ahead (hub last-write-wins).
+        updatedAt: newerStamp(now, item.updatedAt ?? ""),
+      } as T & { updatedAt: string };
       return [...list, restored];
     }
     const restored = {
@@ -256,7 +283,14 @@ export function restoreGoalGroupDelete(
   for (const t of snapshot.tasks) {
     next = { ...next, tasks: revive(next.tasks, t, { goalGroupId: t.goalGroupId } as Partial<Task>) };
   }
-  return next;
+  // A task moved to another subject between the delete and the Undo must not
+  // get its old heading link back (it would be listed under a foreign subject
+  // and counted in its progress). Goals above are re-homed with their heading,
+  // so their link stays valid; a task's subject is not ours to change.
+  return {
+    ...next,
+    tasks: next.tasks.map((t) => (t.goalGroupId ? reconcileGoalGroupLink(next, t) : t)),
+  };
 }
 
 export interface GoalGroupProgress {
@@ -373,6 +407,20 @@ export function reorderedIds(open: CategoryGoal[], id: string, toIndex: number):
   ids.splice(from, 1);
   ids.splice(Math.max(0, Math.min(ids.length, toIndex)), 0, id);
   return ids;
+}
+
+/**
+ * Apply a display order (the ids in their new order) to a goal list: a goal
+ * that lands on a different index takes that index as its order and a stamp
+ * that never regresses. Goals not listed are untouched, and unchanged goals
+ * keep their object identity. Pure.
+ */
+export function applyGoalOrder(goals: CategoryGoal[], ids: string[], now: string): CategoryGoal[] {
+  return goals.map((g) => {
+    const index = ids.indexOf(g.id);
+    if (index === -1 || index === g.order) return g;
+    return { ...g, order: index, updatedAt: newerStamp(now, g.updatedAt) };
+  });
 }
 
 const nextOrder = (orders: number[]): number => orders.reduce((m, o) => Math.max(m, o + 1), 0);

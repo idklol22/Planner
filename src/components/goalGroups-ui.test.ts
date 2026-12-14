@@ -24,7 +24,11 @@ describe("goal groups UI (GG-01 + review fixes, GR-01 chips)", () => {
   it("grouped tasks toggle the shared task object and open its page", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain("actions.toggleTask(task.id)");
-    expect(goals).toContain("onClick={() => openTask(task.id)}");
+    // Opening a task closes the sheet first: the portalled sheet would cover
+    // the task page (it paints above #root) and keep its focus trap.
+    expect(goals).toContain("onClick={() => openTaskFromSheet(task.id)}");
+    expect(goals).toContain("function openTaskFromSheet(id: string) {");
+    expect(goals).toContain("closeForTaskNavigation();");
     expect(goals).toContain("actions.moveTaskToGoalGroup(task.id, null)");
   });
 
@@ -112,7 +116,9 @@ describe("goal groups UI (GG-01 + review fixes, GR-01 chips)", () => {
     expect(field).toContain("reduceDraft");
     expect(field).toContain("emptyDraft");
     expect(field).toContain("useKeyboardInset");
-    expect(field).toContain('if (keyboard > 0) inputRef.current?.scrollIntoView({ block: "center"');
+    // Only the focused field scrolls: one field per heading shares the inset.
+    expect(field).toContain("if (keyboard > 0 && document.activeElement === inputRef.current) {");
+    expect(field).toContain('inputRef.current?.scrollIntoView({ block: "center", inline: "nearest" })');
     // Submit must scroll back into view, not just focus with preventScroll.
     const submit = /function submit\(\) \{([\s\S]*?)\n  \}/.exec(field)?.[1] ?? "";
     expect(submit).toContain("scrollToField()");

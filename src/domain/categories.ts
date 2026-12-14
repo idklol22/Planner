@@ -35,6 +35,18 @@ export function countCategoryTasks(data: AppData, id: string): number {
   return categoryTaskIds(data, id).size;
 }
 
+/** Live goals and headings that a category delete also tombstones, so the
+ *  confirmation can say what goes with the subject. Pure. */
+export function countCategoryGoalItems(
+  data: AppData,
+  id: string,
+): { goals: number; headings: number } {
+  return {
+    goals: data.goals.filter((g) => g.categoryId === id && !g.deletedAt).length,
+    headings: (data.goalGroups ?? []).filter((g) => g.categoryId === id && !g.deletedAt).length,
+  };
+}
+
 /**
  * Soft-delete a category and clean up every reference to it. Pure: returns a
  * NEW AppData, or the very same object when the category is missing/already

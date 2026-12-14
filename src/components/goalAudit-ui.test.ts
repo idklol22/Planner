@@ -17,7 +17,9 @@ describe("goal audit pass 1 UI", () => {
   it("gives the sheet's Out an Undo that relinks the task into its heading", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain('notify("Removed from heading"');
-    expect(goals).toContain("if (link) actions.moveTaskToGoalGroup(task.id, link)");
+    // Undo only while the task is still unlinked: a newer link must win.
+    expect(goals).toContain("canRestoreTaskLink(current, link)");
+    expect(goals).toContain("actions.moveTaskToGoalGroup(task.id, link)");
   });
 
   it("confirms every goal move with a toast naming the destination", async () => {
@@ -30,7 +32,7 @@ describe("goal audit pass 1 UI", () => {
 
   it("buzzes on a goal tick exactly like a task tick, and checks a completed chip", async () => {
     const goals = await source("./CategoryGoals.tsx");
-    expect(goals).toContain('import { success } from "../lib/haptics";');
+    expect(goals).toContain('import { success, tap } from "../lib/haptics";');
     expect(goals).toContain("if (isOpen) success();");
     expect(goals).toContain("chip.done === chip.total");
     const shared = await source("./SharedView.tsx");

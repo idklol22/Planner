@@ -28,6 +28,17 @@ export function chipClickSuppressed(fire: ChipPressFire, chipId: string, now: nu
 }
 
 /**
+ * Re-arm the suppression window when the finger/button is released. The menu
+ * opens 500ms into the hold, but the trailing click only comes at release: a
+ * hold longer than the window would otherwise leave it unsuppressed and the
+ * click would open the sheet behind the just-opened menu. Other chips (and an
+ * idle latch) are returned untouched. Pure.
+ */
+export function refreshedChipPress(fire: ChipPressFire, chipId: string, now: number): ChipPressFire {
+  return fire.chipId === chipId ? { ...fire, firedAt: now } : fire;
+}
+
+/**
  * A context menu stands in for a long-press only on touch/pen. A mouse
  * right-click or the keyboard context-menu key must not arm the click
  * suppression latch: the activation that follows them (Enter, a screen-reader

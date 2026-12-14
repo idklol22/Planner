@@ -20,9 +20,11 @@ import {
   moveGoalToSubject as moveGoalToSubjectData,
   moveTaskToGoalGroup as moveTaskToGoalGroupData,
   pruneOrphanGoalGroupLinks,
+  reconcileGoalGroupLink,
   resolveGoalGroupLink,
   restoreGoal as restoreGoalData,
   restoreGoalGroupDelete,
+  applyGoalOrder,
   type GoalGroupDeleteMode,
   type GoalGroupDeleteSnapshot,
 } from "../domain/goals";
@@ -572,7 +574,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return id;
       },
       updateTask(id, patch) {
-        update((d) => mapTask(d, id, (task) => ({ ...task, ...patch })));
+        update((d) =>
+          mapTask(d, id, (task) => {
+            const next = { ...task, ...patch };
+            // A subject change can strand a heading link: the heading lists
+            // only its own subject's tasks. Repair it in the same write.
+            return "categoryId" in patch ? reconcileGoalGroupLink(d, next) : next;
+          }),
+        );
       },
       toggleTask(id) {
         update((d) =>
@@ -589,7 +598,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((d) => {
           const live = new Set(activeCategories(d.categories).map((c) => c.id));
           const tasks = moveTaskData(d.tasks, id, categoryId, index, nowISO(), live);
-          return tasks === d.tasks ? d : { ...d, tasks };
+          if (tasks === d.tasks) return d;
+          // A dragged task can change subject: keep its heading link only
+          // when the heading still belongs to the new subject.
+          return {
+            ...d,
+            tasks: tasks.map((t) => (t.id === id ? reconcileGoalGroupLink(d, t) : t)),
+          };
         });
       },
       moveTaskToDay(id, date) {
@@ -938,16 +953,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((d) => mapGoal(d, id, (g) => ({ ...g, title: clean })));
       },
       reorderGoals(ids) {
-        update((d) => {
-          const stamp = nowISO();
-          return {
-            ...d,
-            goals: d.goals.map((g) => {
-              const idx = ids.indexOf(g.id);
-              return idx === -1 || idx === g.order ? g : { ...g, order: idx, updatedAt: stamp };
-            }),
-          };
-        });
+        update((d) => ({ ...d, goals: applyGoalOrder(d.goals, ids, nowISO()) }));
       },
       achieveGoal(id) {
         update((d) => mapGoal(d, id, (g) => ({ ...g, achievedAt: g.achievedAt ?? nowISO() })));

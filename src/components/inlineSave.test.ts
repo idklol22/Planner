@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   commitDraft,
   emptyDraft,
+  isComposingKey,
   outsideTapDecision,
   reduceDraft,
   resolveInlineSave,
@@ -168,5 +169,18 @@ describe("resolveInlineSave", () => {
   it("saves trimmed text once and blocks the blur that follows Enter", () => {
     expect(resolveInlineSave("  Walk  ", false)).toEqual({ value: "Walk", blocked: true });
     expect(resolveInlineSave("Walk", true)).toEqual({ value: null, blocked: true });
+  });
+});
+
+describe("isComposingKey", () => {
+  it("defers to an active IME composition", () => {
+    expect(isComposingKey({ nativeEvent: { isComposing: true } })).toBe(true);
+    // Older WebViews report no isComposing but use keyCode 229.
+    expect(isComposingKey({ keyCode: 229 })).toBe(true);
+  });
+
+  it("lets a normal key through", () => {
+    expect(isComposingKey({ nativeEvent: { isComposing: false }, keyCode: 13 })).toBe(false);
+    expect(isComposingKey({})).toBe(false);
   });
 });

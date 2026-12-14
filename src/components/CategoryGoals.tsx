@@ -5,6 +5,7 @@ import { todayISO, type ISODate } from "../domain/dates";
 import {
   achievedGoals,
   achievedGoalsInGroup,
+  canRestoreTaskLink,
   findUntouchedNewGroup,
   goalChipsForCategory,
   goalGroupById,
@@ -20,19 +21,31 @@ import {
 } from "../domain/goals";
 import type { CategoryGoal, GoalGroup } from "../domain/model";
 import { activeCategories } from "../domain/tasks";
-import { success } from "../lib/haptics";
+import { success, tap } from "../lib/haptics";
 import { MOTION_MS, usePresence } from "../lib/motion";
 import { useOutsideBlur } from "../lib/outsideBlur";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { GoalAddField } from "./GoalAddField";
-import { IDLE_CHIP_PRESS, chipClickSuppressed, contextMenuArmsSuppression, type ChipPressFire } from "./chipPress";
+import {
+  IDLE_CHIP_PRESS,
+  chipClickSuppressed,
+  contextMenuArmsSuppression,
+  refreshedChipPress,
+  type ChipPressFire,
+} from "./chipPress";
 import { placeChipPopover } from "./chipPopover";
+import { isComposingKey } from "./inlineSave";
 import { useDialogFocus } from "./shared/dialogFocus";
 import { TaskCheck, TaskMark } from "./TaskMark";
 
 /** Hold a chip this long for its rename/delete menu (GR-01). */
 const CHIP_LONG_PRESS_MS = 500;
+
+/** Ignore a backdrop tap this soon after a sheet opens: a double-tap on the
+ *  chip would otherwise open the sheet with the first tap and close it with
+ *  the second before it is even seen. */
+const SHEET_DOUBLE_TAP_MS = 350;
 
 /** The day-view chip id a target's button carries (`data-goal-chip`). */
 function chipIdForTarget(target: GoalChipTarget): string {
@@ -76,10 +89,11 @@ export function CategoryGoals({
   focusAddSignal?: number;
   onOpenTask?: (id: string) => void;
 }) {
-  const { data, actions } = useStore();
+  const { data, actions, getData } = useStore();
   const notify = useToast();
   const rootRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const sheetScrollRef = useRef<HTMLDivElement>(null);
   const displayDate = date ?? todayISO();
   const [showDone, setShowDone] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -104,6 +118,16 @@ export function CategoryGoals({
   const [shownSheet, setShownSheet] = useState<GoalChipTarget | null>(null);
   const sheetPresence = usePresence(!!sheetTarget, MOTION_MS.base);
   if (sheetTarget && sheetTarget !== shownSheet) setShownSheet(sheetTarget);
+  /** When the sheet last opened from closed, for the double-tap guard. */
+  const sheetOpenedAt = useRef(0);
+  // Scroll content is remounted per bucket: a draft typed in heading A must
+  // commit to A (not ride along when B replaces it inside the closing sheet),
+  // and a new bucket starts at the top instead of the old scroll offset.
+  const sheetTargetKey = shownSheet
+    ? shownSheet.kind === "group"
+      ? `group:${shownSheet.groupId}`
+      : `standalone:${categoryId}`
+    : "";
   const [chipMenuFor, setChipMenuFor] = useState<GoalChipTarget | null>(null);
   const [confirmDeleteSubject, setConfirmDeleteSubject] = useState(false);
   const pressTimer = useRef<number | null>(null);
@@ -124,7 +148,7 @@ export function CategoryGoals({
   const [chipPopPos, setChipPopPos] = useState({ top: 0, left: 0, above: false });
   const chipPopAnchoredConfirm =
     !!confirmDeleteFor && !(sheetTarget?.kind === "group" && sheetTarget.groupId === confirmDeleteFor);
-  const chipPopOpen = !sheetTarget && (!!chipMenuFor || chipPopAnchoredConfirm);
+  const chipPopOpen = !sheetPresence.mounted && (!!chipMenuFor || chipPopAnchoredConfirm);
   useLayoutEffect(() => {
     if (!chipPopOpen) return;
     const place = () => {
@@ -161,20 +185,26 @@ export function CategoryGoals({
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
     window.visualViewport?.addEventListener("resize", place);
+    // The visual viewport also *scrolls* (offsetTop changes) when iOS slides the
+    // page under the keyboard without resizing it; the anchor moved on screen.
+    window.visualViewport?.addEventListener("scroll", place);
     return () => {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
       window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [chipPopOpen, chipMenuFor, confirmDeleteFor, confirmDeleteSubject, editingSubject]);
-  // Trap Tab in the sheet and return focus to the chip that opened it. Focus
-  // lands on the sheet container itself (review 4), not the first control.
-  useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef);
   // Same trap for the chip popover: without it Tab walked the page behind the
   // menu while the menu claimed the screen. Focus lands on the popover
   // container and returns to the chip that opened it (not to `body`, which is
-  // where a touch long-press leaves focus).
+  // where a touch long-press leaves focus). Declared before the sheet's trap so
+  // that when a chip opens the sheet, the popover's cleanup (focus back to the
+  // chip) runs first and the sheet's focus wins.
   useDialogFocus(chipPopOpen, chipPopRef, chipPopRef, chipPopReturnRef);
+  // Trap Tab in the sheet. Focus lands on the sheet container itself
+  // (review 4), not the first control.
+  useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef);
 
   const category = data.categories.find((c) => c.id === categoryId && !c.deletedAt);
   const categoryName = category?.name ?? "Goals";
@@ -255,7 +285,7 @@ export function CategoryGoals({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [shownSheet, anyPopupOpen, editing, hasGoalContent]);
+  }, [shownSheet, anyPopupOpen, editing, editingGroup, editingSubject, hasGoalContent]);
 
   // Header "Add goal" (focusAddSignal): open the subject sheet and focus its
   // persistent add field. Declared after useDialogFocus so the field wins
@@ -266,7 +296,9 @@ export function CategoryGoals({
     if (!focusAddSignal) return;
     pendingFocusAdd.current = true;
     setAddRevealed(true);
-    setSheetTarget({ kind: "standalone", categoryId });
+    // Same reset as any other sheet switch: an in-progress rename is saved
+    // instead of being left set behind the new target's header.
+    openSheet({ kind: "standalone", categoryId });
   }, [focusAddSignal, categoryId]);
 
   useEffect(() => {
@@ -281,8 +313,43 @@ export function CategoryGoals({
     }
   }, [sheetTarget, categoryId]);
 
-  // Rename input: focus, select its text, scroll into view whenever editing starts.
-  useLayoutEffect(() => {
+  // A heading confirmation opens at the top of the scroll area; if the list was
+  // scrolled down it would open off-screen and read as "nothing happened".
+  useEffect(() => {
+    if (!confirmDeleteFor || !sheetScrollRef.current) return;
+    sheetScrollRef.current.scrollTop = 0;
+  }, [confirmDeleteFor]);
+
+  // A goal's options menu expands below its row: keep it above the keyboard.
+  useEffect(() => {
+    if (!goalMenuFor) return;
+    sheetScrollRef.current
+      ?.querySelector(`[data-goal-options="${CSS.escape(goalMenuFor)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [goalMenuFor]);
+
+  // A task page opened over the day (row tap, notification or deep link) is a
+  // higher layer than any goal overlay: close ours so it cannot cover the task
+  // (portals paint above #root) and its focus trap cannot take the task page's
+  // keyboard. Refs keep the listener stable across renders.
+  const closeForTaskRef = useRef<() => void>(() => {});
+  closeForTaskRef.current = () => {
+    closeAllPopups();
+    if (sheetTarget || sheetPresence.mounted) closeSheet();
+  };
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash.startsWith("#/task/")) closeForTaskRef.current();
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  // Rename input: focus, select its text, scroll into view whenever editing
+  // starts. A passive effect (not layout) on purpose: the sheet's dialog-focus
+  // effect is passive too and runs earlier (declared above), so this must run
+  // after it or the rename input loses focus to the sheet container.
+  useEffect(() => {
     if (!editingGroup) return;
     focusGroupRename(editingGroup);
   }, [editingGroup]);
@@ -336,7 +403,24 @@ export function CategoryGoals({
     setEditingSubject(false);
   }
 
+  /** Save any in-progress goal/heading/subject edit before another view
+   *  replaces its input: unmounting does not fire blur on every platform
+   *  (a chip tap while renaming in the popover used to drop the name). */
+  function flushEdits() {
+    if (editing) saveEdit();
+    if (editingGroup) saveGroupTitle();
+    if (editingSubject) saveSubjectName();
+  }
+
+  /** A fresh open (from closed) starts the double-tap guard; navigating
+   *  between buckets inside an open sheet does not. */
+  function markSheetOpened() {
+    if (!sheetTarget) sheetOpenedAt.current = Date.now();
+  }
+
   function openSheet(target: GoalChipTarget) {
+    flushEdits();
+    markSheetOpened();
     setChipMenuFor(null);
     setConfirmDeleteFor(null);
     setConfirmDeleteSubject(false);
@@ -344,6 +428,19 @@ export function CategoryGoals({
     setEditingGroup(null);
     setEditingSubject(false);
     setSheetTarget(target);
+  }
+
+  /** Open a task from a goal sheet row. Task pages are a higher layer (and the
+   *  goal sheet is portalled above #root), so the sheet must close first or it
+   *  covers the task page and keeps its focus trap. */
+  function openTaskFromSheet(id: string) {
+    closeForTaskNavigation();
+    openTask(id);
+  }
+
+  function closeForTaskNavigation() {
+    closeAllPopups();
+    if (sheetTarget || sheetPresence.mounted) closeSheet();
   }
 
   function closeSheet() {
@@ -359,8 +456,18 @@ export function CategoryGoals({
     setGroupMenuFor(null);
     setConfirmDeleteFor(null);
     setConfirmDeleteSubject(false);
+    // A chip menu opened behind the sheet (programmatic "Add goal" while the
+    // popover was up) must not reappear when the sheet finishes closing.
+    setChipMenuFor(null);
     setEditingGroup(null);
     setEditingSubject(false);
+    // The persistent add field is never unmounted by the saves above: blur it
+    // now so its draft commits at once and the keyboard does not stay up over
+    // the closing sheet (it would keep accepting text for the exit frame).
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && active.closest("[data-goal-add-field]")) {
+      active.blur();
+    }
     if (!hasGoalContent) setAddRevealed(false);
   }
 
@@ -414,6 +521,8 @@ export function CategoryGoals({
   /** Create (or reuse the untouched) "New heading" heading, then open its
    *  sheet in rename mode so it can be named in the same visit. */
   function createGroup() {
+    flushEdits();
+    markSheetOpened();
     const existing = findUntouchedNewGroup(data, categoryId);
     const id = existing ? existing.id : actions.addGoalGroup(categoryId, "New heading");
     if (!id) return;
@@ -429,6 +538,8 @@ export function CategoryGoals({
   }
 
   function renameGroupInSheet(group: GoalGroup) {
+    flushEdits();
+    markSheetOpened();
     groupCancelled.current = false;
     setGroupDraft(group.title);
     setChipMenuFor(null);
@@ -451,6 +562,8 @@ export function CategoryGoals({
     if (pressTimer.current !== null) window.clearTimeout(pressTimer.current);
     pressTimer.current = window.setTimeout(() => {
       pressTimer.current = null;
+      // A soft tick, like drag pickup: the menu opening is a mode change.
+      tap();
       pressFire.current = { chipId, firedAt: Date.now() };
       setConfirmDeleteFor(null);
       setConfirmDeleteSubject(false);
@@ -492,6 +605,9 @@ export function CategoryGoals({
             onClick={() => {
               // Same haptic TaskCheck gives a task tick (Android; no-op on iOS).
               if (isOpen) success();
+              // The row is about to move to the achieved list: its menu must
+              // not linger attached to an id that is no longer in this lane.
+              setGoalMenuFor(null);
               if (isOpen) actions.achieveGoal(g.id);
               else actions.unachieveGoal(g.id);
             }}
@@ -518,6 +634,12 @@ export function CategoryGoals({
                 saveEdit();
               }}
               onKeyDown={(e) => {
+                // An IME owns Enter (confirm candidate) and Escape (cancel
+                // composition): never submit or cancel the edit under it.
+                if (isComposingKey(e)) {
+                  e.stopPropagation();
+                  return;
+                }
                 if (e.key === "Enter") {
                   e.preventDefault();
                   e.currentTarget.blur();
@@ -569,6 +691,7 @@ export function CategoryGoals({
         </div>
         {goalMenuFor === g.id && (
           <div
+            data-goal-options={g.id}
             className="relative z-20 mb-1 ml-11 max-h-64 overflow-y-auto border-l border-line pl-3"
             role="menu"
             aria-label={`Goal options ${g.title}`}
@@ -695,7 +818,7 @@ export function CategoryGoals({
         />
         <button
           type="button"
-          onClick={() => openTask(task.id)}
+          onClick={() => openTaskFromSheet(task.id)}
           className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${
             task.done ? "text-faint line-through decoration-faint" : "text-ink"
           }`}
@@ -709,11 +832,13 @@ export function CategoryGoals({
             const link = task.goalGroupId ?? null;
             actions.moveTaskToGoalGroup(task.id, null);
             // Undo relinks: an accidental Out otherwise strands the link,
-            // because nothing else offers a way back into the heading.
+            // because nothing else offers a way back into the heading. Only
+            // while the task is still unlinked: a newer link wins.
             notify("Removed from heading", "success", {
               label: "Undo",
               run: () => {
-                if (link) actions.moveTaskToGoalGroup(task.id, link);
+                const current = getData().tasks.find((t) => t.id === task.id);
+                if (canRestoreTaskLink(current, link)) actions.moveTaskToGoalGroup(task.id, link);
               },
               durationMs: 5000,
             });
@@ -950,11 +1075,18 @@ export function CategoryGoals({
         chipPopReturnRef.current = chipRefs.current.get(chip.id) ?? null;
         startChipPress(chip.target);
       }}
-      onPointerUp={cancelChipPress}
+      onPointerUp={() => {
+        // The menu opens mid-hold, the trailing click only comes at release:
+        // restart the suppression window now so any hold length swallows it.
+        pressFire.current = refreshedChipPress(pressFire.current, chip.id, Date.now());
+        cancelChipPress();
+      }}
       onPointerCancel={cancelChipPress}
       onPointerLeave={cancelChipPress}
       onKeyDown={() => {
-        // Keyboard activation arrives with no pointerdown to reset the latch.
+        // Keyboard activation arrives with no pointerdown to reset the latch;
+        // it also means any pending long-press is no longer wanted.
+        cancelChipPress();
         pressFire.current = IDLE_CHIP_PRESS;
         lastPointerType.current = null;
       }}
@@ -1023,7 +1155,12 @@ export function CategoryGoals({
           aria-label="Close goals"
           data-inline-add-keep-tap
           onPointerDown={(e) => e.preventDefault()}
-          onClick={closeSheet}
+          onClick={() => {
+            // A double-tap on the chip: the second tap lands here right after
+            // opening. Ignore it (the Close button still closes at once).
+            if (Date.now() - sheetOpenedAt.current < SHEET_DOUBLE_TAP_MS) return;
+            closeSheet();
+          }}
           className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
         />
         <div
@@ -1064,6 +1201,10 @@ export function CategoryGoals({
                 onChange={(e) => setGroupDraft(e.target.value)}
                 onBlur={saveGroupTitle}
                 onKeyDown={(e) => {
+                  if (isComposingKey(e)) {
+                    e.stopPropagation();
+                    return;
+                  }
                   if (e.key === "Enter") {
                     e.preventDefault();
                     e.currentTarget.blur();
@@ -1085,6 +1226,10 @@ export function CategoryGoals({
                 onChange={(e) => setSubjectDraft(e.target.value)}
                 onBlur={saveSubjectName}
                 onKeyDown={(e) => {
+                  if (isComposingKey(e)) {
+                    e.stopPropagation();
+                    return;
+                  }
                   if (e.key === "Enter") {
                     e.preventDefault();
                     e.currentTarget.blur();
@@ -1194,7 +1339,11 @@ export function CategoryGoals({
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] pt-1">
+          <div
+            key={sheetTargetKey}
+            ref={sheetScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] pt-1"
+          >
             {shownSheet.kind === "group" && sheetGroup ? (
               <>
                 {confirmDeleteFor === sheetGroup.id && groupDeleteConfirm(sheetGroup)}
@@ -1268,7 +1417,7 @@ export function CategoryGoals({
 
   return (
     <>
-      <div ref={rootRef} aria-label="Goals" className="mb-1" data-goal-chips={categoryId}>
+      <div ref={rootRef} role="group" aria-label="Goals" className="mb-1" data-goal-chips={categoryId}>
         <div className="flex flex-wrap items-center gap-1">
           {chips.map(chipButton)}
           <button
@@ -1346,6 +1495,10 @@ export function CategoryGoals({
                       onChange={(e) => setSubjectDraft(e.target.value)}
                       onBlur={saveSubjectName}
                       onKeyDown={(e) => {
+                        if (isComposingKey(e)) {
+                          e.stopPropagation();
+                          return;
+                        }
                         if (e.key === "Enter") {
                           e.preventDefault();
                           e.currentTarget.blur();

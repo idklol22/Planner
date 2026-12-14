@@ -4,6 +4,7 @@ import {
   IDLE_CHIP_PRESS,
   chipClickSuppressed,
   contextMenuArmsSuppression,
+  refreshedChipPress,
 } from "./chipPress";
 
 describe("chip long-press click suppression (GQ pass 1 follow-up)", () => {
@@ -35,5 +36,18 @@ describe("chip long-press click suppression (GQ pass 1 follow-up)", () => {
     expect(contextMenuArmsSuppression("pen")).toBe(true);
     expect(contextMenuArmsSuppression("mouse")).toBe(false);
     expect(contextMenuArmsSuppression(null)).toBe(false);
+  });
+
+  it("re-arms the window at release, so a long hold still swallows its trailing click", () => {
+    const fired = { chipId: "g1", firedAt: 10_000 };
+    const released = refreshedChipPress(fired, "g1", 30_000);
+    expect(released).toEqual({ chipId: "g1", firedAt: 30_000 });
+    // The click after a 20s hold is still suppressed…
+    expect(chipClickSuppressed(released, "g1", 30_050)).toBe(true);
+    // …while the old fire time no longer would.
+    expect(chipClickSuppressed(fired, "g1", 30_050)).toBe(false);
+    // Another chip's press and an idle latch are left untouched.
+    expect(refreshedChipPress(fired, "g2", 30_000)).toEqual(fired);
+    expect(refreshedChipPress(IDLE_CHIP_PRESS, "g1", 30_000)).toEqual(IDLE_CHIP_PRESS);
   });
 });

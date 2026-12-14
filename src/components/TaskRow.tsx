@@ -9,7 +9,7 @@ import {
 import { createPortal } from "react-dom";
 import { Archive, MoreHorizontal, Trash2 } from "lucide-react";
 import { addDays } from "../domain/dates";
-import { goalGroupById, groupsForCategory } from "../domain/goals";
+import { goalGroupById, groupsForCategory, canRestoreTaskLink } from "../domain/goals";
 import type { Task } from "../domain/model";
 import { resolveSwipe, rubberBand, SWIPE_COMMIT_PX, SWIPE_MAX_PX } from "../domain/swipe";
 import { success, tap } from "../lib/haptics";
@@ -34,7 +34,7 @@ export function TaskRow({
   active?: boolean;
   onOpen: (id: string) => void;
 }) {
-  const { data, actions } = useStore();
+  const { data, actions, getData } = useStore();
   const notify = useToast();
   const progress = subtaskProgress(data.tasks, task.id);
   // Headings (goal groups) of this task's own subject, for linking from the
@@ -352,7 +352,12 @@ export function TaskRow({
                       close();
                       notify("Removed from heading", "success", {
                         label: "Undo",
-                        run: () => actions.moveTaskToGoalGroup(task.id, link),
+                        run: () => {
+                          const current = getData().tasks.find((t) => t.id === task.id);
+                          if (canRestoreTaskLink(current, link)) {
+                            actions.moveTaskToGoalGroup(task.id, link);
+                          }
+                        },
                         durationMs: 5000,
                       });
                     }}

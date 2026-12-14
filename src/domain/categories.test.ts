@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { categoryTaskIds, countCategoryTasks, deleteCategory, undoCategoryDelete } from "./categories";
+import { categoryTaskIds, countCategoryGoalItems, countCategoryTasks, deleteCategory, undoCategoryDelete } from "./categories";
 import {
   defaultData,
   makeCalorieEntry,
   makeCategory,
   makeGoal,
+  makeGoalGroup,
   makeHabit,
   makeTask,
   type AppData,
@@ -272,6 +273,28 @@ describe("categoryTaskIds / countCategoryTasks", () => {
     expect(next.tasks.find((t) => t.id === "foreign-parent")).toBe(foreignParent);
     expect(next.tasks.find((t) => t.id === "owned-child")).toMatchObject({ deletedAt: NOW });
     expect(next.tasks.find((t) => t.id === "owned-grandchild")).toMatchObject({ deletedAt: NOW });
+  });
+
+  it("counts the live goals and headings a delete also tombstones", () => {
+    const { cat, other, data } = fixture();
+    const full: AppData = {
+      ...data,
+      goals: [
+        { ...makeGoal(cat.id, "One", 0), id: "goal-one" },
+        { ...makeGoal(cat.id, "Gone", 0), id: "goal-gone", deletedAt: NOW },
+        { ...makeGoal(other.id, "Other", 0), id: "goal-other" },
+      ],
+      goalGroups: [
+        { ...makeGoalGroup(cat.id, "H1", 0), id: "heading-one" },
+        { ...makeGoalGroup(cat.id, "H2", 1), id: "heading-gone", deletedAt: NOW },
+        { ...makeGoalGroup(other.id, "H3", 0), id: "heading-other" },
+      ],
+    };
+    expect(countCategoryGoalItems(full, cat.id)).toEqual({ goals: 1, headings: 1 });
+    expect(countCategoryGoalItems(full, "missing")).toEqual({ goals: 0, headings: 0 });
+    // Deleting the subject takes them all out of the counts.
+    const next = deleteCategory(full, cat.id, NOW);
+    expect(countCategoryGoalItems(next, cat.id)).toEqual({ goals: 0, headings: 0 });
   });
 });
 

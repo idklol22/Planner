@@ -113,3 +113,16 @@ export function resolveInlineSave(raw: string, blocked: boolean): InlineSave {
   if (blocked || !value) return { value: null, blocked };
   return { value, blocked: true };
 }
+
+/**
+ * True while an IME composition owns the key. Enter then confirms the
+ * candidate and Escape cancels the composition — neither may submit, cancel
+ * or blur the draft or rename under it. `keyCode === 229` covers older
+ * WebViews that report no `isComposing`. Pure.
+ */
+export function isComposingKey(event: {
+  nativeEvent?: { isComposing?: boolean };
+  keyCode?: number;
+}): boolean {
+  return Boolean(event.nativeEvent?.isComposing) || event.keyCode === 229;
+}

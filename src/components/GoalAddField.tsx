@@ -3,6 +3,7 @@ import type { ISODate } from "../domain/dates";
 import { keyboardDismissed, keyboardInset, useKeyboardInset } from "../lib/keyboard";
 import {
   emptyDraft,
+  isComposingKey,
   reduceDraft,
   type DraftEvent,
   type DraftState,
@@ -98,8 +99,13 @@ export function GoalAddField({
 
   // The keyboard may appear after focus: keep the row in view above it.
   // This is what makes successive Enters work — each submit re-scrolls.
+  // Only the focused field may scroll: with one add field per heading, every
+  // mounted field sees the same keyboard inset, and the last one would
+  // otherwise yank the sheet to the bottom while the user types at the top.
   useEffect(() => {
-    if (keyboard > 0) inputRef.current?.scrollIntoView({ block: "center", inline: "nearest" });
+    if (keyboard > 0 && document.activeElement === inputRef.current) {
+      inputRef.current?.scrollIntoView({ block: "center", inline: "nearest" });
+    }
   }, [keyboard]);
 
   // A day change commits the draft to the day it was typed for, then the
@@ -191,6 +197,12 @@ export function GoalAddField({
   const keepFocus = (event: { preventDefault(): void }) => event.preventDefault();
 
   function onKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
+    // An IME owns Enter (confirm candidate) and Escape (cancel composition):
+    // submitting or cancelling under it would save half a word or drop it.
+    if (isComposingKey(e)) {
+      e.stopPropagation();
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       submit();
@@ -216,6 +228,7 @@ export function GoalAddField({
               aria-pressed={kind === option}
               aria-label={`Add as ${option}`}
               data-inline-add-keep-tap
+              onPointerDown={keepFocus}
               onMouseDown={keepFocus}
               onClick={() => {
                 setKind(option);
@@ -248,7 +261,16 @@ export function GoalAddField({
           freezeDate();
           e.currentTarget.scrollIntoView({ block: "center", inline: "nearest" });
         }}
-        onBlur={() => dispatch({ type: "commit", reason: "blur" })}
+        onBlur={(e) => {
+          // Focus moving between this field's own controls (kind toggle, Add)
+          // must not settle the draft: the kind is chosen before submitting.
+          // iOS reports no relatedTarget, so an ordinary blur still commits.
+          const next = e.relatedTarget;
+          if (next instanceof Node && e.currentTarget.closest("[data-goal-add-field]")?.contains(next)) {
+            return;
+          }
+          dispatch({ type: "commit", reason: "blur" });
+        }}
         onKeyDown={onKeyDown}
         className="min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-faint"
       />
@@ -256,6 +278,7 @@ export function GoalAddField({
         type="button"
         aria-label={showKindToggle ? `Add ${kind}` : "Add goal"}
         data-inline-add-keep-tap
+        onPointerDown={keepFocus}
         onMouseDown={keepFocus}
         onClick={submit}
         className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-3 text-[13px] text-muted hover:text-ink"
