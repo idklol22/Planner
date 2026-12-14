@@ -5,6 +5,7 @@ import {
   isSharedCategory,
   normalizeSharedView,
   otherProfile,
+  sharedGoalChips,
   sharedGoalLabel,
   sharedNotesFor,
   tasksForSharedDate,
@@ -56,6 +57,31 @@ describe("shared goal labels", () => {
     expect(sharedGoalLabel({ id: "g", title: " Read 20 pages ", metric: "pages" })).toBe("Read 20 pages");
     expect(sharedGoalLabel({ id: "g", metric: "pages", target: 20 })).toBe("pages · 20");
     expect(sharedGoalLabel({ id: "g" })).toBe("Goal");
+  });
+});
+
+describe("shared goal chips (GR-01)", () => {
+  it("is one chip per subject with done/total, unknown subjects last", () => {
+    const chips = sharedGoalChips(
+      [
+        { id: "a", categoryId: "two", achievedAt: "2026-01-01T00:00:00Z" },
+        { id: "b", categoryId: "one" },
+        { id: "c", categoryId: "two" },
+        { id: "d", scopeCategoryId: "gone" },
+        { id: "e" },
+      ],
+      [category("one", "One", 0), category("two", "Two", 1), category("three", "Three", 2)],
+    );
+    expect(chips.map((c) => [c.categoryId, c.name, c.done, c.total])).toEqual([
+      ["one", "One", 0, 1],
+      ["two", "Two", 1, 2],
+      ["", "Goals", 0, 2],
+    ]);
+    expect(chips[1].goals.map((g) => g.id)).toEqual(["a", "c"]);
+  });
+
+  it("returns no chips when there are no goals", () => {
+    expect(sharedGoalChips([], [category("one", "One")])).toEqual([]);
   });
 });
 

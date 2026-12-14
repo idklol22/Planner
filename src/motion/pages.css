@@ -468,6 +468,31 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
 }
 
+/* Goal sheet (GR-01): the same 28px bottom sheet as the habit editor. */
+.goal-sheet {
+  --panel-lift: 0 -14px 40px rgb(0 0 0 / 0.28);
+  border-radius: 28px 28px 0 0;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--color-ink) 9%, transparent),
+    var(--panel-lift);
+}
+@media (min-width: 768px) {
+  .goal-sheet {
+    border-radius: 28px;
+  }
+}
+/* Goal chips (GR-01): a small pill inside a full 44px touch target. */
+.goal-chip-pill {
+  height: 32px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 8%, transparent);
+  transition: background-color var(--motion-fast) var(--ease-ios), color var(--motion-fast) var(--ease-ios);
+}
+.goal-chip-pill:active {
+  background: color-mix(in srgb, var(--color-ink) 11%, transparent);
+}
+
 /* Task page: properties become quiet pills (44px touch area), the keyboard bar is lit not ruled. */
 .properties .property-control {
   min-height: 36px;
@@ -515,7 +540,8 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 }
 
 /* Light theme: cool, faint shadows instead of grey haze. */
-html[data-theme="blue"] .habit-sheet {
+html[data-theme="blue"] .habit-sheet,
+html[data-theme="blue"] .goal-sheet {
   --panel-lift: 0 -10px 32px rgb(40 70 140 / 0.1);
 }
 html[data-theme="blue"] .toast-card {

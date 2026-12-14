@@ -5,18 +5,20 @@ async function source(path: string): Promise<string> {
   return readFileSync(new URL(path, import.meta.url), "utf8").split("\r\n").join("\n");
 }
 
-describe("goal groups UI (GG-01 + review fixes)", () => {
-  it("shows each group compactly: heading title + done/total only, expandable inline", async () => {
+describe("goal groups UI (GG-01 + review fixes, GR-01 chips)", () => {
+  it("shows each group as a compact chip (title + done/total) opening a sheet, never inline", async () => {
     const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("goalChipsForCategory(data, categoryId, displayDate)");
+    expect(goals).toContain("data-goal-chips={categoryId}");
+    expect(goals).toContain("goal-chip-pill");
+    expect(goals).toContain("{chip.done}/{chip.total}");
+    expect(goals).toContain("data-goal-sheet");
+    expect(goals).toContain("panel-sheet goal-sheet");
     expect(goals).toContain("goalGroupProgress(data, group.id, displayDate)");
-    expect(goals).toContain("aria-expanded={expanded}");
-    expect(goals).toContain("progress.done}/{progress.total}");
-    // Review 5: the permanent "N goals · N tasks" split is gone from the heading
-    // (it survives only inside the aria-label).
-    expect(goals).not.toContain("· {progress.tasksTotal}");
     expect(goals).toContain("tasksInGroup(data.tasks, group.id, displayDate)");
     expect(goals).toContain("openGoalsInGroup");
-    expect(goals).toContain("isGoalGroupExpanded(group)");
+    // GR-01: no inline expansion on the day view any more.
+    expect(goals).not.toContain("isGoalGroupExpanded(group)");
   });
 
   it("grouped tasks toggle the shared task object and open its page", async () => {
@@ -33,6 +35,10 @@ describe("goal groups UI (GG-01 + review fixes)", () => {
     expect(goals).toContain("actions.moveGoalToGroup(g.id, null)");
     expect(goals).toContain("actions.moveGoalToGroup(g.id, group.id)");
     expect(goals).toContain("Goal options:");
+    // GR-01: moves between subjects ride the same menu.
+    expect(goals).toContain("Move to {cat.name} goals");
+    expect(goals).toContain("actions.moveGoalToSubject(g.id, cat.id, null)");
+    expect(goals).toContain("actions.moveGoalToSubject(g.id, cat.id, group.id)");
   });
 
   it("deleting a group asks keep-items vs delete-items first, with explicit board consequences", async () => {
@@ -130,22 +136,25 @@ describe("goal groups UI (GG-01 + review fixes)", () => {
   it("renders nothing for a category with no goal content until revealed", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain("const hasGoalContent = open.length > 0 || done.length > 0 || groups.length > 0;");
-    expect(goals).toContain("if (!hasGoalContent && !addRevealed) return null;");
+    // GR-01: an open (or closing) sheet keeps the component mounted even when
+    // its last goal is deleted inside it.
+    expect(goals).toContain("if (!hasGoalContent && !addRevealed && !sheetPresence.mounted) return null;");
     expect(goals).toContain("setAddRevealed(true)");
   });
 
   // ── Review 4: group creation/rename in place, deduped, Escape-guarded ──
-  it("creates a group directly in rename mode, heading replaced, text selected and scrolled to", async () => {
+  it("creates a group directly in rename mode in its sheet, text selected and scrolled to", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain("findUntouchedNewGroup(data, categoryId)");
-    expect(goals).toContain("data-group-rename={group.id}");
+    expect(goals).toContain("data-group-rename={sheetGroup.id}");
     expect(goals).toContain("input.select()");
     expect(goals).toContain("scrollIntoView({ block: \"center\"");
-    expect(goals).toContain("flushSync(() => setEditingGroup(id))");
+    expect(goals).toContain("setEditingGroup(id);");
+    expect(goals).toContain("setSheetTarget({ kind: \"group\", categoryId, groupId: id })");
     expect(goals).toContain("groupCancelled.current = true");
     expect(goals).toContain("if (groupCancelled.current)");
-    // The rename input replaces the heading row (no second-row input anymore).
-    expect(goals).toContain("Rename replaces the heading in place");
+    // GR-01: the rename input replaces the sheet title (no heading row anymore).
+    expect(goals).toContain("Rename replaces the sheet title in place");
   });
 
   // ── Review 5: de-crowded rows, 44px targets, no hover-only controls ──
@@ -153,7 +162,7 @@ describe("goal groups UI (GG-01 + review fixes)", () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).not.toContain("opacity-0");
     expect(goals).not.toContain("group-hover:opacity-100");
-    expect(goals).toContain("const hasMoveOffer = !!g.groupId || destinations.length > 0;");
+    expect(goals).toContain("const hasMoveOffer = !!g.groupId || destinations.length > 0 || otherSubjects.length > 0;");
     expect(goals).toContain("hasMoveOffer && g.groupId");
     expect(goals).not.toContain("No groups yet");
     expect(goals).toContain('aria-label={`Goal options: ${g.title}`}');
@@ -180,15 +189,16 @@ describe("goal groups UI (GG-01 + review fixes)", () => {
     expect(goals).toContain("actions.undoDeleteGoalGroup(snapshot ?? undefined)");
   });
 
-  it("closes every popup on outside tap and Escape, and on group collapse", async () => {
+  it("closes every popup on outside tap and Escape, and closing the sheet clears them", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain("data-goal-popup");
     expect(goals).toContain("data-popup-open=\"true\"");
     expect(goals).toContain('document.addEventListener("pointerdown", onPointerDown, true)');
     expect(goals).toContain('window.addEventListener("keydown", onKeyDown, true)');
     expect(goals).toContain('e.key !== "Escape"');
-    expect(goals).toContain("Collapsing closes this group's popups");
-    expect(goals).toContain("setConfirmDeleteFor((prev) => (prev === groupId ? null : prev))");
+    expect(goals).toContain("function closeSheet() {");
+    expect(goals).toContain("setGoalMenuFor(null);");
+    expect(goals).toContain("setConfirmDeleteFor(null);");
   });
 
   // ── Review 7: grouped tasks show only the day on screen ──
@@ -210,11 +220,13 @@ describe("goal groups UI (GG-01 + review fixes)", () => {
     expect(pgStore).not.toContain("goalGroupId");
   });
 
-  // ── Review 9: collapsed state is the persisted flag, nothing else ──
-  it("has no session expandedOverrides shadowing the persisted flag", async () => {
+  // ── Review 9 revisited (GR-01): the persisted collapsed flag no longer
+  // drives the day view — chips are always compact and the heading's content
+  // lives in its sheet, whatever the flag says. ──
+  it("has no session expandedOverrides and never expands inline from the flag", async () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).not.toContain("expandedOverrides");
-    expect(goals).toContain("actions.setGoalGroupCollapsed(groupId, expanded)");
-    expect(goals).toContain("const expanded = collapsed !== true;");
+    expect(goals).not.toContain("isGoalGroupExpanded");
+    expect(goals).toContain("const chips = goalChipsForCategory(data, categoryId, displayDate);");
   });
 });

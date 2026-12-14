@@ -18,6 +18,10 @@
   max-height: 92vh;
   max-height: 92dvh;
 }
+.goal-sheet {
+  max-height: 92vh;
+  max-height: 92dvh;
+}
 
 /* Sections are flat: spacing separates them, never a card or a shadow. These
    override the shared glass recipe in theme.css for every `.module` consumer. */

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { addDays, formatDayTitle, todayISO, type ISODate } from "../domain/dates";
 import { prefersReducedMotion } from "../lib/motion";
@@ -10,6 +11,7 @@ import {
   noteAuthorLabel,
   otherProfile,
   profileLabel,
+  sharedGoalChips,
   sharedGoalLabel,
   sharedNotesFor,
   tasksForSharedDate,
@@ -33,6 +35,7 @@ import {
 import { useTodayTick } from "./shared/todayTick";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { TaskMark } from "./TaskMark";
+import { useDialogFocus } from "./shared/dialogFocus";
 
 /** HubClient.sharedView currently takes only a profile; the optional signal is
  *  honoured by cancel-aware clients, while the sequencer drops stale responses
@@ -95,6 +98,9 @@ export function SharedView({
   const loadedOnce = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
+  /** Subject whose goal chip sheet is open (GR-01); "" is the loose bucket. */
+  const [openGoalChip, setOpenGoalChip] = useState<string | null>(null);
+  const goalSheetRef = useRef<HTMLDivElement>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Only a successfully loaded snapshot is safe to push to the widget. */
@@ -129,6 +135,7 @@ export function SharedView({
       loadedOnce.current = false;
       setData(emptySharedView);
       setFilter(null);
+      setOpenGoalChip(null);
       setLoading(false);
       setRefreshing(false);
       setError(null);
@@ -186,6 +193,21 @@ export function SharedView({
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id)),
     [data.goals, data.categories],
   );
+  // GR-01: the shared goals also collapse to one chip per subject; the chip
+  // sheet below is read-only, exactly like the list it replaces.
+  const goalChips = useMemo(() => sharedGoalChips(goals, data.categories), [goals, data.categories]);
+  const selectedGoalChip = goalChips.find((chip) => chip.categoryId === openGoalChip) ?? null;
+  useDialogFocus(!!selectedGoalChip, goalSheetRef);
+
+  useEffect(() => {
+    if (!selectedGoalChip) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenGoalChip(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedGoalChip]);
+
   const notes = useMemo(() => sharedNotesFor(data.notes, other), [data.notes, other]);
   const openCount = dayTasks.filter((task) => !task.done).length;
   const doneCount = dayTasks.length - openCount;
@@ -458,26 +480,38 @@ export function SharedView({
                 <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
                   Goals
                 </h2>
-                {goals.length === 0 ? (
+                {goalChips.length === 0 ? (
                   <p className="px-1 py-4 text-[13px] text-muted">No goals to show.</p>
                 ) : (
-                  goals.map((goal) => (
-                    <div
-                      key={goal.id}
-                      className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"
-                    >
-                      <span className="flex h-11 w-6 shrink-0 items-center justify-center">
-                        <TaskMark done={Boolean(goal.achievedAt)} size={18} />
-                      </span>
-                      <span
-                        className={`min-w-0 flex-1 truncate text-[14px] ${
-                          goal.achievedAt ? "text-faint line-through" : "text-ink"
-                        }`}
-                      >
-                        {sharedGoalLabel(goal)}
-                      </span>
-                    </div>
-                  ))
+                  <div className="flex flex-wrap items-center gap-1 px-1" data-goal-chips>
+                    {goalChips.map((chip) => {
+                      const chipCategory = data.categories.find((c) => c.id === chip.categoryId);
+                      return (
+                        <button
+                          key={chip.categoryId || "goals"}
+                          type="button"
+                          aria-haspopup="dialog"
+                          aria-label={`Open goals: ${chip.name}, ${chip.done} of ${chip.total} done`}
+                          onClick={() => setOpenGoalChip(chip.categoryId)}
+                          className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1 focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <span className="goal-chip-pill flex items-center gap-1.5 px-2.5 text-[12px]">
+                            {chipCategory && (
+                              <span
+                                aria-hidden
+                                className="h-[7px] w-[7px] shrink-0 rounded-full"
+                                style={{ backgroundColor: catColor(chipCategory.color ?? "#888") }}
+                              />
+                            )}
+                            <span className="max-w-[9rem] truncate font-medium text-ink">{chip.name}</span>
+                            <span className="shrink-0 tabular-nums text-faint">
+                              {chip.done}/{chip.total}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </section>
 
@@ -504,6 +538,63 @@ export function SharedView({
           )}
         </div>
       </div>
+
+      {/* Read-only goal sheet (GR-01): a subject's shared goals behind its chip. */}
+      {selectedGoalChip &&
+        createPortal(
+          <div className="fixed inset-0 z-[70] flex items-end justify-center md:items-center">
+            <button
+              aria-label="Close goals"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => setOpenGoalChip(null)}
+              className="panel-backdrop absolute inset-0 cursor-default bg-scrim"
+            />
+            <div
+              ref={goalSheetRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Goals: ${selectedGoalChip.name}`}
+              tabIndex={-1}
+              data-goal-sheet
+              className="panel-sheet goal-sheet relative max-h-[92dvh] w-full max-w-[460px] overflow-y-auto overscroll-contain bg-canvas px-5 pb-[calc(20px+var(--safe-bottom))] pt-[calc(14px+var(--safe-top))] md:pb-5"
+            >
+              <div className="mb-2 flex items-center gap-2">
+                <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">
+                  {selectedGoalChip.name}
+                </h2>
+                <span className="shrink-0 text-[12px] tabular-nums text-faint">
+                  {selectedGoalChip.done}/{selectedGoalChip.total}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close goals"
+                  onClick={() => setOpenGoalChip(null)}
+                  className="day-press flex min-h-11 shrink-0 items-center px-2 text-[13px] text-muted hover:text-ink"
+                >
+                  Close
+                </button>
+              </div>
+              {selectedGoalChip.goals.map((goal) => (
+                <div
+                  key={goal.id}
+                  className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"
+                >
+                  <span className="flex h-11 w-6 shrink-0 items-center justify-center">
+                    <TaskMark done={Boolean(goal.achievedAt)} size={18} />
+                  </span>
+                  <span
+                    className={`min-w-0 flex-1 truncate text-[14px] ${
+                      goal.achievedAt ? "text-faint line-through" : "text-ink"
+                    }`}
+                  >
+                    {sharedGoalLabel(goal)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

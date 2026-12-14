@@ -121,6 +121,55 @@ export function sharedGoalLabel(goal: SharedGoal): string {
     : metric;
 }
 
+/** One chip of shared goals (GR-01): a subject name plus its progress. */
+export interface SharedGoalChip {
+  /** Category id, or "" for goals carrying no (known) subject. */
+  categoryId: string;
+  name: string;
+  done: number;
+  total: number;
+  goals: SharedGoal[];
+}
+
+/**
+ * Group shared goals into one chip per subject, in category order (unknown
+ * subjects last, under a plain "Goals" name). Goals keep the order at the
+ * call site gave them; `done` counts those with an achieved stamp. Pure.
+ */
+export function sharedGoalChips(goals: SharedGoal[], categories: SharedCategory[]): SharedGoalChip[] {
+  const byId = new Map<string, { category: SharedCategory; index: number; goals: SharedGoal[] }>();
+  categories.forEach((category, index) => {
+    byId.set(category.id, { category, index, goals: [] });
+  });
+  const loose: SharedGoal[] = [];
+  for (const goal of goals) {
+    const categoryId = goal.categoryId ?? goal.scopeCategoryId ?? null;
+    const bucket = categoryId ? byId.get(categoryId) : undefined;
+    if (bucket) bucket.goals.push(goal);
+    else loose.push(goal);
+  }
+  const chips = [...byId.values()]
+    .filter((bucket) => bucket.goals.length > 0)
+    .sort((a, b) => a.index - b.index)
+    .map(({ category, goals: grouped }) => ({
+      categoryId: category.id,
+      name: category.name,
+      done: grouped.filter((g) => !!g.achievedAt).length,
+      total: grouped.length,
+      goals: grouped,
+    }));
+  if (loose.length > 0) {
+    chips.push({
+      categoryId: "",
+      name: "Goals",
+      done: loose.filter((g) => !!g.achievedAt).length,
+      total: loose.length,
+      goals: loose,
+    });
+  }
+  return chips;
+}
+
 /** Live top-level tasks on one date, in the order they were authored.
  *  Subtasks are shown inside their parent in the day view, so counting them
  *  here would double-count the day. Never sorts the caller's array: `.filter`

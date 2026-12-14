@@ -17,6 +17,7 @@ import {
   findUntouchedNewGroup,
   goalGroupDeleteSnapshot,
   moveGoalToGroup as moveGoalToGroupData,
+  moveGoalToSubject as moveGoalToSubjectData,
   moveTaskToGoalGroup as moveTaskToGoalGroupData,
   pruneOrphanGoalGroupLinks,
   restoreGoal as restoreGoalData,
@@ -306,6 +307,9 @@ export interface Actions {
   undoGoalChange(snapshot?: CategoryGoal): void;
   /** Move a goal into a group, or back out to the main list with `null`. */
   moveGoalToGroup(id: string, groupId: string | null): void;
+  /** Move a goal between subjects/headings (GR-01): into another subject's
+   *  standalone goals (`groupId: null`) or into one of its groups. */
+  moveGoalToSubject(id: string, categoryId: string, groupId: string | null): void;
   /** Link/unlink a task to/from a goal group (the task stays on the day board). */
   moveTaskToGoalGroup(id: string, groupId: string | null): void;
 
@@ -964,6 +968,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       moveGoalToGroup(id, groupId) {
         update((d) => moveGoalToGroupData(d, id, groupId, nowISO()));
+      },
+      moveGoalToSubject(id, categoryId, groupId) {
+        update((d) => moveGoalToSubjectData(d, id, categoryId, groupId, nowISO()));
       },
       moveTaskToGoalGroup(id, groupId) {
         update((d) => moveTaskToGoalGroupData(d, id, groupId, nowISO()));

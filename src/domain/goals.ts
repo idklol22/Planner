@@ -214,6 +214,82 @@ export function goalGroupProgress(data: AppData, groupId: string, date?: string)
   };
 }
 
+/** Where one compact goal chip leads (GR-01): the standalone goals of a
+ *  subject (category), or one goal group (heading) inside a subject. */
+export type GoalChipTarget =
+  | { kind: "standalone"; categoryId: string }
+  | { kind: "group"; categoryId: string; groupId: string };
+
+/** One chip on the day view: a subject/heading name plus its progress. Exactly
+ *  one chip per subject bucket, however many goals it holds. */
+export interface GoalChip {
+  target: GoalChipTarget;
+  /** `"standalone:<categoryId>"` or the group id. */
+  id: string;
+  title: string;
+  /** Achieved goals + done tasks, over goals + tasks. */
+  done: number;
+  total: number;
+  goalsDone: number;
+  goalsTotal: number;
+  tasksDone: number;
+  tasksTotal: number;
+}
+
+/** Standalone-goal progress of one category: achieved over all live standalone. */
+export function standaloneGoalProgress(
+  data: AppData,
+  categoryId: string,
+): { done: number; total: number } {
+  const goals = data.goals.filter(
+    (g) => live(g) && g.categoryId === categoryId && isStandaloneGoal(g),
+  );
+  return { done: goals.filter((g) => !!g.achievedAt).length, total: goals.length };
+}
+
+/**
+ * The chips of one category (GR-01), in display order: the subject's own
+ * (standalone) chip first — only when it actually holds goals — then one chip
+ * per goal group, even an empty one. With `date`, a group's task counts cover
+ * only that day, exactly the tasks its sheet lists (the GG-01 rule).
+ * Pre-GR-01 data needs no migration: goals without a `groupId` are the
+ * standalone chip, and absent `goalGroups` simply means no group chips.
+ */
+export function goalChipsForCategory(data: AppData, categoryId: string, date?: string): GoalChip[] {
+  if (!categoryId) return [];
+  const chips: GoalChip[] = [];
+  const standalone = standaloneGoalProgress(data, categoryId);
+  if (standalone.total > 0) {
+    const category = data.categories.find((c) => c.id === categoryId && !c.deletedAt);
+    chips.push({
+      target: { kind: "standalone", categoryId },
+      id: `standalone:${categoryId}`,
+      title: category?.name ?? "Goals",
+      done: standalone.done,
+      total: standalone.total,
+      goalsDone: standalone.done,
+      goalsTotal: standalone.total,
+      tasksDone: 0,
+      tasksTotal: 0,
+    });
+  }
+  for (const group of groupsForCategory(data.goalGroups, categoryId)) {
+    const progress = goalGroupProgress(data, group.id, date);
+    chips.push({
+      target: { kind: "group", categoryId, groupId: group.id },
+      id: group.id,
+      title: group.title,
+      done: progress.done,
+      total: progress.total,
+      goalsDone: progress.goalsDone,
+      goalsTotal: progress.goalsTotal,
+      tasksDone: progress.tasksDone,
+      tasksTotal: progress.tasksTotal,
+    });
+  }
+  return chips;
+}
+
 /** New order values for a category's open goals after moving `id` to `toIndex`. Returns ids in the new order. */
 export function reorderedIds(open: CategoryGoal[], id: string, toIndex: number): string[] {
   const ids = open.map((g) => g.id);
@@ -238,21 +314,60 @@ export function moveGoalToGroup(
   groupId: string | null,
   now: string,
 ): AppData {
+  if (groupId) {
+    const group = goalGroupById(data.goalGroups, groupId);
+    if (!group) return data;
+    return moveGoalToSubject(data, goalId, group.categoryId, groupId, now);
+  }
   const goal = data.goals.find((g) => g.id === goalId && !g.deletedAt);
   if (!goal) return data;
-  if ((goal.groupId ?? null) === groupId) return data;
-  if (groupId && !goalGroupById(data.goalGroups, groupId)) return data;
-  const siblings = groupId
-    ? data.goals.filter((g) => !g.deletedAt && g.groupId === groupId)
-    : data.goals.filter((g) => !g.deletedAt && g.categoryId === goal.categoryId && isStandaloneGoal(g) && !g.achievedAt === !goal.achievedAt);
-  // Append within the goal's achieved/open lane (open and achieved lists are
-  // separate), after every sibling in that lane; for a group, after all its
-  // goals in the same lane.
+  return moveGoalToSubject(data, goalId, goal.categoryId, null, now);
+}
+
+/**
+ * Move a goal to another bucket (GR-01): the standalone goals of any subject
+ * (`groupId: null`), or a heading (goal group) of any subject. The goal keeps
+ * its achieved/open state and is appended after its new siblings in that lane.
+ * Pure: returns a NEW AppData, or the same object when nothing changes
+ * (missing/deleted goal, missing/deleted subject or group, a group that does
+ * not belong to the named subject, or already in that bucket).
+ * Existing callers keep using `moveGoalToGroup`, which delegates here.
+ */
+export function moveGoalToSubject(
+  data: AppData,
+  goalId: string,
+  categoryId: string,
+  groupId: string | null,
+  now: string,
+): AppData {
+  const goal = data.goals.find((g) => g.id === goalId && !g.deletedAt);
+  if (!goal || !categoryId) return data;
+  if (!data.categories.some((c) => c.id === categoryId && !c.deletedAt)) return data;
+  if (groupId) {
+    const group = goalGroupById(data.goalGroups, groupId);
+    if (!group || group.categoryId !== categoryId) return data;
+  }
+  if (goal.categoryId === categoryId && (goal.groupId ?? null) === groupId) return data;
+  const siblings = data.goals.filter(
+    (g) =>
+      !g.deletedAt &&
+      g.categoryId === categoryId &&
+      (groupId ? g.groupId === groupId : isStandaloneGoal(g)) &&
+      !g.achievedAt === !goal.achievedAt,
+  );
   const order = nextOrder(siblings.map((g) => g.order));
   return {
     ...data,
     goals: data.goals.map((g) =>
-      g.id === goalId ? { ...g, groupId: groupId ?? undefined, order, updatedAt: now } : g,
+      g.id === goalId
+        ? {
+            ...g,
+            categoryId,
+            groupId: groupId ?? undefined,
+            order,
+            updatedAt: now,
+          }
+        : g,
     ),
   };
 }
