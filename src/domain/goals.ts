@@ -153,16 +153,22 @@ export function resolveGoalGroupLink(
 export function restoreGoal(data: AppData, goal: CategoryGoal, now: string): AppData {
   const current = data.goals.find((g) => g.id === goal.id);
   if (!current) {
-    const groupLive = goal.groupId && goalGroupById(data.goalGroups, goal.groupId);
-    const restored = { ...goal, deletedAt: undefined, updatedAt: now, ...(groupLive ? {} : { groupId: undefined }) };
+    // A heading link only survives when the heading is live AND belongs to
+    // the goal's subject (resolveGoalGroupLink) — otherwise the restored
+    // goal would sit in a bucket no chip or list ever shows.
+    const restored = {
+      ...goal,
+      groupId: resolveGoalGroupLink(data, goal.categoryId, goal.groupId),
+      deletedAt: undefined,
+      updatedAt: newerStamp(now, goal.updatedAt),
+    };
     return { ...data, goals: [...data.goals, restored] };
   }
-  const groupLive = current.groupId && goalGroupById(data.goalGroups, current.groupId);
   const restored: CategoryGoal = {
     ...current,
+    groupId: resolveGoalGroupLink(data, current.categoryId, current.groupId),
     deletedAt: undefined,
     updatedAt: newerStamp(now, current.updatedAt),
-    ...(groupLive ? {} : current.groupId ? { groupId: undefined } : {}),
   };
   return { ...data, goals: data.goals.map((g) => (g.id === goal.id ? restored : g)) };
 }
@@ -238,7 +244,14 @@ export function restoreGoalGroupDelete(
     tasks: data.tasks,
   };
   for (const g of snapshot.goals) {
-    next = { ...next, goals: revive(next.goals, g, { groupId: g.groupId } as Partial<CategoryGoal>) };
+    // The subject comes back with the heading: in "keep" mode the goal may
+    // have been moved to another subject's standalone list since the
+    // deletion, and re-grouping it under its old heading while keeping the
+    // new subject would strand it in a bucket nobody renders.
+    next = {
+      ...next,
+      goals: revive(next.goals, g, { groupId: g.groupId, categoryId: g.categoryId } as Partial<CategoryGoal>),
+    };
   }
   for (const t of snapshot.tasks) {
     next = { ...next, tasks: revive(next.tasks, t, { goalGroupId: t.goalGroupId } as Partial<Task>) };
@@ -325,7 +338,8 @@ export function goalChipsForCategory(data: AppData, categoryId: string, date?: s
     chips.push({
       target: { kind: "standalone", categoryId },
       id: `standalone:${categoryId}`,
-      title: category?.name ?? "Goals",
+      // A blank stored name (corrupt/legacy row) still needs a readable chip.
+      title: category?.name?.trim() ? category.name : "Goals",
       done: standalone.done,
       total: standalone.total,
       goalsDone: standalone.done,
@@ -339,7 +353,7 @@ export function goalChipsForCategory(data: AppData, categoryId: string, date?: s
     chips.push({
       target: { kind: "group", categoryId, groupId: group.id },
       id: group.id,
-      title: group.title,
+      title: group.title.trim() ? group.title : "Heading",
       done: progress.done,
       total: progress.total,
       goalsDone: progress.goalsDone,
@@ -426,7 +440,10 @@ export function moveGoalToSubject(
             categoryId,
             groupId: groupId ?? undefined,
             order,
-            updatedAt: now,
+            // Never stamp a write older than the record it replaces: the hub
+            // is last-write-wins, so a regressed stamp would silently drop
+            // the move (the store's mapTask/mapGoal guard does the same).
+            updatedAt: newerStamp(now, g.updatedAt),
           }
         : g,
     ),
@@ -459,7 +476,9 @@ export function moveTaskToGoalGroup(
   return {
     ...data,
     tasks: data.tasks.map((t) =>
-      t.id === taskId ? { ...t, goalGroupId: groupId ?? undefined, updatedAt: now } : t,
+      t.id === taskId
+        ? { ...t, goalGroupId: groupId ?? undefined, updatedAt: newerStamp(now, t.updatedAt) }
+        : t,
     ),
   };
 }
@@ -506,13 +525,21 @@ export function deleteGoalGroup(
         }
       }
     }
+    // Stamps never regress (newerStamp): a tombstone stamped older than the
+    // hub's copy would lose last-write-wins and the task would resurrect.
     return {
       ...data,
-      goalGroups: groups.map((g) => (g.id === groupId ? { ...g, deletedAt: now, updatedAt: now } : g)),
-      goals: data.goals.map((g) =>
-        !g.deletedAt && g.groupId === groupId ? { ...g, deletedAt: now, updatedAt: now } : g,
+      goalGroups: groups.map((g) =>
+        g.id === groupId ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) } : g,
       ),
-      tasks: data.tasks.map((t) => (taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: now } : t)),
+      goals: data.goals.map((g) =>
+        !g.deletedAt && g.groupId === groupId
+          ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) }
+          : g,
+      ),
+      tasks: data.tasks.map((t) =>
+        taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: newerStamp(now, t.updatedAt) } : t,
+      ),
     };
   }
 
@@ -536,13 +563,19 @@ export function deleteGoalGroup(
   }
   return {
     ...data,
-    goalGroups: groups.map((g) => (g.id === groupId ? { ...g, deletedAt: now, updatedAt: now } : g)),
+    goalGroups: groups.map((g) =>
+      g.id === groupId ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) } : g,
+    ),
     goals: data.goals.map((g) => {
       const order = movedOrder.get(g.id);
-      return order === undefined ? g : { ...g, groupId: undefined, order, updatedAt: now };
+      return order === undefined
+        ? g
+        : { ...g, groupId: undefined, order, updatedAt: newerStamp(now, g.updatedAt) };
     }),
     tasks: data.tasks.map((t) =>
-      !t.deletedAt && t.goalGroupId === groupId ? { ...t, goalGroupId: undefined, updatedAt: now } : t,
+      !t.deletedAt && t.goalGroupId === groupId
+        ? { ...t, goalGroupId: undefined, updatedAt: newerStamp(now, t.updatedAt) }
+        : t,
     ),
   };
 }

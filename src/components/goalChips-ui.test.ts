@@ -70,8 +70,11 @@ describe("goal chips UI (GR-01)", () => {
     const goals = await source("./CategoryGoals.tsx");
     expect(goals).toContain("CHIP_LONG_PRESS_MS");
     expect(goals).toContain("window.setTimeout(");
-    expect(goals).toContain("pressFired.current = true");
-    expect(goals).toContain("if (pressFired.current)");
+    // GQ pass 1 follow-up: suppression is chip + timestamp scoped (chipPress.ts),
+    // so a press released off-chip cannot swallow a later genuine click.
+    expect(goals).toContain("pressFire.current = { chipId, firedAt: Date.now() }");
+    expect(goals).toContain("chipClickSuppressed(pressFire.current, chip.id, Date.now())");
+    expect(goals).not.toContain("pressFired");
     // GQ pass 1: only a primary-button press arms the long-press.
     expect(goals).toContain('if (e.pointerType === "mouse" && e.button !== 0) return;');
     expect(goals).toContain("startChipPress(chip.target)");

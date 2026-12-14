@@ -120,3 +120,43 @@ earlier undo work left behind.
 - Existing GG/GR suites (`goalGroups`, `goalChips`, both UI suites) pass
   unchanged except one pinned handler string in `goalChips-ui.test.ts`,
   updated for the primary-button guard above.
+
+---
+
+## Addendum: follow-up review of the pass-1 commit (same pass)
+
+A second read of the pass-1 commit against the spec found the correction
+below plus the items in this table. All are fixed with tests
+(`goalAudit.test.ts`, `goalChips-ui.test.ts`, `goalChips.test.ts`,
+`shared/model.test.ts`, new `chipPress.test.ts`, `goalAudit-ui.test.ts`).
+
+**Correction to row 1 above:** the sheet-height bound already existed in CSS
+(`.goal-sheet { max-height: 92dvh }` in `src/index.css`, unlayered, so it
+applied to the sheet container before pass 1). The `max-h-[92dvh]` utility
+added in pass 1 duplicates that bound explicitly at the component — harmless
+and kept — but the "unbounded sheet" High does not stand as written; the
+pre-pass sheet was already bounded and its internal scroll area did engage.
+
+| Severity | What | Where | Fixed? |
+|---|---|---|---|
+| Medium | Closing the sheet via the backdrop or Android Back while renaming a heading/subject lost the typed name: `closeSheet` saved only goal edits, and those paths unmount the rename input without a blur. The chip-popover subject rename had the same loss on outside-tap dismiss. | `src/components/CategoryGoals.tsx` `closeSheet`, `closeAllPopups` | **Yes** — both now save the in-progress rename (cancel flag still honoured), matching goal-edit and blur-save behaviour. |
+| Medium | Escape (incl. Android Back) inside the popover's subject-rename input was intercepted by the capture-phase popup handler, which closed the whole menu, dropped the typed name and left `editingSubject` stuck on for the next open. | `src/components/CategoryGoals.tsx` (popup Escape effect) | **Yes** — the handler now defers to an input focused inside the popover; the input cancels the edit and keeps the menu. |
+| Medium | The long-press click-suppression latch (`pressFired`) survived a press released outside the chip (no click arrived to clear it) and then swallowed the next genuine activation — including keyboard/screen-reader clicks, which have no pointer events to reset it. The pass-1 primary-button guard did not cover this path (its own row cited the keyboard-click swallow). | `src/components/CategoryGoals.tsx` chip button | **Yes** — suppression is now chip-scoped and time-scoped (`src/components/chipPress.ts`, 1s window), also armed by the context-menu path. Pure-helper tests included. |
+| Medium | Domain writes stamped plain `now`: with a future-dated hub row (other device's clock ahead), a heading "delete items" tombstone or unlink/move could carry an older stamp than the stored row, lose last-write-wins at the hub, and the task would resurrect/link wrong on next sync. | `src/domain/goals.ts` `moveGoalToSubject`, `moveTaskToGoalGroup`, `deleteGoalGroup` | **Yes** — `updatedAt` goes through `newerStamp` (as the store's task/goal mappers already did); `deletedAt` keeps the caller's stamp. |
+| Low | Undoing a "keep" heading deletion re-grouped a goal under its old heading even if the goal had meanwhile been moved to another subject's standalone list, stranding it in a bucket no list renders. `restoreGoal` likewise kept a live heading link whose subject no longer matched the goal's. | `src/domain/goals.ts` `restoreGoalGroupDelete`, `restoreGoal` | **Yes** — group undo restores the subject with the heading; single-goal restore resolves the link via `resolveGoalGroupLink` (live + same subject, else standalone). |
+| Low | Blank stored subject/heading names (legacy/corrupt rows) rendered as empty chips; shared chips also ignored the categories' `order` field in favour of array position. | `src/domain/goals.ts` `goalChipsForCategory`; `src/shared/model.ts` `sharedGoalChips` | **Yes** — blank names fall back to "Goals"/"Heading"; shared chips sort by `order` when numeric. |
+| Low | The sheet backdrop carried no keep-tap marker, so with a task field open behind the sheet the day view's outside-tap guard could commit that field and swallow the tap meant to close the sheet (two taps to close). | `src/components/CategoryGoals.tsx`, `src/components/SharedView.tsx` backdrops | **Yes** — backdrops are now `data-inline-add-keep-tap`, like every other sheet control. |
+| Low | Long goal/task titles inside the sheet were truncated to one line (`day-title-wrap` ellipsis), so a long goal could not be read in full without entering edit mode. | `src/components/CategoryGoals.tsx` sheet rows | **Yes** — sheet titles wrap anywhere (`break-words`), achieved/done shown with a plain strike; the board rows keep their one-line design. |
+| Low | The subject-delete confirm said goals/headings are kept but omitted that archiving also hides the subject's tasks from the day. | `src/components/CategoryGoals.tsx` `subjectDeleteConfirm` | **Yes** — confirm now states tasks are hidden while archived. |
+| Low | The goal edit input got no `scrollIntoView` on focus, so editing a goal low in the sheet could leave it under the keyboard. | `src/components/CategoryGoals.tsx` edit input | **Yes** — focus scrolls it to centre, like the add field. |
+| Low | An empty heading sheet showed a bare add field with no explanation. | `src/components/CategoryGoals.tsx` heading sheet | **Yes** — "No goals or tasks in this heading yet…" empty state, mirroring the subject sheet. |
+| Low | Chip popover could sit under the keyboard when it didn't resize the layout viewport (pass-1 report, "not fixed"); it also had no Tab trap. | `src/components/CategoryGoals.tsx` popover placement/focus | **Yes** — placement now clamps to the visual viewport (and re-places on its resize); Tab is trapped in the popover via `useDialogFocus`, returning focus to the chip. (Renaming from the sheet header remains available and unaffected.) |
+
+### Checks (after the follow-up)
+
+- `npx tsc --noEmit` — clean.
+- `npx vitest run` — 104 files / 1082 tests pass; new coverage in
+  `chipPress.test.ts` (3), `goalAudit.test.ts` (+4),
+  `goalAudit-ui.test.ts` (+9), `goalChips.test.ts` (+1),
+  `shared/model.test.ts` (+1), and updated long-press pins in
+  `goalChips-ui.test.ts`.

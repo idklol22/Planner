@@ -3,8 +3,10 @@ import {
   deleteGoalGroup,
   goalGroupDeleteSnapshot,
   goalGroupProgress,
+  moveGoalToSubject,
   moveTaskToGoalGroup,
   openGoals,
+  openGoalsInGroup,
   resolveGoalGroupLink,
   restoreGoal,
   restoreGoalGroupDelete,
@@ -180,6 +182,67 @@ describe("GQ pass 1: task-to-heading links are visible-only", () => {
     const data = fixture();
     const linked = moveTaskToGoalGroup(data, "plain", "g1", NOW);
     expect(tasksInGroup(linked.tasks, "g1").map((t) => t.id)).toContain("plain");
+  });
+});
+
+describe("GQ pass 1 follow-up: undo fidelity corners", () => {
+  it("undoing a keep-delete re-homes a goal that was moved to another subject meanwhile", () => {
+    const data = fixture();
+    const snapshot = goalGroupDeleteSnapshot(data, "g1")!;
+    const kept = deleteGoalGroup(data, "g1", "keep", NOW);
+    const moved = moveGoalToSubject(kept, "in-group", "c2", null, LATER);
+    expect(moved.goals.find((g) => g.id === "in-group")).toMatchObject({ categoryId: "c2", groupId: undefined });
+
+    const restored = restoreGoalGroupDelete(moved, snapshot, "2026-12-14T13:00:00.000Z");
+    const back = restored.goals.find((g) => g.id === "in-group")!;
+    // Heading and its subject come back together — a group link under the
+    // new subject would strand the goal in a bucket no list renders.
+    expect(back).toMatchObject({ categoryId: "c1", groupId: "g1" });
+    expect(openGoalsInGroup(restored.goals, "g1").map((g) => g.id)).toContain("in-group");
+    expect(openGoals(restored.goals, "c2").map((g) => g.id)).not.toContain("in-group");
+  });
+
+  it("restoring a goal whose heading belongs to another subject makes it standalone there", () => {
+    const data = fixture();
+    // Corrupt/migrated shape: the goal's subject is c2 but its heading is c1's.
+    const corrupt: AppData = {
+      ...data,
+      goals: data.goals.map((g) => (g.id === "in-group" ? { ...g, categoryId: "c2", deletedAt: NOW } : g)),
+    };
+    const victim = corrupt.goals.find((g) => g.id === "in-group")!;
+    const restored = restoreGoal(corrupt, victim, LATER);
+    const back = restored.goals.find((g) => g.id === "in-group")!;
+    expect(back).toMatchObject({ categoryId: "c2", groupId: undefined, deletedAt: undefined });
+    expect(openGoals(restored.goals, "c2").map((g) => g.id)).toContain("in-group");
+  });
+});
+
+describe("GQ pass 1 follow-up: write stamps never regress", () => {
+  it("move stamps beat the record's existing stamp even with an older `now`", () => {
+    const data = fixture();
+    const goalBefore = data.goals.find((g) => g.id === "solo")!;
+    const taskBefore = data.tasks.find((t) => t.id === "plain")!;
+
+    const movedGoal = moveGoalToSubject(data, "solo", "c2", null, NOW);
+    expect(movedGoal.goals.find((g) => g.id === "solo")!.updatedAt > goalBefore.updatedAt).toBe(true);
+
+    const linked = moveTaskToGoalGroup(data, "plain", "g1", NOW);
+    expect(linked.tasks.find((t) => t.id === "plain")!.updatedAt > taskBefore.updatedAt).toBe(true);
+  });
+
+  it("heading deletion stamps tombstones/unlinks past any future-dated hub stamp", () => {
+    const data = fixture();
+    const taskBefore = data.tasks.find((t) => t.id === "grouped")!;
+
+    const deleted = deleteGoalGroup(data, "g1", "delete", NOW);
+    const gone = deleted.tasks.find((t) => t.id === "grouped")!;
+    expect(gone.deletedAt).toBe(NOW);
+    expect(gone.updatedAt > taskBefore.updatedAt).toBe(true);
+
+    const kept = deleteGoalGroup(data, "g1", "keep", NOW);
+    const unlinked = kept.tasks.find((t) => t.id === "grouped")!;
+    expect(unlinked.goalGroupId).toBeUndefined();
+    expect(unlinked.updatedAt > taskBefore.updatedAt).toBe(true);
   });
 });
 

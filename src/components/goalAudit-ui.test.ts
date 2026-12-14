@@ -82,3 +82,66 @@ describe("goal audit pass 1 UI", () => {
     expect(store).toContain("resolveGoalGroupLink(d, categoryId, goalGroupId)");
   });
 });
+
+/** GQ-01 pass 1 follow-up: second review of the audit commit above. */
+describe("goal audit pass 1 follow-up UI", () => {
+  it("saves heading/subject renames when the sheet or popover dismisses, not only goal edits", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    const close = /function closeSheet\(\) \{([\s\S]*?)\n  \}/.exec(goals)?.[1] ?? "";
+    expect(close).toContain("if (editingGroup) saveGroupTitle();");
+    expect(close).toContain("if (editingSubject) saveSubjectName();");
+    const closeAll = /const closeAllPopups = useCallback\(\(\) => \{([\s\S]*?)\}, \[/.exec(goals)?.[1] ?? "";
+    expect(closeAll).toContain("if (editingSubject) saveSubjectName();");
+  });
+
+  it("lets a rename input inside the chip popover own Escape instead of closing the whole menu", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("chipPopRef.current?.contains(active)");
+  });
+
+  it("scopes long-press click suppression to the fired chip within a short window", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("chipClickSuppressed(pressFire.current, chip.id, Date.now())");
+    expect(goals).toContain("pressFire.current = { chipId: chip.id, firedAt: Date.now() }");
+    expect(goals).not.toContain("pressFired");
+    const helper = await source("./chipPress.ts");
+    expect(helper).toContain("now - fire.firedAt <= CHIP_CLICK_SUPPRESS_MS");
+  });
+
+  it("marks sheet backdrops keep-tap so the day guard never eats the closing tap", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals.match(/data-inline-add-keep-tap/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
+    const shared = await source("./SharedView.tsx");
+    expect(shared).toContain("data-inline-add-keep-tap");
+  });
+
+  it("wraps long goal/task titles inside the sheet instead of one-line truncating them", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).not.toContain("day-title-wrap");
+    expect(goals).toContain("[overflow-wrap:anywhere]");
+    expect(goals).toContain("line-through decoration-faint");
+  });
+
+  it("spells out that archiving a subject hides its tasks, and scrolls the edit field into view", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("Its tasks are hidden from the day");
+    expect(goals).toContain('onFocus={(e) => e.currentTarget.scrollIntoView({ block: "center", inline: "nearest" })}');
+  });
+
+  it("shows an empty state in an empty heading sheet", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("No goals or tasks in this heading yet. Add the first one below.");
+  });
+
+  it("clamps the chip popover to the visual viewport so the keyboard cannot cover it", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("vv.offsetTop + vv.height");
+    expect(goals).toContain('window.visualViewport?.addEventListener("resize", place)');
+  });
+
+  it("traps Tab inside the chip popover like the sheets", async () => {
+    const goals = await source("./CategoryGoals.tsx");
+    expect(goals).toContain("useDialogFocus(chipPopOpen, chipPopRef, chipPopRef)");
+    expect(goals).toMatch(/ref=\{chipPopRef\}\s+tabIndex=\{-1\}/);
+  });
+});

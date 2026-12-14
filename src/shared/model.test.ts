@@ -84,6 +84,20 @@ describe("shared goal chips (GR-01)", () => {
     expect(sharedGoalChips([], [category("one", "One")])).toEqual([]);
   });
 
+  it("names a blank category Goals and honours category order over array position (GQ pass 1 follow-up)", () => {
+    const chips = sharedGoalChips(
+      [
+        { id: "a", categoryId: "two" },
+        { id: "b", categoryId: "one" },
+      ],
+      [category("two", "  ", 5), category("one", "One", 1)],
+    );
+    expect(chips.map((c) => [c.categoryId, c.name])).toEqual([
+      ["one", "One"],
+      ["two", "Goals"],
+    ]);
+  });
+
   it("never chips up a deleted goal (GQ pass 1)", () => {
     const chips = sharedGoalChips(
       [

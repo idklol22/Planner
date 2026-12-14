@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { CHIP_CLICK_SUPPRESS_MS, IDLE_CHIP_PRESS, chipClickSuppressed } from "./chipPress";
+
+describe("chip long-press click suppression (GQ pass 1 follow-up)", () => {
+  it("swallows only the prompt click trailing the same chip's long-press", () => {
+    const fire = { chipId: "g1", firedAt: 10_000 };
+    expect(chipClickSuppressed(fire, "g1", 10_000)).toBe(true);
+    expect(chipClickSuppressed(fire, "g1", 10_000 + CHIP_CLICK_SUPPRESS_MS)).toBe(true);
+    // A click on any other chip is a different tap and must go through.
+    expect(chipClickSuppressed(fire, "g2", 10_100)).toBe(false);
+    expect(chipClickSuppressed(fire, "standalone:c1", 10_100)).toBe(false);
+  });
+
+  it("never swallows a stale click: a press released outside the chip leaves no latch", () => {
+    const fire = { chipId: "g1", firedAt: 10_000 };
+    // The next genuine activation (seconds later, e.g. keyboard Enter or a
+    // screen-reader double-tap, which carry no pointer events) must fire.
+    expect(chipClickSuppressed(fire, "g1", 10_000 + CHIP_CLICK_SUPPRESS_MS + 1)).toBe(false);
+    expect(chipClickSuppressed(fire, "g1", 60_000)).toBe(false);
+  });
+
+  it("is idle by default and after the trailing click is consumed", () => {
+    expect(chipClickSuppressed(IDLE_CHIP_PRESS, "g1", 10_000)).toBe(false);
+    expect(chipClickSuppressed({ chipId: null, firedAt: 10_000 }, "g1", 10_100)).toBe(false);
+    expect(chipClickSuppressed({ chipId: "g1", firedAt: 0 }, "g1", 10_100)).toBe(false);
+  });
+});

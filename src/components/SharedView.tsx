@@ -548,6 +548,7 @@ export function SharedView({
           <div className="fixed inset-0 z-[70] flex items-end justify-center md:items-center">
             <button
               aria-label="Close goals"
+              data-inline-add-keep-tap
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => setOpenGoalChip(null)}
               className="panel-backdrop absolute inset-0 cursor-default bg-scrim"

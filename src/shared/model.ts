@@ -136,6 +136,9 @@ export interface SharedGoalChip {
  * subjects last, under a plain "Goals" name). Goals keep the order at the
  * call site gave them; `done` counts those with an achieved stamp. Pure.
  */
+const orderOf = (category: SharedCategory, fallback: number): number =>
+  typeof category.order === "number" && Number.isFinite(category.order) ? category.order : fallback;
+
 export function sharedGoalChips(goals: SharedGoal[], categories: SharedCategory[]): SharedGoalChip[] {
   const byId = new Map<string, { category: SharedCategory; index: number; goals: SharedGoal[] }>();
   categories.forEach((category, index) => {
@@ -152,10 +155,12 @@ export function sharedGoalChips(goals: SharedGoal[], categories: SharedCategory[
   }
   const chips = [...byId.values()]
     .filter((bucket) => bucket.goals.length > 0)
-    .sort((a, b) => a.index - b.index)
+    // Category order wins when the snapshot carries one; array position is
+    // only the fallback for rows without a numeric order.
+    .sort((a, b) => orderOf(a.category, a.index) - orderOf(b.category, b.index) || a.index - b.index)
     .map(({ category, goals: grouped }) => ({
       categoryId: category.id,
-      name: category.name,
+      name: category.name?.trim() ? category.name : "Goals",
       done: grouped.filter((g) => !!g.achievedAt).length,
       total: grouped.length,
       goals: grouped,

@@ -26,6 +26,7 @@ import { useOutsideBlur } from "../lib/outsideBlur";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { GoalAddField } from "./GoalAddField";
+import { IDLE_CHIP_PRESS, chipClickSuppressed, type ChipPressFire } from "./chipPress";
 import { useDialogFocus } from "./shared/dialogFocus";
 import { TaskCheck, TaskMark } from "./TaskMark";
 
@@ -99,7 +100,10 @@ export function CategoryGoals({
   const [chipMenuFor, setChipMenuFor] = useState<GoalChipTarget | null>(null);
   const [confirmDeleteSubject, setConfirmDeleteSubject] = useState(false);
   const pressTimer = useRef<number | null>(null);
-  const pressFired = useRef(false);
+  // Which chip's long-press fired, and when — see chipPress.ts. A bare latch
+  // here survived presses released outside the chip and swallowed the next
+  // genuine (e.g. keyboard/AT) click.
+  const pressFire = useRef<ChipPressFire>(IDLE_CHIP_PRESS);
   // Day-view chip popover (review 3): portalled like CategoryHeader's menu,
   // anchored to its chip button and flipped above the chip when cramped.
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -121,9 +125,14 @@ export function CategoryGoals({
       const edge = 8;
       const below = rect.bottom + gap;
       const above = rect.top - gap - height;
-      const flip = below + height + edge > window.innerHeight && above >= edge;
+      // The keyboard shrinks the visual viewport without resizing the layout
+      // one (iOS): clamp against what is actually visible so the popover —
+      // its subject-rename input included — never hides behind the keyboard.
+      const vv = window.visualViewport;
+      const viewportBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      const flip = below + height + edge > viewportBottom && above >= edge;
       setChipPopPos({
-        top: flip ? above : Math.max(edge, Math.min(below, window.innerHeight - height - edge)),
+        top: flip ? above : Math.max(edge, Math.min(below, viewportBottom - height - edge)),
         left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)),
         above: flip,
       });
@@ -131,14 +140,20 @@ export function CategoryGoals({
     place();
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
     return () => {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
     };
   }, [chipPopOpen, chipMenuFor, confirmDeleteFor, confirmDeleteSubject, editingSubject]);
   // Trap Tab in the sheet and return focus to the chip that opened it. Focus
   // lands on the sheet container itself (review 4), not the first control.
   useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef);
+  // Same trap for the chip popover: without it Tab walked the page behind the
+  // menu while the menu claimed the screen. Focus lands on (and returns from)
+  // the popover container.
+  useDialogFocus(chipPopOpen, chipPopRef, chipPopRef);
 
   const category = data.categories.find((c) => c.id === categoryId && !c.deletedAt);
   const categoryName = category?.name ?? "Goals";
@@ -151,12 +166,17 @@ export function CategoryGoals({
   const anyPopupOpen =
     !!goalMenuFor || !!groupMenuFor || !!confirmDeleteFor || !!chipMenuFor || confirmDeleteSubject;
   const closeAllPopups = useCallback(() => {
+    // A subject rename typed in the popover saves on dismissal like every
+    // other field (blur-save); dropping it here silently reverted the name.
+    if (editingSubject) saveSubjectName();
     setGoalMenuFor(null);
     setGroupMenuFor(null);
     setConfirmDeleteFor(null);
     setChipMenuFor(null);
     setConfirmDeleteSubject(false);
-  }, []);
+    // Deps: editingSubject/subjectDraft/categoryId are read through
+    // saveSubjectName's closure, so the callback must refresh with them.
+  }, [editingSubject, subjectDraft, categoryId]);
 
   // Outside-tap dismissal for every goal/group popup. A capture pointerdown
   // outside any popup (and not on a popup trigger, whose click toggles)
@@ -183,6 +203,12 @@ export function CategoryGoals({
     if (!anyPopupOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // A rename input inside the popover owns this Escape (cancel the edit,
+      // keep the menu). This handler runs in the capture phase, before the
+      // input's own handler, so without the deferral it closed the whole
+      // menu, dropped the typed name and left editingSubject stuck on.
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement && chipPopRef.current?.contains(active)) return;
       e.preventDefault();
       e.stopPropagation();
       if (confirmDeleteSubject) setConfirmDeleteSubject(false);
@@ -301,6 +327,10 @@ export function CategoryGoals({
 
   function closeSheet() {
     if (editing) saveEdit();
+    // Heading/subject renames save on close too: on the backdrop/Android-Back
+    // paths the input unmounts without a blur, and the typed name was lost.
+    if (editingGroup) saveGroupTitle();
+    if (editingSubject) saveSubjectName();
     // A focus-add that never landed must not fire on a later manual open.
     pendingFocusAdd.current = false;
     setSheetTarget(null);
@@ -391,13 +421,16 @@ export function CategoryGoals({
 
   // Long-press on a chip: hold still for CHIP_LONG_PRESS_MS, then the chip's
   // rename/delete menu opens and the tap that ends the press must not also
-  // open the sheet (pressFired). A short tap is a plain open.
+  // open the sheet. The trailing click is suppressed by chip + timestamp
+  // (chipPress.ts), so a press released off-chip can never swallow a later
+  // genuine activation. A short tap is a plain open.
   function startChipPress(target: GoalChipTarget) {
-    pressFired.current = false;
+    const chipId = chipIdForTarget(target);
+    pressFire.current = IDLE_CHIP_PRESS;
     if (pressTimer.current !== null) window.clearTimeout(pressTimer.current);
     pressTimer.current = window.setTimeout(() => {
       pressTimer.current = null;
-      pressFired.current = true;
+      pressFire.current = { chipId, firedAt: Date.now() };
       setConfirmDeleteFor(null);
       setConfirmDeleteSubject(false);
       setEditingSubject(false);
@@ -450,6 +483,7 @@ export function CategoryGoals({
               autoFocus
               value={editDraft}
               aria-label="Edit goal"
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "center", inline: "nearest" })}
               onChange={(e) => {
                 editValue.current = e.target.value;
                 setEditDraft(e.target.value);
@@ -484,12 +518,13 @@ export function CategoryGoals({
                 setEditDraft(g.title);
                 editCancelled.current = false;
               }}
-              className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${isOpen ? "text-ink" : "text-faint"}`}
+              className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${
+                isOpen ? "text-ink" : "text-faint line-through decoration-faint"
+              }`}
             >
-              <span className="day-title-wrap">
-                <span>{g.title}</span>
-                <span aria-hidden className={`day-strike ${isOpen ? "" : "on"}`} />
-              </span>
+              {/* Sheet titles wrap: a goal's full text must be readable here
+                  (the board's one-line ellipsis stays on the board rows). */}
+              <span className="break-words [overflow-wrap:anywhere]">{g.title}</span>
             </button>
           )}
           {/* One 44px overflow target holds reorder / move / delete:
@@ -640,12 +675,11 @@ export function CategoryGoals({
         <button
           type="button"
           onClick={() => openTask(task.id)}
-          className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${task.done ? "text-faint" : "text-ink"}`}
+          className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${
+            task.done ? "text-faint line-through decoration-faint" : "text-ink"
+          }`}
         >
-          <span className="day-title-wrap">
-            <span>{task.title}</span>
-            <span aria-hidden className={`day-strike ${task.done ? "on" : ""}`} />
-          </span>
+          <span className="break-words [overflow-wrap:anywhere]">{task.title}</span>
         </button>
         <button
           type="button"
@@ -845,7 +879,8 @@ export function CategoryGoals({
       >
         <p className="px-1 py-1 text-[13px] text-muted">
           Delete &ldquo;{categoryName}&rdquo;? The subject will be archived — its goals and headings are
-          kept, and you can restore it from Archive or with Undo.
+          kept, and you can restore it from Archive or with Undo. Its tasks are hidden from the day
+          while it is archived.
         </p>
         <button
           type="button"
@@ -881,8 +916,8 @@ export function CategoryGoals({
       aria-haspopup="dialog"
       aria-label={`Open goals: ${chip.title}, ${chip.done} of ${chip.total} done. Long-press for options.`}
       onClick={() => {
-        if (pressFired.current) {
-          pressFired.current = false;
+        if (chipClickSuppressed(pressFire.current, chip.id, Date.now())) {
+          pressFire.current = IDLE_CHIP_PRESS;
           return;
         }
         openSheet(chip.target);
@@ -897,6 +932,10 @@ export function CategoryGoals({
       onPointerLeave={cancelChipPress}
       onContextMenu={(e) => {
         e.preventDefault();
+        // The context menu replaces the long-press here, so it also arms the
+        // trailing-click suppression for this chip (and disarms the timer).
+        cancelChipPress();
+        pressFire.current = { chipId: chip.id, firedAt: Date.now() };
         setConfirmDeleteFor(null);
         setConfirmDeleteSubject(false);
         setEditingSubject(false);
@@ -946,6 +985,7 @@ export function CategoryGoals({
       >
         <button
           aria-label="Close goals"
+          data-inline-add-keep-tap
           onPointerDown={(e) => e.preventDefault()}
           onClick={closeSheet}
           className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
@@ -958,10 +998,10 @@ export function CategoryGoals({
           tabIndex={-1}
           data-goal-sheet
           data-inline-add-keep-tap
-          // max-h bounds the sheet to the phone: without it a long goal list
-          // grows the sheet past the top of the screen (the flex-1 scroll
-          // area inside only engages against a bounded height), taking the
-          // header — Close included — off-screen. Same bound as SharedView.
+          // max-h bounds the sheet to the phone so the flex-1 scroll area
+          // engages and the header (Close included) stays on-screen. The
+          // bound also lives in index.css `.goal-sheet`; the utility keeps
+          // it visible at the component (GQ pass 1).
           className={`panel-sheet goal-sheet relative flex max-h-[92dvh] w-full max-w-[560px] flex-col overflow-hidden bg-canvas ${
             closing ? "is-closing" : ""
           }`}
@@ -1140,6 +1180,13 @@ export function CategoryGoals({
                     </>
                   ) : null;
                 })()}
+                {openGoalsInGroup(data.goals, sheetGroup.id).length === 0 &&
+                  achievedGoalsInGroup(data.goals, sheetGroup.id).length === 0 &&
+                  tasksInGroup(data.tasks, sheetGroup.id, displayDate).length === 0 && (
+                    <p className="px-1 py-2 text-[13px] text-muted">
+                      No goals or tasks in this heading yet. Add the first one below.
+                    </p>
+                  )}
                 <GoalAddField
                   placeholder="Add to heading"
                   ariaLabel={`Add to heading ${sheetGroup.title}`}
@@ -1216,6 +1263,7 @@ export function CategoryGoals({
             />
             <div
               ref={chipPopRef}
+              tabIndex={-1}
               data-chip-popover="true"
               style={{ top: chipPopPos.top, left: chipPopPos.left }}
               data-goal-popup
