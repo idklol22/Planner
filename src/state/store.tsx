@@ -16,12 +16,17 @@ import {
   deleteGoalGroup as deleteGoalGroupData,
   findUntouchedNewGroup,
   goalGroupDeleteSnapshot,
+  goalSubjectExists,
   moveGoalToGroup as moveGoalToGroupData,
   moveGoalToSubject as moveGoalToSubjectData,
   moveTaskToGoalGroup as moveTaskToGoalGroupData,
   pruneOrphanGoalGroupLinks,
+  reconcileGoalGroupLink,
+  resolveGoalGroupLink,
   restoreGoal as restoreGoalData,
   restoreGoalGroupDelete,
+  applyGoalOrder,
+  applyGoalGroupOrder,
   type GoalGroupDeleteMode,
   type GoalGroupDeleteSnapshot,
 } from "../domain/goals";
@@ -316,6 +321,8 @@ export interface Actions {
   /** Goal groups (GG-01): compact windows inside one category's goals area. */
   addGoalGroup(categoryId: string, title: string): string;
   editGoalGroup(id: string, title: string): void;
+  /** Persist a new heading order from a list of group ids (one category). */
+  reorderGoalGroups(ids: string[]): void;
   setGoalGroupCollapsed(id: string, collapsed: boolean): void;
   /** "keep" moves the group's items out first; "delete" tombstones them too. */
   deleteGoalGroup(id: string, mode: GoalGroupDeleteMode): void;
@@ -556,19 +563,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             d.tasks
               .filter((t) => t.date === date && !t.parentId && !t.deletedAt)
               .reduce((m, t) => Math.max(m, t.order + 1), 0);
+          // A link to a group that is gone (or another subject's) is dropped
+          // rather than stranding the task where no heading shows it.
+          const link = resolveGoalGroupLink(d, categoryId, goalGroupId);
           const task: Task = {
             ...makeTask(date, title.trim(), order),
             id,
             categoryId,
             habitId,
-            ...(goalGroupId ? { goalGroupId } : {}),
+            ...(link ? { goalGroupId: link } : {}),
           };
           return { ...d, tasks: [...d.tasks, task] };
         });
         return id;
       },
       updateTask(id, patch) {
-        update((d) => mapTask(d, id, (task) => ({ ...task, ...patch })));
+        update((d) =>
+          mapTask(d, id, (task) => {
+            const next = { ...task, ...patch };
+            // A subject change can strand a heading link: the heading lists
+            // only its own subject's tasks. Repair it in the same write.
+            return "categoryId" in patch ? reconcileGoalGroupLink(d, next) : next;
+          }),
+        );
       },
       toggleTask(id) {
         update((d) =>
@@ -585,7 +602,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((d) => {
           const live = new Set(activeCategories(d.categories).map((c) => c.id));
           const tasks = moveTaskData(d.tasks, id, categoryId, index, nowISO(), live);
-          return tasks === d.tasks ? d : { ...d, tasks };
+          if (tasks === d.tasks) return d;
+          // A dragged task can change subject: keep its heading link only
+          // when the heading still belongs to the new subject.
+          return {
+            ...d,
+            tasks: tasks.map((t) => (t.id === id ? reconcileGoalGroupLink(d, t) : t)),
+          };
         });
       },
       moveTaskToDay(id, date) {
@@ -704,7 +727,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       materialize(dates) {
         update((d) => {
-          const fresh = materializeOccurrences(d.tasks, dates);
+          // A copied heading link is kept only while its heading is live and
+          // belongs to the occurrence's subject (same rule as every other
+          // link write), so a stale template link cannot strand the occurrence.
+          const fresh = materializeOccurrences(d.tasks, dates).map((t) =>
+            t.goalGroupId ? reconcileGoalGroupLink(d, t) : t,
+          );
           return fresh.length ? { ...d, tasks: [...d.tasks, ...fresh] } : d;
         });
       },
@@ -908,19 +936,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addGoal(categoryId, title, groupId = null) {
         const clean = title.trim();
         if (!clean) return "";
+        // A field can outlive its subject: a remote category delete (or an
+        // unmount flush after one) must not commit a goal into a tombstoned
+        // subject, where no chip or list would ever show it again.
+        if (!goalSubjectExists(dataRef.current, categoryId)) return "";
         const id = uid("goal");
         update((d) => {
+          // A goal added into a heading deleted since the field opened would
+          // be invisible everywhere; fall back to the subject's own goals.
+          const link = resolveGoalGroupLink(d, categoryId, groupId);
           const order = d.goals
             .filter(
               (g) =>
                 g.categoryId === categoryId &&
                 !g.deletedAt &&
-                (groupId ? g.groupId === groupId : !g.groupId),
+                (link ? g.groupId === link : !g.groupId),
             )
             .reduce((m, g) => Math.max(m, g.order + 1), 0);
           return {
             ...d,
-            goals: [...d.goals, { ...makeGoal(categoryId, clean, order, groupId), id }],
+            goals: [...d.goals, { ...makeGoal(categoryId, clean, order, link), id }],
           };
         });
         return id;
@@ -931,16 +966,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((d) => mapGoal(d, id, (g) => ({ ...g, title: clean })));
       },
       reorderGoals(ids) {
-        update((d) => {
-          const stamp = nowISO();
-          return {
-            ...d,
-            goals: d.goals.map((g) => {
-              const idx = ids.indexOf(g.id);
-              return idx === -1 || idx === g.order ? g : { ...g, order: idx, updatedAt: stamp };
-            }),
-          };
-        });
+        update((d) => ({ ...d, goals: applyGoalOrder(d.goals, ids, nowISO()) }));
       },
       achieveGoal(id) {
         update((d) => mapGoal(d, id, (g) => ({ ...g, achievedAt: g.achievedAt ?? nowISO() })));
@@ -977,6 +1003,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       addGoalGroup(categoryId, title) {
         const clean = title.trim() || "New heading";
+        // Same subject guard as addGoal: no heading under a deleted subject.
+        if (!goalSubjectExists(dataRef.current, categoryId)) return "";
         // Reuse an untouched "New heading" (review 4): repeated "+" taps
         // must not pile up identically-named empty headings.
         if (clean === "New heading") {
@@ -999,6 +1027,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const clean = title.trim();
         if (!clean) return;
         update((d) => mapGoalGroup(d, id, (g) => ({ ...g, title: clean })));
+      },
+      reorderGoalGroups(ids) {
+        update((d) => ({
+          ...d,
+          goalGroups: applyGoalGroupOrder(d.goalGroups ?? [], ids, nowISO()),
+        }));
       },
       setGoalGroupCollapsed(id, collapsed) {
         update((d) => mapGoalGroup(d, id, (g) => ({ ...g, collapsed })));

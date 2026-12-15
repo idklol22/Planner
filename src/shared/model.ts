@@ -131,6 +131,9 @@ export interface SharedGoalChip {
   goals: SharedGoal[];
 }
 
+const orderOf = (category: SharedCategory, fallback: number): number =>
+  typeof category.order === "number" && Number.isFinite(category.order) ? category.order : fallback;
+
 /**
  * Group shared goals into one chip per subject, in category order (unknown
  * subjects last, under a plain "Goals" name). Goals keep the order at the
@@ -142,7 +145,9 @@ export function sharedGoalChips(goals: SharedGoal[], categories: SharedCategory[
     byId.set(category.id, { category, index, goals: [] });
   });
   const loose: SharedGoal[] = [];
-  for (const goal of goals) {
+  // Deleted goals never chip up, whatever snapshot they arrived in (the hub
+  // already filters its rows; a widget-sourced snapshot may not).
+  for (const goal of goals.filter((g) => !g.deletedAt)) {
     const categoryId = goal.categoryId ?? goal.scopeCategoryId ?? null;
     const bucket = categoryId ? byId.get(categoryId) : undefined;
     if (bucket) bucket.goals.push(goal);
@@ -150,10 +155,12 @@ export function sharedGoalChips(goals: SharedGoal[], categories: SharedCategory[
   }
   const chips = [...byId.values()]
     .filter((bucket) => bucket.goals.length > 0)
-    .sort((a, b) => a.index - b.index)
+    // Category order wins when the snapshot carries one; array position is
+    // only the fallback for rows without a numeric order.
+    .sort((a, b) => orderOf(a.category, a.index) - orderOf(b.category, b.index) || a.index - b.index)
     .map(({ category, goals: grouped }) => ({
       categoryId: category.id,
-      name: category.name,
+      name: category.name?.trim() ? category.name : "Goals",
       done: grouped.filter((g) => !!g.achievedAt).length,
       total: grouped.length,
       goals: grouped,

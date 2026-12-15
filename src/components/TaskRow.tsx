@@ -9,7 +9,8 @@ import {
 import { createPortal } from "react-dom";
 import { Archive, MoreHorizontal, Trash2 } from "lucide-react";
 import { addDays } from "../domain/dates";
-import type { Task } from "../domain/model";
+import { goalGroupById, groupsForCategory, canRestoreTaskLink, canUndoTaskLink } from "../domain/goals";
+import type { GoalGroup, Task } from "../domain/model";
 import { resolveSwipe, rubberBand, SWIPE_COMMIT_PX, SWIPE_MAX_PX } from "../domain/swipe";
 import { success, tap } from "../lib/haptics";
 import { MOTION_MS, usePresence } from "../lib/motion";
@@ -33,9 +34,14 @@ export function TaskRow({
   active?: boolean;
   onOpen: (id: string) => void;
 }) {
-  const { data, actions } = useStore();
+  const { data, actions, getData } = useStore();
   const notify = useToast();
   const progress = subtaskProgress(data.tasks, task.id);
+  // Headings (goal groups) of this task's own subject, for linking from the
+  // board — the sheet's "Out" was previously the only link control, so a
+  // task could leave a heading but never (re)join one from the board.
+  const headings = task.categoryId ? groupsForCategory(data.goalGroups, task.categoryId) : [];
+  const linkedHeading = goalGroupById(data.goalGroups, task.goalGroupId);
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
@@ -93,6 +99,36 @@ export function TaskRow({
       durationMs: 5000,
     });
   }
+
+  /** One "join/move to heading" entry. `from` is the heading the task is in
+   *  now (null = unlinked): a linked task moves straight across instead of
+   *  Remove, reopen the menu, Add. Undo only runs while the link this entry
+   *  created is still the current one. */
+  const headingLinkItem = (heading: GoalGroup, from: string | null) => {
+    const moving = from !== null;
+    return (
+      <button
+        key={heading.id}
+        role="menuitem"
+        aria-label={`${moving ? "Move" : "Add"} to heading ${heading.title}`}
+        onClick={() => {
+          actions.moveTaskToGoalGroup(task.id, heading.id);
+          close();
+          notify(`${moving ? "Moved" : "Added"} to ${heading.title}`, "success", {
+            label: "Undo",
+            run: () => {
+              const current = getData().tasks.find((t) => t.id === task.id);
+              if (canUndoTaskLink(current, heading.id)) actions.moveTaskToGoalGroup(task.id, from);
+            },
+            durationMs: 5000,
+          });
+        }}
+        className="day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        {moving ? <>Move to heading {heading.title}</> : <>Add to heading {heading.title}</>}
+      </button>
+    );
+  };
 
   /** Offset of the row and the width/opacity of whichever underlay it uncovers. `dx` is rubber-banded. */
   function paintSwipe(dx: number) {
@@ -322,7 +358,7 @@ export function TaskRow({
                 data-popup-open="true"
                 onKeyDown={onKeyDown}
                 style={{ top: popoverPos.top, left: popoverPos.left }}
-                className={`day-pop fixed z-20 w-48 origin-top-right overflow-hidden border border-line bg-[var(--pop)] py-1 ${
+                className={`day-pop fixed z-20 max-h-[70dvh] w-48 origin-top-right overflow-y-auto border border-line bg-[var(--pop)] py-1 ${
                   shown.closing ? "closing" : ""
                 }`}
               >
@@ -336,6 +372,33 @@ export function TaskRow({
                 >
                   Move to tomorrow
                 </button>
+                {linkedHeading ? (
+                  <button
+                    role="menuitem"
+                    aria-label={`Remove from heading ${linkedHeading.title}`}
+                    onClick={() => {
+                      const link = linkedHeading.id;
+                      actions.moveTaskToGoalGroup(task.id, null);
+                      close();
+                      notify("Removed from heading", "success", {
+                        label: "Undo",
+                        run: () => {
+                          const current = getData().tasks.find((t) => t.id === task.id);
+                          if (canRestoreTaskLink(current, link)) {
+                            actions.moveTaskToGoalGroup(task.id, link);
+                          }
+                        },
+                        durationMs: 5000,
+                      });
+                    }}
+                    className="day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    Remove from heading
+                  </button>
+                ) : null}
+                {headings
+                  .filter((heading) => heading.id !== linkedHeading?.id)
+                  .map((heading) => headingLinkItem(heading, linkedHeading?.id ?? null))}
                 <button
                   role="menuitem"
                   onClick={() => {

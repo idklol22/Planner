@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultData, makeGoal, makeTask } from "../domain/model";
+import { defaultData, makeCategory, makeGoal, makeTask } from "../domain/model";
 import { THEMES } from "../theme/themes";
 import {
   BACKGROUND_RELOAD_WAIT_ANY,
@@ -76,6 +76,24 @@ describe("buildWidgetProfile", () => {
       { id: "early", categoryId: "cat-1", title: "Early", done: true, order: 0 },
       { id: "late", categoryId: "cat-2", title: "Late", done: false, order: 1 },
     ]);
+  });
+
+  it("hides goals of archived or deleted subjects, keeping unknown categories", () => {
+    const data = {
+      ...defaultData(),
+      categories: [
+        { ...makeCategory("Archived", 0), id: "cat-archived", archived: true },
+        { ...makeCategory("Deleted", 1), id: "cat-deleted", deletedAt: "2026-11-27T09:00:00.000Z" },
+        { ...makeCategory("Live", 2), id: "cat-live" },
+      ],
+      goals: [
+        { ...makeGoal("cat-archived", "Archived goal", 0), id: "archived" },
+        { ...makeGoal("cat-deleted", "Deleted goal", 1), id: "deleted" },
+        { ...makeGoal("cat-live", "Live goal", 2), id: "live" },
+        { ...makeGoal("cat-unknown", "Legacy goal", 3), id: "unknown" },
+      ],
+    };
+    expect(buildWidgetProfile(data, TOKENS, false).goals.map((g) => g.id)).toEqual(["live", "unknown"]);
   });
 
   it("clamps the calorie goal into the hub range", () => {

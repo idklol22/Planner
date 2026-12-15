@@ -14,6 +14,12 @@ export function buildWidgetProfile(
   const calorieGoal = Number.isFinite(rawGoal)
     ? Math.max(0, Math.min(100_000, Math.round(rawGoal)))
     : 0;
+  // A subject archived or deleted from the day view must not keep its goals on
+  // the home screen. Unknown category ids stay (legacy data before categories
+  // were stored on goals).
+  const hiddenCategories = new Set(
+    data.categories.filter((c) => c.archived || c.deletedAt).map((c) => c.id),
+  );
   return {
     calorieGoal,
     theme: {
@@ -28,7 +34,7 @@ export function buildWidgetProfile(
     },
     goals: data.goals
       // Grouped goals live only in their group window, not on the main list.
-      .filter((goal) => !goal.deletedAt && !goal.groupId)
+      .filter((goal) => !goal.deletedAt && !goal.groupId && !hiddenCategories.has(goal.categoryId))
       .slice()
       .sort((a, b) => a.order - b.order)
       .map((goal) => ({

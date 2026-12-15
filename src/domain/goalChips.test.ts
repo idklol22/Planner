@@ -104,6 +104,18 @@ describe("goal chips (GR-01)", () => {
     expect(goalChipsForCategory(data, "")).toEqual([]);
   });
 
+  it("falls back to readable names for blank subject/heading titles (GQ pass 1 follow-up)", () => {
+    const base = fixture();
+    const data: AppData = {
+      ...base,
+      categories: base.categories.map((c) => (c.id === "c1" ? { ...c, name: "  " } : c)),
+      goalGroups: (base.goalGroups ?? []).map((g) => (g.id === "g1" ? { ...g, title: "" } : g)),
+    };
+    const chips = goalChipsForCategory(data, "c1", DAY);
+    expect(chips[0].title).toBe("Goals");
+    expect(chips[1].title).toBe("Heading");
+  });
+
   it("loads pre-GR-01 data unchanged: standalone goals chip up, no groups", () => {
     const { goalGroups: _goalGroups, goals, tasks, ...rest } = fixture();
     const legacyGoals = goals.map(({ groupId: _g, ...g }) => g);

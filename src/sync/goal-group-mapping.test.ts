@@ -34,16 +34,16 @@ describe("task goalGroupId sync mapping (GG-01 review 8: local-only)", () => {
   });
 
   it("an explicit null on the wire does not clear a live local link", () => {
-    const local = task({ goalGroupId: "g1" });
+    const local = task({ goalGroupId: "g1", categoryId: "c1" });
     const data = withGroup({ ...defaultData(), tasks: [local] });
-    const row: TaskRow = { ...taskToRow(task()), goalGroupId: null };
+    const row: TaskRow = { ...taskToRow(task({ categoryId: "c1" })), goalGroupId: null };
     expect(applyRemoteRow(data, "task", row, NOW).tasks[0].goalGroupId).toBe("g1");
   });
 
   it("a remote write keeps the local link only while its group lives on this device", () => {
-    const local = task({ goalGroupId: "g1", title: "Local" });
+    const local = task({ goalGroupId: "g1", title: "Local", categoryId: "c1" });
     const withLiveGroup = withGroup({ ...defaultData(), tasks: [local] });
-    const row = taskToRow(task({ title: "Remote" }));
+    const row = taskToRow(task({ title: "Remote", categoryId: "c1" }));
     const kept = applyRemoteRow(withLiveGroup, "task", row, NOW);
     expect(kept.tasks[0].title).toBe("Remote");
     expect(kept.tasks[0].goalGroupId).toBe("g1");
@@ -56,12 +56,22 @@ describe("task goalGroupId sync mapping (GG-01 review 8: local-only)", () => {
   });
 
   it("a hub that predates the column (key absent) keeps a live local link", () => {
-    const local = task({ goalGroupId: "g1", title: "Local" });
+    const local = task({ goalGroupId: "g1", title: "Local", categoryId: "c1" });
     const data = withGroup({ ...defaultData(), tasks: [local] });
-    const row = taskToRow(task({ title: "Remote" })) as unknown as Record<string, unknown>;
+    const row = taskToRow(task({ title: "Remote", categoryId: "c1" })) as unknown as Record<string, unknown>;
     delete row.goalGroupId;
     const next = applyRemoteRow(data, "task", row as unknown as TaskRow, NOW);
     expect(next.tasks[0].title).toBe("Remote");
     expect(next.tasks[0].goalGroupId).toBe("g1");
+  });
+
+  it("drops the local link when the remote write moves the task to another subject", () => {
+    const local = task({ goalGroupId: "g1", categoryId: "c1" });
+    const data = withGroup({ ...defaultData(), tasks: [local] });
+    // g1 belongs to c1; the row now says the task is c2's.
+    const row = taskToRow(task({ categoryId: "c2" }));
+    const next = applyRemoteRow(data, "task", row, NOW);
+    expect(next.tasks[0].categoryId).toBe("c2");
+    expect(next.tasks[0].goalGroupId).toBeUndefined();
   });
 });

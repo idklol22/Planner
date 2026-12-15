@@ -58,6 +58,10 @@ export function materializeOccurrences(
         categoryId: template.categoryId,
         parentId: null,
         seriesId: template.id,
+        // A heading link is part of the task, not of its day: an occurrence of
+        // a task in a heading belongs to the same heading, or the heading's
+        // list/progress would only ever see the template's first day.
+        ...(template.goalGroupId ? { goalGroupId: template.goalGroupId } : {}),
         order: template.order,
         done: false,
         time: template.time,

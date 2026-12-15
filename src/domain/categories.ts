@@ -35,6 +35,18 @@ export function countCategoryTasks(data: AppData, id: string): number {
   return categoryTaskIds(data, id).size;
 }
 
+/** Live goals and headings that a category delete also tombstones, so the
+ *  confirmation can say what goes with the subject. Pure. */
+export function countCategoryGoalItems(
+  data: AppData,
+  id: string,
+): { goals: number; headings: number } {
+  return {
+    goals: data.goals.filter((g) => g.categoryId === id && !g.deletedAt).length,
+    headings: (data.goalGroups ?? []).filter((g) => g.categoryId === id && !g.deletedAt).length,
+  };
+}
+
 /**
  * Soft-delete a category and clean up every reference to it. Pure: returns a
  * NEW AppData, or the very same object when the category is missing/already
@@ -47,22 +59,27 @@ export function deleteCategory(data: AppData, id: string, now: string): AppData 
   if (!category || category.deletedAt) return data;
 
   const taskIds = categoryTaskIds(data, id);
+  // Tombstones never carry an older stamp than the record they replace: the
+  // hub is last-write-wins, so a plain `now` under a future-dated hub row
+  // would be rejected and the subject/tasks would resurrect on the next pull.
   return {
     ...data,
     categories: data.categories.map((c) =>
-      c.id === id ? { ...c, deletedAt: now, updatedAt: now } : c,
+      c.id === id ? { ...c, deletedAt: now, updatedAt: newerStamp(now, c.updatedAt) } : c,
     ),
     tasks: data.tasks.map((t) =>
-      taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: now } : t,
+      taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: newerStamp(now, t.updatedAt) } : t,
     ),
     goals: data.goals.map((g) =>
-      g.categoryId === id ? { ...g, deletedAt: now, updatedAt: now } : g,
+      g.categoryId === id ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) } : g,
     ),
     goalGroups: (data.goalGroups ?? []).map((g) =>
-      g.categoryId === id && !g.deletedAt ? { ...g, deletedAt: now, updatedAt: now } : g,
+      g.categoryId === id && !g.deletedAt
+        ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) }
+        : g,
     ),
     habits: data.habits.map((h) =>
-      h.categoryId === id ? { ...h, categoryId: null, updatedAt: now } : h,
+      h.categoryId === id ? { ...h, categoryId: null, updatedAt: newerStamp(now, h.updatedAt) } : h,
     ),
     settings:
       data.settings.letcodeCategoryId === id
@@ -73,8 +90,12 @@ export function deleteCategory(data: AppData, id: string, now: string): AppData 
 
 /**
  * Undo the `deleteCategory` call that turned `before` into `after`: put back
- * only the records it changed, so later edits and synced rows survive. Restored
- * records get a new `updatedAt` so the hub keeps the restore, not the deletion.
+ * only the records it changed, so later edits and synced rows survive.
+ * A record is restored only while it is still the exact record the delete
+ * left behind: an Undo of another action (a task or goal revived from its own
+ * toast) or a synced row replaces it, and this older Undo must not clobber
+ * that newer change. Restored records get a new `updatedAt` so the hub keeps
+ * the restore, not the deletion.
  */
 export function undoCategoryDelete(
   current: AppData,
@@ -86,6 +107,9 @@ export function undoCategoryDelete(
     const kept = new Set(deleted);
     const touched = new Map(old.filter((item) => !kept.has(item)).map((item) => [item.id, item]));
     return list.map((item) => {
+      // Still in the post-delete state this Undo owns? Anything else (revived,
+      // edited or overwritten since) is newer than the deletion and stays.
+      if (!kept.has(item)) return item;
       const original = touched.get(item.id);
       return original ? { ...original, updatedAt: newerStamp(now, item.updatedAt) } : item;
     });

@@ -1,4 +1,5 @@
 import type { AppData, CategoryGoal, GoalGroup, Task } from "./model";
+import { newerStamp } from "./stamp";
 
 const live = (g: CategoryGoal) => !g.deletedAt;
 const liveGroup = (g: GoalGroup) => !g.deletedAt;
@@ -76,6 +77,31 @@ export function tasksInGroup(tasks: Task[], groupId: string, date?: string): Tas
     .sort(byTaskOrder);
 }
 
+/** Linked tasks of a group that are not on `date` (same live, top-level rules
+ *  as `tasksInGroup`). The day-scoped heading lists this as a hint, so a task
+ *  moved to tomorrow does not seem to have vanished from the heading.
+ *  Recurring occurrences are excluded: they are copies of one template, which
+ *  stands for its whole series, so a daily repeat must not read as dozens of
+ *  tasks "on other days" (the widget materialises a week, the calendar
+ *  months). */
+export function tasksInGroupOnOtherDays(tasks: Task[], groupId: string, date?: string): number {
+  if (!date) return 0;
+  const single = (t: Task) => !t.seriesId;
+  return (
+    tasksInGroup(tasks, groupId).filter(single).length -
+    tasksInGroup(tasks, groupId, date).filter(single).length
+  );
+}
+
+/** The hint shown under a day-scoped heading list for `tasksInGroupOnOtherDays`:
+ *  names the unit and pluralises the task and the day ("1 more task on another
+ *  day", "3 more tasks on other days") so the count cannot read as a mystery. */
+export function otherDayTasksHint(count: number): string {
+  return `${count} more task${count === 1 ? "" : "s"} on ${
+    count === 1 ? "another day" : "other days"
+  }`;
+}
+
 /** The single source of truth for a group's collapsed state (review 9).
  *  Absent `collapsed` means expanded, matching the schema comment; the UI
  *  persists an explicit value on every toggle, so sync/undo changes apply
@@ -84,22 +110,20 @@ export function isGoalGroupExpanded(group: GoalGroup): boolean {
   return group.collapsed !== true;
 }
 
-/** Live group ids, for orphan-link pruning. */
-export function liveGoalGroupIds(data: AppData): Set<string> {
-  return new Set((data.goalGroups ?? []).filter(liveGroup).map((g) => g.id));
-}
-
 /**
- * Clear links that point at a group that does not (live) exist on this device.
+ * Clear links that cannot be rendered on this device: the group does not
+ * (live) exist here, or it belongs to another subject than the linked record.
  * Groups are local-only, so a task synced from the other device may carry a
  * `goalGroupId` for a group that was never created here (review 8): without
  * this its only unlink control (inside a rendered group) is unreachable.
- * Goals in an orphaned group become standalone again instead of stranded.
+ * A link to a live group of a different subject is just as stranded: the
+ * heading lists only its own subject's records, while the standalone lists
+ * exclude anything carrying a group link. Goals in such a group become
+ * standalone again instead of stranded.
  * Pure; same object when nothing is orphaned. */
 export function pruneOrphanGoalGroupLinks(data: AppData): AppData {
-  const liveIds = liveGoalGroupIds(data);
-  const taskOrphan = (t: Task) => !!t.goalGroupId && !liveIds.has(t.goalGroupId);
-  const goalOrphan = (g: CategoryGoal) => !!g.groupId && !liveIds.has(g.groupId);
+  const taskOrphan = (t: Task) => !!t.goalGroupId && !resolveGoalGroupLink(data, t.categoryId, t.goalGroupId);
+  const goalOrphan = (g: CategoryGoal) => !!g.groupId && !resolveGoalGroupLink(data, g.categoryId, g.groupId);
   if (!data.tasks.some(taskOrphan) && !data.goals.some(goalOrphan)) return data;
   return {
     ...data,
@@ -128,11 +152,92 @@ export function findUntouchedNewGroup(data: AppData, categoryId: string): GoalGr
   return null;
 }
 
-/** Restore one deleted goal from its pre-delete snapshot (review 6 undo). */
+/** The group link an add may use: the id only when a live group with that id
+ *  belongs to `categoryId`, else undefined (standalone). A goal/task added
+ *  into a group deleted (or never created) on this device would otherwise be
+ *  invisible — grouped goals appear in no standalone list and a deleted
+ *  group has no chip — so callers fall back to a visible bucket instead of
+ *  stranding the record. Pure. */
+export function resolveGoalGroupLink(
+  data: AppData,
+  categoryId: string | null | undefined,
+  groupId: string | null | undefined,
+): string | undefined {
+  if (!groupId || !categoryId) return undefined;
+  const group = goalGroupById(data.goalGroups, groupId);
+  return group && group.categoryId === categoryId ? group.id : undefined;
+}
+
+/**
+ * Keep a task's heading link only while it can be rendered: the heading must
+ * be live and belong to the task's own subject. A category change (edit, drag
+ * to another day section, or a synced row) would otherwise leave the task
+ * listed under a foreign heading and counted in its progress, while its board
+ * row sits in another subject. Pure; the same object when the link is fine.
+ */
+export function reconcileGoalGroupLink(data: AppData, task: Task): Task {
+  const link = resolveGoalGroupLink(data, task.categoryId, task.goalGroupId);
+  if ((task.goalGroupId ?? undefined) === link) return task;
+  return { ...task, goalGroupId: link };
+}
+
+/**
+ * Whether an Undo of an unlink may relink: the task still exists, is live and
+ * has not been linked elsewhere since the toast appeared. Undo must never
+ * clobber a newer link the user made in the meantime. Pure.
+ */
+export function canRestoreTaskLink(task: Task | undefined, groupId: string | null | undefined): boolean {
+  return !!groupId && !!task && !task.deletedAt && !task.archivedAt && !task.goalGroupId;
+}
+
+/**
+ * Whether an Undo of a relink may run: the task still carries exactly the link
+ * the action created, so a newer move is never clobbered. `expectedGroupId` is
+ * null for a move that unlinked. Pure.
+ */
+export function canUndoTaskLink(task: Task | undefined, expectedGroupId: string | null): boolean {
+  return !!task && !task.deletedAt && !task.archivedAt && (task.goalGroupId ?? null) === expectedGroupId;
+}
+
+/**
+ * Whether a subject can still show a goal: it exists and is not tombstoned.
+ * An archived subject counts - its goals are kept for a later restore - but a
+ * deleted one has no list anywhere, so restoring or adding a goal into it
+ * would make the record invisible for good. Pure.
+ */
+export function goalSubjectExists(data: AppData, categoryId: string | null | undefined): boolean {
+  return !!categoryId && data.categories.some((c) => c.id === categoryId && !c.deletedAt);
+}
+
+/** Restore one deleted goal from its pre-delete snapshot (review 6 undo).
+ *  Only the deletion (and a dead group link, below) is undone: fields of the
+ *  still-stored record are kept, so nothing edited since is clobbered. If the
+ *  snapshot's heading was deleted in the meantime, the goal comes back as a
+ *  standalone goal of its subject instead of into a group no chip shows.
+ *  If the subject itself was deleted, nothing is restored: there is no
+ *  visible bucket for it, and a live goal under a dead subject would never
+ *  be shown again. The subject's own Undo still restores it from its snapshot. */
 export function restoreGoal(data: AppData, goal: CategoryGoal, now: string): AppData {
-  const restored = { ...goal, deletedAt: undefined, updatedAt: now };
-  const index = data.goals.findIndex((g) => g.id === goal.id);
-  if (index === -1) return { ...data, goals: [...data.goals, restored] };
+  const current = data.goals.find((g) => g.id === goal.id);
+  if (!goalSubjectExists(data, current?.categoryId ?? goal.categoryId)) return data;
+  if (!current) {
+    // A heading link only survives when the heading is live AND belongs to
+    // the goal's subject (resolveGoalGroupLink) — otherwise the restored
+    // goal would sit in a bucket no chip or list ever shows.
+    const restored = {
+      ...goal,
+      groupId: resolveGoalGroupLink(data, goal.categoryId, goal.groupId),
+      deletedAt: undefined,
+      updatedAt: newerStamp(now, goal.updatedAt),
+    };
+    return { ...data, goals: [...data.goals, restored] };
+  }
+  const restored: CategoryGoal = {
+    ...current,
+    groupId: resolveGoalGroupLink(data, current.categoryId, current.groupId),
+    deletedAt: undefined,
+    updatedAt: newerStamp(now, current.updatedAt),
+  };
   return { ...data, goals: data.goals.map((g) => (g.id === goal.id ? restored : g)) };
 }
 
@@ -149,8 +254,11 @@ export function goalGroupDeleteSnapshot(data: AppData, groupId: string): GoalGro
   const group = (data.goalGroups ?? []).find((g) => g.id === groupId && liveGroup(g));
   if (!group) return null;
   const goals = data.goals.filter((g) => !g.deletedAt && g.groupId === groupId);
+  // Any live task carrying the link seeds the set — including a subtask that
+  // carries it directly — because "keep" unlinks those too and "delete"
+  // tombstones them; the snapshot must cover everything either mode touches.
   const topIds = new Set(
-    data.tasks.filter((t) => t.goalGroupId === groupId && !t.parentId && !t.deletedAt).map((t) => t.id),
+    data.tasks.filter((t) => t.goalGroupId === groupId && !t.deletedAt).map((t) => t.id),
   );
   const taskIds = new Set(topIds);
   let grew = true;
@@ -167,27 +275,84 @@ export function goalGroupDeleteSnapshot(data: AppData, groupId: string): GoalGro
 }
 
 /** Undo a group deletion: put back only the snapshotted records (with their
- *  pre-delete links), so later edits elsewhere survive. Pure. */
+ *  pre-delete links), so later edits elsewhere survive. Pure.
+ *
+ *  For records still present, only the deletion and the group link are
+ *  restored — every other field comes from the current record. That matters
+ *  in "keep" mode, where the group's tasks stay on the board and its goals
+ *  stay live standalone: a tick or rename made between the deletion and the
+ *  Undo tap must not be silently reverted by restoring the snapshot copy.
+ *
+ *  When the group's subject was deleted since, nothing is revived: the group
+ *  would live under a subject no view renders. The subject's own Undo restores
+ *  the group from its delete snapshot. */
 export function restoreGoalGroupDelete(
   data: AppData,
   snapshot: GoalGroupDeleteSnapshot,
   now: string,
 ): AppData {
-  const revive = <T extends { id: string; deletedAt?: string }>(list: T[], item: T): T[] => {
-    const restored = { ...item, deletedAt: undefined, updatedAt: now } as T & { updatedAt: string };
-    return list.some((x) => x.id === item.id)
-      ? list.map((x) => (x.id === item.id ? restored : x))
-      : [...list, restored];
+  if (!goalSubjectExists(data, snapshot.group.categoryId)) return data;
+  const revive = <T extends { id: string; deletedAt?: string; updatedAt?: string }>(
+    list: T[],
+    item: T,
+    link: Partial<T>,
+  ): T[] => {
+    const current = list.find((x) => x.id === item.id);
+    if (!current) {
+      const restored = {
+        ...item,
+        ...link,
+        deletedAt: undefined,
+        // Never regress a stamp: the snapshot may be newer than `now` when
+        // another device's clock was ahead (hub last-write-wins).
+        updatedAt: newerStamp(now, item.updatedAt ?? ""),
+      } as T & { updatedAt: string };
+      return [...list, restored];
+    }
+    const restored = {
+      ...current,
+      ...link,
+      deletedAt: undefined,
+      updatedAt: newerStamp(now, current.updatedAt ?? ""),
+    } as T & { updatedAt: string };
+    return list.map((x) => (x.id === item.id ? restored : x));
   };
   let next: AppData = {
     ...data,
-    goalGroups: revive(data.goalGroups ?? [], snapshot.group),
+    goalGroups: revive(data.goalGroups ?? [], snapshot.group, {}),
     goals: data.goals,
     tasks: data.tasks,
   };
-  for (const g of snapshot.goals) next = { ...next, goals: revive(next.goals, g) };
-  for (const t of snapshot.tasks) next = { ...next, tasks: revive(next.tasks, t) };
-  return next;
+  for (const g of snapshot.goals) {
+    // The subject comes back with the heading: in "keep" mode the goal may
+    // have been moved to another subject's standalone list since the
+    // deletion, and re-grouping it under its old heading while keeping the
+    // new subject would strand it in a bucket nobody renders.
+    next = {
+      ...next,
+      goals: revive(next.goals, g, { groupId: g.groupId, categoryId: g.categoryId } as Partial<CategoryGoal>),
+    };
+  }
+  for (const t of snapshot.tasks) {
+    // A task relinked to another heading since the deletion keeps that newer
+    // link: Undo must not steal it back (the Out Undo follows the same rule).
+    // A tombstoned task still carries its own link, so "delete items" Undo
+    // restores it exactly.
+    const current = next.tasks.find((x) => x.id === t.id);
+    const link =
+      current?.goalGroupId && current.goalGroupId !== t.goalGroupId
+        ? current.goalGroupId
+        : t.goalGroupId;
+    next = { ...next, tasks: revive(next.tasks, t, { goalGroupId: link } as Partial<Task>) };
+  }
+  // A task moved to another subject between the delete and the Undo must not
+  // get its old heading link back (it would be listed under a foreign subject
+  // and counted in its progress). Goals above are re-homed with their heading,
+  // so their link stays valid; a task's subject is not ours to change.
+  return {
+    ...next,
+    tasks: next.tasks.map((t) => (t.goalGroupId ? reconcileGoalGroupLink(next, t) : t)),
+  };
 }
 
 export interface GoalGroupProgress {
@@ -269,7 +434,8 @@ export function goalChipsForCategory(data: AppData, categoryId: string, date?: s
     chips.push({
       target: { kind: "standalone", categoryId },
       id: `standalone:${categoryId}`,
-      title: category?.name ?? "Goals",
+      // A blank stored name (corrupt/legacy row) still needs a readable chip.
+      title: category?.name?.trim() ? category.name : "Goals",
       done: standalone.done,
       total: standalone.total,
       goalsDone: standalone.done,
@@ -283,7 +449,7 @@ export function goalChipsForCategory(data: AppData, categoryId: string, date?: s
     chips.push({
       target: { kind: "group", categoryId, groupId: group.id },
       id: group.id,
-      title: group.title,
+      title: group.title.trim() ? group.title : "Heading",
       done: progress.done,
       total: progress.total,
       goalsDone: progress.goalsDone,
@@ -295,14 +461,44 @@ export function goalChipsForCategory(data: AppData, categoryId: string, date?: s
   return chips;
 }
 
-/** New order values for a category's open goals after moving `id` to `toIndex`. Returns ids in the new order. */
-export function reorderedIds(open: CategoryGoal[], id: string, toIndex: number): string[] {
-  const ids = open.map((g) => g.id);
+/** New order values for a list (goals, headings) after moving `id` to
+ *  `toIndex`. Returns ids in the new order. */
+export function reorderedIds<T extends { id: string }>(items: T[], id: string, toIndex: number): string[] {
+  const ids = items.map((g) => g.id);
   const from = ids.indexOf(id);
   if (from === -1) return ids;
   ids.splice(from, 1);
   ids.splice(Math.max(0, Math.min(ids.length, toIndex)), 0, id);
   return ids;
+}
+
+/**
+ * Apply a display order (the ids in their new order) to a goal list: a goal
+ * that lands on a different index takes that index as its order and a stamp
+ * that never regresses. Goals not listed are untouched, and unchanged goals
+ * keep their object identity. Pure.
+ */
+export function applyGoalOrder(goals: CategoryGoal[], ids: string[], now: string): CategoryGoal[] {
+  return goals.map((g) => {
+    const index = ids.indexOf(g.id);
+    if (index === -1 || index === g.order) return g;
+    return { ...g, order: index, updatedAt: newerStamp(now, g.updatedAt) };
+  });
+}
+
+/**
+ * Apply a display order (the ids in their new order) to a category's headings,
+ * with the same rules as `applyGoalOrder`: a heading that lands on a different
+ * index takes that index as its order and a stamp that never regresses;
+ * unlisted headings are untouched and unchanged ones keep their identity.
+ * Pure.
+ */
+export function applyGoalGroupOrder(groups: GoalGroup[], ids: string[], now: string): GoalGroup[] {
+  return groups.map((g) => {
+    const index = ids.indexOf(g.id);
+    if (index === -1 || index === g.order) return g;
+    return { ...g, order: index, updatedAt: newerStamp(now, g.updatedAt) };
+  });
 }
 
 const nextOrder = (orders: number[]): number => orders.reduce((m, o) => Math.max(m, o + 1), 0);
@@ -370,7 +566,10 @@ export function moveGoalToSubject(
             categoryId,
             groupId: groupId ?? undefined,
             order,
-            updatedAt: now,
+            // Never stamp a write older than the record it replaces: the hub
+            // is last-write-wins, so a regressed stamp would silently drop
+            // the move (the store's mapTask/mapGoal guard does the same).
+            updatedAt: newerStamp(now, g.updatedAt),
           }
         : g,
     ),
@@ -391,11 +590,21 @@ export function moveTaskToGoalGroup(
   const task = data.tasks.find((t) => t.id === taskId && !t.deletedAt && !t.archivedAt);
   if (!task) return data;
   if ((task.goalGroupId ?? null) === groupId) return data;
-  if (groupId && !goalGroupById(data.goalGroups, groupId)) return data;
+  if (groupId) {
+    // Only a top-level task can be listed in a heading (tasksInGroup excludes
+    // subtasks), and only in a heading of its own subject — any other link
+    // would be invisible or would show the task under a foreign subject.
+    // Unlinking (`null`) always works, so a bad pre-existing link is escapable.
+    if (task.parentId) return data;
+    const group = goalGroupById(data.goalGroups, groupId);
+    if (!group || group.categoryId !== task.categoryId) return data;
+  }
   return {
     ...data,
     tasks: data.tasks.map((t) =>
-      t.id === taskId ? { ...t, goalGroupId: groupId ?? undefined, updatedAt: now } : t,
+      t.id === taskId
+        ? { ...t, goalGroupId: groupId ?? undefined, updatedAt: newerStamp(now, t.updatedAt) }
+        : t,
     ),
   };
 }
@@ -425,10 +634,10 @@ export function deleteGoalGroup(
     .sort(byOrder);
   if (mode === "delete") {
     // Include archived linked tasks too: "delete items" means all of them.
+    // Any live task carrying the link seeds the set (a subtask carrying it
+    // directly included), matching goalGroupDeleteSnapshot.
     const taskIds = new Set(
-      data.tasks
-        .filter((t) => t.goalGroupId === groupId && !t.parentId && !t.deletedAt)
-        .map((t) => t.id),
+      data.tasks.filter((t) => t.goalGroupId === groupId && !t.deletedAt).map((t) => t.id),
     );
     // Tombstone live subtasks of the linked tasks too, like deleteTask does
     // (transitively, so deeper subtasks go whatever their stored order).
@@ -442,13 +651,21 @@ export function deleteGoalGroup(
         }
       }
     }
+    // Stamps never regress (newerStamp): a tombstone stamped older than the
+    // hub's copy would lose last-write-wins and the task would resurrect.
     return {
       ...data,
-      goalGroups: groups.map((g) => (g.id === groupId ? { ...g, deletedAt: now, updatedAt: now } : g)),
-      goals: data.goals.map((g) =>
-        !g.deletedAt && g.groupId === groupId ? { ...g, deletedAt: now, updatedAt: now } : g,
+      goalGroups: groups.map((g) =>
+        g.id === groupId ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) } : g,
       ),
-      tasks: data.tasks.map((t) => (taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: now } : t)),
+      goals: data.goals.map((g) =>
+        !g.deletedAt && g.groupId === groupId
+          ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) }
+          : g,
+      ),
+      tasks: data.tasks.map((t) =>
+        taskIds.has(t.id) ? { ...t, deletedAt: now, updatedAt: newerStamp(now, t.updatedAt) } : t,
+      ),
     };
   }
 
@@ -472,13 +689,19 @@ export function deleteGoalGroup(
   }
   return {
     ...data,
-    goalGroups: groups.map((g) => (g.id === groupId ? { ...g, deletedAt: now, updatedAt: now } : g)),
+    goalGroups: groups.map((g) =>
+      g.id === groupId ? { ...g, deletedAt: now, updatedAt: newerStamp(now, g.updatedAt) } : g,
+    ),
     goals: data.goals.map((g) => {
       const order = movedOrder.get(g.id);
-      return order === undefined ? g : { ...g, groupId: undefined, order, updatedAt: now };
+      return order === undefined
+        ? g
+        : { ...g, groupId: undefined, order, updatedAt: newerStamp(now, g.updatedAt) };
     }),
     tasks: data.tasks.map((t) =>
-      !t.deletedAt && t.goalGroupId === groupId ? { ...t, goalGroupId: undefined, updatedAt: now } : t,
+      !t.deletedAt && t.goalGroupId === groupId
+        ? { ...t, goalGroupId: undefined, updatedAt: newerStamp(now, t.updatedAt) }
+        : t,
     ),
   };
 }

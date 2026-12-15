@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { countCategoryTasks } from "../domain/categories";
+import { countCategoryGoalItems, countCategoryTasks } from "../domain/categories";
 import { CATEGORY_COLORS, type Category } from "../domain/model";
 import { resolveSwipe, SWIPE_MAX_PX, type SwipeState } from "../domain/swipe";
 import { MOTION_MS, usePresence } from "../lib/motion";
@@ -25,6 +25,7 @@ const REST: SwipeState = { axis: null, dx: 0, action: null, settled: false };
 interface DeleteTarget {
   cat: Category;
   count: number;
+  goalItems: { goals: number; headings: number };
 }
 
 function CategoryRow({
@@ -383,12 +384,14 @@ function CategoryRow({
 function DeleteCategoryDialog({
   cat,
   count,
+  goalItems,
   closing,
   onCancel,
   onConfirm,
 }: {
   cat: Category;
   count: number;
+  goalItems: { goals: number; headings: number };
   closing: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -406,7 +409,18 @@ function DeleteCategoryDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onCancel]);
 
-  const heading = count === 0 ? `Delete ${cat.name}?` : `Delete ${cat.name} and its ${count} ${count === 1 ? "task" : "tasks"}?`;
+  // Say everything the delete takes, not only tasks: goals and headings go
+  // with the subject (Undo restores them, but the confirm should be honest).
+  const parts: string[] = [];
+  if (count > 0) parts.push(`${count} ${count === 1 ? "task" : "tasks"}`);
+  if (goalItems.goals > 0) {
+    parts.push(`${goalItems.goals} ${goalItems.goals === 1 ? "goal" : "goals"}`);
+  }
+  if (goalItems.headings > 0) {
+    parts.push(`${goalItems.headings} ${goalItems.headings === 1 ? "heading" : "headings"}`);
+  }
+  const heading =
+    parts.length === 0 ? `Delete ${cat.name}?` : `Delete ${cat.name} and its ${parts.join(", ")}?`;
 
   // The menu page lives inside the blurred sheet: a fixed child there would be
   // anchored to the sheet instead of the viewport on WKWebView.
@@ -559,7 +573,13 @@ export function CategoriesView() {
                 onToggle={() => setExpanded(expanded === cat.id ? null : cat.id)}
                 dragging={dragId === cat.id}
                 onMove={(dir) => reorder(cat.id, i + dir)}
-                onDelete={() => setDeleting({ cat, count: countCategoryTasks(data, cat.id) })}
+                onDelete={() =>
+                  setDeleting({
+                    cat,
+                    count: countCategoryTasks(data, cat.id),
+                    goalItems: countCategoryGoalItems(data, cat.id),
+                  })
+                }
                 onArchive={() => archive(cat)}
                 subjects={subjects}
                 dragProps={{
@@ -601,7 +621,13 @@ export function CategoriesView() {
                   Restore
                 </button>
                 <button
-                  onClick={() => setDeleting({ cat, count: countCategoryTasks(data, cat.id) })}
+                  onClick={() =>
+                    setDeleting({
+                      cat,
+                      count: countCategoryTasks(data, cat.id),
+                      goalItems: countCategoryGoalItems(data, cat.id),
+                    })
+                  }
                   aria-label={`Delete category: ${cat.name}`}
                   className="ui-press min-h-11 px-2 text-[12px] text-rose"
                 >
@@ -617,6 +643,7 @@ export function CategoriesView() {
         <DeleteCategoryDialog
           cat={shownDelete.cat}
           count={shownDelete.count}
+          goalItems={shownDelete.goalItems}
           closing={deletePresence.closing}
           onCancel={() => setDeleting(null)}
           onConfirm={confirmDelete}

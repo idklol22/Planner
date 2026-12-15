@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { ChevronLeft } from "lucide-react";
+import { Check, ChevronLeft } from "lucide-react";
 import { todayISO, type ISODate } from "../domain/dates";
 import {
   achievedGoals,
   achievedGoalsInGroup,
+  canRestoreTaskLink,
   findUntouchedNewGroup,
   goalChipsForCategory,
   goalGroupById,
@@ -12,20 +13,34 @@ import {
   groupsForCategory,
   openGoals,
   openGoalsInGroup,
+  otherDayTasksHint,
   reorderedIds,
   standaloneGoalProgress,
   tasksInGroup,
+  tasksInGroupOnOtherDays,
   type GoalChip,
   type GoalChipTarget,
 } from "../domain/goals";
 import type { CategoryGoal, GoalGroup } from "../domain/model";
 import { activeCategories } from "../domain/tasks";
+import { success, tap } from "../lib/haptics";
+import { useKeyboardOverlap } from "../lib/keyboard";
 import { MOTION_MS, usePresence } from "../lib/motion";
 import { useOutsideBlur } from "../lib/outsideBlur";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
 import { GoalAddField } from "./GoalAddField";
-import { useDialogFocus } from "./shared/dialogFocus";
+import {
+  IDLE_CHIP_PRESS,
+  chipClickSuppressed,
+  contextMenuArmsSuppression,
+  refreshedChipPress,
+  type ChipPressFire,
+} from "./chipPress";
+import { CHIP_POP_MIN_HEIGHT, placeChipPopover } from "./chipPopover";
+import { isComposingKey } from "./inlineSave";
+import { sheetTapIgnored } from "./sheetTap";
+import { useDialogFocus, dialogFocusActive } from "./shared/dialogFocus";
 import { TaskCheck, TaskMark } from "./TaskMark";
 
 /** Hold a chip this long for its rename/delete menu (GR-01). */
@@ -34,6 +49,12 @@ const CHIP_LONG_PRESS_MS = 500;
 /** The day-view chip id a target's button carries (`data-goal-chip`). */
 function chipIdForTarget(target: GoalChipTarget): string {
   return target.kind === "standalone" ? `standalone:${target.categoryId}` : target.groupId;
+}
+
+/** A px custom property (safe-area inset); 0 when absent or unparsable. */
+function cssPx(style: CSSStyleDeclaration, name: string): number {
+  const value = Number.parseFloat(style.getPropertyValue(name));
+  return Number.isFinite(value) ? value : 0;
 }
 
 /**
@@ -67,10 +88,11 @@ export function CategoryGoals({
   focusAddSignal?: number;
   onOpenTask?: (id: string) => void;
 }) {
-  const { data, actions } = useStore();
+  const { data, actions, getData } = useStore();
   const notify = useToast();
   const rootRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const sheetScrollRef = useRef<HTMLDivElement>(null);
   const displayDate = date ?? todayISO();
   const [showDone, setShowDone] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -95,18 +117,52 @@ export function CategoryGoals({
   const [shownSheet, setShownSheet] = useState<GoalChipTarget | null>(null);
   const sheetPresence = usePresence(!!sheetTarget, MOTION_MS.base);
   if (sheetTarget && sheetTarget !== shownSheet) setShownSheet(sheetTarget);
+  // iOS shrinks only the visual viewport for the keyboard, and this sheet is
+  // fixed to the layout viewport's bottom: without lifting the content by the
+  // overlap, a short sheet's add/edit field sits under the keyboard. Android
+  // resizes the viewport itself, so the overlap is 0 there. Only the mounted
+  // sheet listens: every category renders this component.
+  const keyboard = useKeyboardOverlap(sheetPresence.mounted);
+  /** When the sheet last opened from closed, for the double-tap guard. */
+  const sheetOpenedAt = useRef(0);
+  // Scroll content is remounted per bucket: a draft typed in heading A must
+  // commit to A (not ride along when B replaces it inside the closing sheet),
+  // and a new bucket starts at the top instead of the old scroll offset.
+  const sheetTargetKey = shownSheet
+    ? shownSheet.kind === "group"
+      ? `group:${shownSheet.groupId}`
+      : `standalone:${categoryId}`
+    : "";
   const [chipMenuFor, setChipMenuFor] = useState<GoalChipTarget | null>(null);
   const [confirmDeleteSubject, setConfirmDeleteSubject] = useState(false);
   const pressTimer = useRef<number | null>(null);
-  const pressFired = useRef(false);
+  // Which chip's long-press fired, and when — see chipPress.ts. A bare latch
+  // here survived presses released outside the chip and swallowed the next
+  // genuine (e.g. keyboard/AT) click.
+  const pressFire = useRef<ChipPressFire>(IDLE_CHIP_PRESS);
+  // Last pointer kind seen on a chip: only touch/pen context menus stand in
+  // for a long-press and may arm the click-suppression latch (chipPress.ts).
+  const lastPointerType = useRef<string | null>(null);
   // Day-view chip popover (review 3): portalled like CategoryHeader's menu,
   // anchored to its chip button and flipped above the chip when cramped.
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
   const chipPopRef = useRef<HTMLDivElement>(null);
-  const [chipPopPos, setChipPopPos] = useState({ top: 0, left: 0, above: false });
+  // The chip the popover belongs to. Focus returns here on close: on a touch
+  // long-press document.activeElement is often `body`, not the chip.
+  const chipPopReturnRef = useRef<HTMLElement | null>(null);
+  // The control that opened the sheet. Focus returns here on close for the
+  // same reason as the popover: a tapped button is not focused on iOS, so the
+  // hook's captured trigger would be `body`.
+  const sheetReturnRef = useRef<HTMLElement | null>(null);
+  const [chipPopPos, setChipPopPos] = useState({
+    top: 0,
+    left: 0,
+    above: false,
+    maxHeight: CHIP_POP_MIN_HEIGHT,
+  });
   const chipPopAnchoredConfirm =
     !!confirmDeleteFor && !(sheetTarget?.kind === "group" && sheetTarget.groupId === confirmDeleteFor);
-  const chipPopOpen = !sheetTarget && (!!chipMenuFor || chipPopAnchoredConfirm);
+  const chipPopOpen = !sheetPresence.mounted && (!!chipMenuFor || chipPopAnchoredConfirm);
   useLayoutEffect(() => {
     if (!chipPopOpen) return;
     const place = () => {
@@ -114,30 +170,66 @@ export function CategoryGoals({
       const rect = anchorId ? chipRefs.current.get(anchorId)?.getBoundingClientRect() : undefined;
       const el = chipPopRef.current;
       if (!rect || !el) return;
-      const width = el.offsetWidth;
-      const height = el.offsetHeight;
-      const gap = 4;
-      const edge = 8;
-      const below = rect.bottom + gap;
-      const above = rect.top - gap - height;
-      const flip = below + height + edge > window.innerHeight && above >= edge;
-      setChipPopPos({
-        top: flip ? above : Math.max(edge, Math.min(below, window.innerHeight - height - edge)),
-        left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)),
-        above: flip,
-      });
+      // The keyboard shrinks the visual viewport without resizing the layout
+      // one (iOS) and the page may be scrolled under it: clamp against the
+      // visible origin (offsetTop/offsetLeft), not just its size, plus the
+      // notch/home/landscape safe-area insets. `viewport-fit=cover` is set.
+      const vv = window.visualViewport;
+      const safe = getComputedStyle(document.documentElement);
+      setChipPopPos(
+        placeChipPopover(
+          { top: rect.top, bottom: rect.bottom, left: rect.left },
+          // scrollHeight is the menu's natural height: offsetHeight may already
+          // be clipped by the previous max-height, which would misjudge a flip.
+          { width: el.offsetWidth, height: el.scrollHeight },
+          {
+            top: vv?.offsetTop ?? 0,
+            left: vv?.offsetLeft ?? 0,
+            width: vv?.width ?? window.innerWidth,
+            height: vv?.height ?? window.innerHeight,
+          },
+          {
+            top: cssPx(safe, "--safe-top"),
+            right: cssPx(safe, "--safe-right"),
+            bottom: cssPx(safe, "--safe-bottom"),
+            left: cssPx(safe, "--safe-left"),
+          },
+        ),
+      );
     };
     place();
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
+    // The visual viewport also *scrolls* (offsetTop changes) when iOS slides the
+    // page under the keyboard without resizing it; the anchor moved on screen.
+    window.visualViewport?.addEventListener("scroll", place);
     return () => {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [chipPopOpen, chipMenuFor, confirmDeleteFor, confirmDeleteSubject, editingSubject]);
-  // Trap Tab in the sheet and return focus to the chip that opened it. Focus
-  // lands on the sheet container itself (review 4), not the first control.
-  useDialogFocus(!!shownSheet && !sheetPresence.closing, sheetRef, sheetRef);
+  // Same trap for the chip popover: without it Tab walked the page behind the
+  // menu while the menu claimed the screen. Focus lands on the popover
+  // container and returns to the chip that opened it (not to `body`, which is
+  // where a touch long-press leaves focus). Declared before the sheet's trap so
+  // that when a chip opens the sheet, the popover's cleanup (focus back to the
+  // chip) runs first and the sheet's focus wins.
+  useDialogFocus(chipPopOpen, chipPopRef, chipPopRef, chipPopReturnRef);
+  // Trap Tab in the sheet. Focus lands on the sheet container itself
+  // (review 4), not the first control; on close it returns to the opener
+  // recorded in sheetReturnRef (the chip/heading row), not to `body`.
+  // Keyed on sheetTarget, not shownSheet: shownSheet outlives the exit
+  // animation so the closing sheet can keep its content, and a flag left true
+  // after unmount would never re-run on reopen (no initial focus, no trap).
+  useDialogFocus(dialogFocusActive(sheetTarget, sheetPresence.closing), sheetRef, sheetRef, sheetReturnRef);
+  // Once the sheet has fully closed, drop the opener: a later open from a path
+  // that knows no opener (header "Add goal") must not focus a stale control.
+  useEffect(() => {
+    if (!sheetTarget && !sheetPresence.mounted) sheetReturnRef.current = null;
+  }, [sheetTarget, sheetPresence.mounted]);
 
   const category = data.categories.find((c) => c.id === categoryId && !c.deletedAt);
   const categoryName = category?.name ?? "Goals";
@@ -150,12 +242,17 @@ export function CategoryGoals({
   const anyPopupOpen =
     !!goalMenuFor || !!groupMenuFor || !!confirmDeleteFor || !!chipMenuFor || confirmDeleteSubject;
   const closeAllPopups = useCallback(() => {
+    // A subject rename typed in the popover saves on dismissal like every
+    // other field (blur-save); dropping it here silently reverted the name.
+    if (editingSubject) saveSubjectName();
     setGoalMenuFor(null);
     setGroupMenuFor(null);
     setConfirmDeleteFor(null);
     setChipMenuFor(null);
     setConfirmDeleteSubject(false);
-  }, []);
+    // Deps: editingSubject/subjectDraft/categoryId are read through
+    // saveSubjectName's closure, so the callback must refresh with them.
+  }, [editingSubject, subjectDraft, categoryId]);
 
   // Outside-tap dismissal for every goal/group popup. A capture pointerdown
   // outside any popup (and not on a popup trigger, whose click toggles)
@@ -165,7 +262,11 @@ export function CategoryGoals({
     const onPointerDown = (e: PointerEvent) => {
       const el = e.target as Element | null;
       if (el?.closest?.("[data-goal-popup]")) return;
-      if (el?.closest?.("[data-goal-menu-trigger]")) return;
+      // Only this instance's triggers toggle its own popups. Another
+      // category's trigger exempted here left this menu open behind the
+      // sheet that tap went on to open, resurrecting it on close.
+      const trigger = el?.closest?.("[data-goal-menu-trigger]");
+      if (trigger && (rootRef.current?.contains(trigger) || sheetRef.current?.contains(trigger))) return;
       closeAllPopups();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -178,11 +279,21 @@ export function CategoryGoals({
     if (!anyPopupOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // A rename input inside the popover owns this Escape (cancel the edit,
+      // keep the menu). This handler runs in the capture phase, before the
+      // input's own handler, so without the deferral it closed the whole
+      // menu, dropped the typed name and left editingSubject stuck on.
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement && chipPopRef.current?.contains(active)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (confirmDeleteSubject) setConfirmDeleteSubject(false);
-      else if (confirmDeleteFor) setConfirmDeleteFor(null);
-      else if (chipMenuFor) setChipMenuFor(null);
+      if (confirmDeleteSubject) {
+        setConfirmDeleteSubject(false);
+        focusAfterConfirm();
+      } else if (confirmDeleteFor) {
+        setConfirmDeleteFor(null);
+        focusAfterConfirm();
+      } else if (chipMenuFor) setChipMenuFor(null);
       else if (groupMenuFor) setGroupMenuFor(null);
       else setGoalMenuFor(null);
     };
@@ -192,8 +303,10 @@ export function CategoryGoals({
 
   // Escape closes the sheet once no popup owns it. While an input in the
   // sheet has focus the input handles Escape itself (cancel edit / draft).
+  // Keyed on sheetTarget: a listener left subscribed after close would keep
+  // claiming Escape for a sheet that is no longer there.
   useEffect(() => {
-    if (!shownSheet) return;
+    if (!sheetTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || anyPopupOpen) return;
       const active = document.activeElement;
@@ -203,7 +316,7 @@ export function CategoryGoals({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [shownSheet, anyPopupOpen, editing, hasGoalContent]);
+  }, [sheetTarget, anyPopupOpen, editing, editingGroup, editingSubject, groupDraft, subjectDraft, hasGoalContent]);
 
   // Header "Add goal" (focusAddSignal): open the subject sheet and focus its
   // persistent add field. Declared after useDialogFocus so the field wins
@@ -214,7 +327,10 @@ export function CategoryGoals({
     if (!focusAddSignal) return;
     pendingFocusAdd.current = true;
     setAddRevealed(true);
-    setSheetTarget({ kind: "standalone", categoryId });
+    // Same reset as any other sheet switch: an in-progress rename is saved
+    // instead of being left set behind the new target's header. The header
+    // trigger lives outside this component, so no opener is known here.
+    openSheet({ kind: "standalone", categoryId });
   }, [focusAddSignal, categoryId]);
 
   useEffect(() => {
@@ -229,8 +345,43 @@ export function CategoryGoals({
     }
   }, [sheetTarget, categoryId]);
 
-  // Rename input: focus, select its text, scroll into view whenever editing starts.
-  useLayoutEffect(() => {
+  // A heading confirmation opens at the top of the scroll area; if the list was
+  // scrolled down it would open off-screen and read as "nothing happened".
+  useEffect(() => {
+    if (!confirmDeleteFor || !sheetScrollRef.current) return;
+    sheetScrollRef.current.scrollTop = 0;
+  }, [confirmDeleteFor]);
+
+  // A goal's options menu expands below its row: keep it above the keyboard.
+  useEffect(() => {
+    if (!goalMenuFor) return;
+    sheetScrollRef.current
+      ?.querySelector(`[data-goal-options="${CSS.escape(goalMenuFor)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [goalMenuFor]);
+
+  // A task page opened over the day (row tap, notification or deep link) is a
+  // higher layer than any goal overlay: close ours so it cannot cover the task
+  // (portals paint above #root) and its focus trap cannot take the task page's
+  // keyboard. Refs keep the listener stable across renders.
+  const closeForTaskRef = useRef<() => void>(() => {});
+  closeForTaskRef.current = () => {
+    closeAllPopups();
+    if (sheetTarget || sheetPresence.mounted) closeSheet();
+  };
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash.startsWith("#/task/")) closeForTaskRef.current();
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  // Rename input: focus, select its text, scroll into view whenever editing
+  // starts. A passive effect (not layout) on purpose: the sheet's dialog-focus
+  // effect is passive too and runs earlier (declared above), so this must run
+  // after it or the rename input loses focus to the sheet container.
+  useEffect(() => {
     if (!editingGroup) return;
     focusGroupRename(editingGroup);
   }, [editingGroup]);
@@ -242,6 +393,14 @@ export function CategoryGoals({
     },
     [],
   );
+
+  // Unmounting without a blur still saves what was typed. The day list is
+  // keyed by day, so a midnight rollover (or a planner:// deep link) remounts
+  // it while a rename or goal edit may be open: the inputs vanish with no
+  // blur event, and the draft used to be dropped. Same for a profile switch.
+  // The cleanup reads the latest handlers through a ref (assigned below).
+  const flushOnUnmount = useRef<() => void>(() => {});
+  useEffect(() => () => flushOnUnmount.current(), []);
 
   function focusGroupRename(groupId: string) {
     const input = document.querySelector<HTMLInputElement>(
@@ -284,25 +443,94 @@ export function CategoryGoals({
     setEditingSubject(false);
   }
 
-  function openSheet(target: GoalChipTarget) {
+  /** Save any in-progress goal/heading/subject edit before another view
+   *  replaces its input: unmounting does not fire blur on every platform
+   *  (a chip tap while renaming in the popover used to drop the name). */
+  function flushEdits() {
+    if (editing) saveEdit();
+    if (editingGroup) saveGroupTitle();
+    if (editingSubject) saveSubjectName();
+  }
+  flushOnUnmount.current = flushEdits;
+
+  /** A fresh open (from closed) starts the double-tap guard; navigating
+   *  between buckets inside an open sheet does not. */
+  function markSheetOpened() {
+    if (!sheetTarget) sheetOpenedAt.current = Date.now();
+  }
+
+  function openSheet(target: GoalChipTarget, opener: HTMLElement | null = null) {
+    // A switch inside an open sheet remounts only the scroll content (it is
+    // keyed per bucket), not the panel: without moving focus to the panel it
+    // falls to `body` while the sheet is still modal.
+    const wasOpen = !!sheetTarget;
+    flushEdits();
+    markSheetOpened();
+    // A switch inside an open sheet has no new opener: keep the one that got
+    // us here (cleared once the sheet has fully closed).
+    if (opener) sheetReturnRef.current = opener;
     setChipMenuFor(null);
     setConfirmDeleteFor(null);
     setConfirmDeleteSubject(false);
     setEditing(null);
     setEditingGroup(null);
     setEditingSubject(false);
+    setGoalMenuFor(null);
+    setGroupMenuFor(null);
+    if (wasOpen) {
+      flushSync(() => setSheetTarget(target));
+      sheetRef.current?.focus({ preventScroll: true });
+      return;
+    }
     setSheetTarget(target);
+  }
+
+  /** Return focus to the container that survives a dismissed confirmation:
+   *  the sheet while it is up, else the day-view chip popover. Cancel
+   *  autofocuses, so closing the confirm otherwise dropped focus to `body`
+   *  while its dialog was still open. */
+  function focusAfterConfirm() {
+    (sheetRef.current ?? chipPopRef.current)?.focus({ preventScroll: true });
+  }
+
+  /** Open a task from a goal sheet row. Task pages are a higher layer (and the
+   *  goal sheet is portalled above #root), so the sheet must close first or it
+   *  covers the task page and keeps its focus trap. */
+  function openTaskFromSheet(id: string) {
+    closeForTaskNavigation();
+    openTask(id);
+  }
+
+  function closeForTaskNavigation() {
+    closeAllPopups();
+    if (sheetTarget || sheetPresence.mounted) closeSheet();
   }
 
   function closeSheet() {
     if (editing) saveEdit();
+    // Heading/subject renames save on close too: on the backdrop/Android-Back
+    // paths the input unmounts without a blur, and the typed name was lost.
+    if (editingGroup) saveGroupTitle();
+    if (editingSubject) saveSubjectName();
+    // A focus-add that never landed must not fire on a later manual open.
+    pendingFocusAdd.current = false;
     setSheetTarget(null);
     setGoalMenuFor(null);
     setGroupMenuFor(null);
     setConfirmDeleteFor(null);
     setConfirmDeleteSubject(false);
+    // A chip menu opened behind the sheet (programmatic "Add goal" while the
+    // popover was up) must not reappear when the sheet finishes closing.
+    setChipMenuFor(null);
     setEditingGroup(null);
     setEditingSubject(false);
+    // The persistent add field is never unmounted by the saves above: blur it
+    // now so its draft commits at once and the keyboard does not stay up over
+    // the closing sheet (it would keep accepting text for the exit frame).
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && active.closest("[data-goal-add-field]")) {
+      active.blur();
+    }
     if (!hasGoalContent) setAddRevealed(false);
   }
 
@@ -355,7 +583,13 @@ export function CategoryGoals({
 
   /** Create (or reuse the untouched) "New heading" heading, then open its
    *  sheet in rename mode so it can be named in the same visit. */
-  function createGroup() {
+  function createGroup(opener: HTMLElement | null = null) {
+    flushEdits();
+    markSheetOpened();
+    // Only a day-view opener replaces the return target: the sheet's own
+    // "+ New heading" button unmounts on close, so keeping the original
+    // opener (the chip that opened the sheet) is the useful return.
+    if (opener) sheetReturnRef.current = opener;
     const existing = findUntouchedNewGroup(data, categoryId);
     const id = existing ? existing.id : actions.addGoalGroup(categoryId, "New heading");
     if (!id) return;
@@ -371,6 +605,9 @@ export function CategoryGoals({
   }
 
   function renameGroupInSheet(group: GoalGroup) {
+    flushEdits();
+    markSheetOpened();
+    sheetReturnRef.current = chipPopReturnRef.current;
     groupCancelled.current = false;
     setGroupDraft(group.title);
     setChipMenuFor(null);
@@ -382,15 +619,32 @@ export function CategoryGoals({
     focusGroupRename(group.id);
   }
 
+  /** Move a heading one slot inside its subject (its `order` was fixed at
+   *  creation before this). Reuses the goal renumbering: ids in, orders out. */
+  function reorderGroup(group: GoalGroup, delta: -1 | 1) {
+    const index = groups.findIndex((g) => g.id === group.id);
+    if (index < 0) return;
+    const next = index + delta;
+    if (next < 0 || next >= groups.length) return;
+    actions.reorderGoalGroups(reorderedIds(groups, group.id, next));
+    tap();
+    setGroupMenuFor(null);
+  }
+
   // Long-press on a chip: hold still for CHIP_LONG_PRESS_MS, then the chip's
   // rename/delete menu opens and the tap that ends the press must not also
-  // open the sheet (pressFired). A short tap is a plain open.
+  // open the sheet. The trailing click is suppressed by chip + timestamp
+  // (chipPress.ts), so a press released off-chip can never swallow a later
+  // genuine activation. A short tap is a plain open.
   function startChipPress(target: GoalChipTarget) {
-    pressFired.current = false;
+    const chipId = chipIdForTarget(target);
+    pressFire.current = IDLE_CHIP_PRESS;
     if (pressTimer.current !== null) window.clearTimeout(pressTimer.current);
     pressTimer.current = window.setTimeout(() => {
       pressTimer.current = null;
-      pressFired.current = true;
+      // A soft tick, like drag pickup: the menu opening is a mode change.
+      tap();
+      pressFire.current = { chipId, firedAt: Date.now() };
       setConfirmDeleteFor(null);
       setConfirmDeleteSubject(false);
       setEditingSubject(false);
@@ -414,8 +668,13 @@ export function CategoryGoals({
     "day-press flex min-h-11 w-full items-center px-3 text-left text-[13px] text-ink hover:text-accent";
 
   const row = (g: CategoryGoal, i: number, isOpen: boolean, siblings: CategoryGoal[]) => {
-    const destinations = groups.filter((group) => group.id !== g.groupId);
-    const otherSubjects = activeCategories(data.categories).filter((c) => c.id !== g.categoryId);
+    const menuOpen = goalMenuFor === g.id;
+    // Every row re-renders on any sheet state change: only the one with its
+    // menu open needs the (per subject/heading) destination lists.
+    const destinations = menuOpen ? groups.filter((group) => group.id !== g.groupId) : [];
+    const otherSubjects = menuOpen
+      ? activeCategories(data.categories).filter((c) => c.id !== g.categoryId)
+      : [];
     const otherGroups = otherSubjects.flatMap((cat) =>
       groupsForCategory(data.goalGroups, cat.id).map((group) => ({ group, cat })),
     );
@@ -428,7 +687,15 @@ export function CategoryGoals({
             role="checkbox"
             aria-checked={!isOpen}
             aria-label={isOpen ? `Mark goal achieved: ${g.title}` : `Mark goal not achieved: ${g.title}`}
-            onClick={() => (isOpen ? actions.achieveGoal(g.id) : actions.unachieveGoal(g.id))}
+            onClick={() => {
+              // Same haptic TaskCheck gives a task tick (Android; no-op on iOS).
+              if (isOpen) success();
+              // The row is about to move to the achieved list: its menu must
+              // not linger attached to an id that is no longer in this lane.
+              setGoalMenuFor(null);
+              if (isOpen) actions.achieveGoal(g.id);
+              else actions.unachieveGoal(g.id);
+            }}
             className="day-press flex h-11 w-11 shrink-0 items-center justify-center"
           >
             <TaskMark color={color} done={!isOpen} size={18} />
@@ -438,6 +705,7 @@ export function CategoryGoals({
               autoFocus
               value={editDraft}
               aria-label="Edit goal"
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "center", inline: "nearest" })}
               onChange={(e) => {
                 editValue.current = e.target.value;
                 setEditDraft(e.target.value);
@@ -451,6 +719,12 @@ export function CategoryGoals({
                 saveEdit();
               }}
               onKeyDown={(e) => {
+                // An IME owns Enter (confirm candidate) and Escape (cancel
+                // composition): never submit or cancel the edit under it.
+                if (isComposingKey(e)) {
+                  e.stopPropagation();
+                  return;
+                }
                 if (e.key === "Enter") {
                   e.preventDefault();
                   e.currentTarget.blur();
@@ -472,12 +746,14 @@ export function CategoryGoals({
                 setEditDraft(g.title);
                 editCancelled.current = false;
               }}
-              className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${isOpen ? "text-ink" : "text-faint"}`}
+              aria-label={`Edit goal: ${g.title}`}
+              className={`day-press min-h-11 min-w-0 flex-1 py-2 text-left text-[13px] ${
+                isOpen ? "text-ink" : "text-faint line-through decoration-faint"
+              }`}
             >
-              <span className="day-title-wrap">
-                <span>{g.title}</span>
-                <span aria-hidden className={`day-strike ${isOpen ? "" : "on"}`} />
-              </span>
+              {/* Sheet titles wrap: a goal's full text must be readable here
+                  (the board's one-line ellipsis stays on the board rows). */}
+              <span className="break-words [overflow-wrap:anywhere]">{g.title}</span>
             </button>
           )}
           {/* One 44px overflow target holds reorder / move / delete:
@@ -486,6 +762,7 @@ export function CategoryGoals({
             type="button"
             aria-label={`Goal options: ${g.title}`}
             aria-expanded={goalMenuFor === g.id}
+            aria-haspopup="menu"
             data-goal-menu-trigger
             onClick={() => {
               setGoalMenuFor(goalMenuFor === g.id ? null : g.id);
@@ -501,6 +778,7 @@ export function CategoryGoals({
         </div>
         {goalMenuFor === g.id && (
           <div
+            data-goal-options={g.id}
             className="relative z-20 mb-1 ml-11 max-h-64 overflow-y-auto border-l border-line pl-3"
             role="menu"
             aria-label={`Goal options ${g.title}`}
@@ -545,6 +823,7 @@ export function CategoryGoals({
                 onClick={() => {
                   actions.moveGoalToGroup(g.id, null);
                   setGoalMenuFor(null);
+                  notify("Moved out of heading", "success");
                 }}
                 className={menuItemClass}
               >
@@ -559,6 +838,7 @@ export function CategoryGoals({
                 onClick={() => {
                   actions.moveGoalToGroup(g.id, group.id);
                   setGoalMenuFor(null);
+                  notify(`Moved to ${group.title}`, "success");
                 }}
                 className={menuItemClass}
               >
@@ -574,6 +854,7 @@ export function CategoryGoals({
                 onClick={() => {
                   actions.moveGoalToSubject(g.id, cat.id, null);
                   setGoalMenuFor(null);
+                  notify(`Moved to ${cat.name} goals`, "success");
                 }}
                 className={menuItemClass}
               >
@@ -589,6 +870,7 @@ export function CategoryGoals({
                 onClick={() => {
                   actions.moveGoalToSubject(g.id, cat.id, group.id);
                   setGoalMenuFor(null);
+                  notify(`Moved to ${group.title} (${cat.name})`, "success");
                 }}
                 className={menuItemClass}
               >
@@ -623,18 +905,31 @@ export function CategoryGoals({
         />
         <button
           type="button"
-          onClick={() => openTask(task.id)}
-          className={`day-press min-w-0 flex-1 py-2 text-left text-[13px] ${task.done ? "text-faint" : "text-ink"}`}
+          onClick={() => openTaskFromSheet(task.id)}
+          className={`day-press min-h-11 min-w-0 flex-1 py-2 text-left text-[13px] ${
+            task.done ? "text-faint line-through decoration-faint" : "text-ink"
+          }`}
         >
-          <span className="day-title-wrap">
-            <span>{task.title}</span>
-            <span aria-hidden className={`day-strike ${task.done ? "on" : ""}`} />
-          </span>
+          <span className="break-words [overflow-wrap:anywhere]">{task.title}</span>
         </button>
         <button
           type="button"
           aria-label={`Remove task from heading: ${task.title}`}
-          onClick={() => actions.moveTaskToGoalGroup(task.id, null)}
+          onClick={() => {
+            const link = task.goalGroupId ?? null;
+            actions.moveTaskToGoalGroup(task.id, null);
+            // Undo relinks: an accidental Out otherwise strands the link,
+            // because nothing else offers a way back into the heading. Only
+            // while the task is still unlinked: a newer link wins.
+            notify("Removed from heading", "success", {
+              label: "Undo",
+              run: () => {
+                const current = getData().tasks.find((t) => t.id === task.id);
+                if (canRestoreTaskLink(current, link)) actions.moveTaskToGoalGroup(task.id, link);
+              },
+              durationMs: 5000,
+            });
+          }}
           className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-3 text-[12px] text-faint hover:text-ink"
         >
           Out
@@ -688,6 +983,7 @@ export function CategoryGoals({
     const groupOpen = openGoalsInGroup(data.goals, group.id);
     const groupDone = achievedGoalsInGroup(data.goals, group.id);
     const groupTasks = tasksInGroup(data.tasks, group.id, displayDate);
+    const otherDayTasks = tasksInGroupOnOtherDays(data.tasks, group.id, displayDate);
     const showGroupDone = !!showDoneGroups[group.id];
     return (
       <section
@@ -699,7 +995,7 @@ export function CategoryGoals({
         <button
           type="button"
           aria-label={`Open heading ${group.title}: ${progress.done} of ${progress.total} done`}
-          onClick={() => openSheet({ kind: "group", categoryId, groupId: group.id })}
+          onClick={(e) => openSheet({ kind: "group", categoryId, groupId: group.id }, e.currentTarget)}
           className="day-press flex min-h-11 w-full items-center gap-2 text-left"
         >
           <span className="min-w-0 truncate text-[13px] font-semibold text-ink">{group.title}</span>
@@ -715,6 +1011,11 @@ export function CategoryGoals({
             <p className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">Tasks</p>
             <ul>{groupTasks.map((t) => <li key={t.id}>{taskRow(t.id)}</li>)}</ul>
           </>
+        )}
+        {otherDayTasks > 0 && (
+          <p className="px-1 pt-0.5 text-[11px] text-faint">
+            {otherDayTasksHint(otherDayTasks)}
+          </p>
         )}
         <GoalAddField
           placeholder="Add to heading"
@@ -746,7 +1047,7 @@ export function CategoryGoals({
         data-goal-popup
         data-popup-open="true"
       >
-        <p className="px-1 py-1 text-[13px] text-muted">
+        <p className="px-1 py-1 text-[13px] text-muted break-words [overflow-wrap:anywhere]">
           Delete &ldquo;{group.title}&rdquo;? Keep its items (its goals move out to this subject&rsquo;s goals
           and its tasks stay on the main day board) or delete them with it: its goals are deleted and its
           linked tasks{allLinkedTasks > 0 ? ` (${allLinkedTasks})` : ""} are also deleted from the
@@ -760,7 +1061,7 @@ export function CategoryGoals({
             setConfirmDeleteFor(null);
             setGroupMenuFor(null);
             setChipMenuFor(null);
-            if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) setSheetTarget(null);
+            if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) closeSheet();
             notify("Heading deleted", "success", {
               label: "Undo",
               run: () => actions.undoDeleteGoalGroup(snapshot ?? undefined),
@@ -773,7 +1074,6 @@ export function CategoryGoals({
         </button>
         <button
           type="button"
-          role="menuitem"
           aria-label={`Delete items in heading ${group.title}`}
           onClick={() => {
             actions.deleteGoalGroup(group.id, "delete");
@@ -781,7 +1081,7 @@ export function CategoryGoals({
             setConfirmDeleteFor(null);
             setGroupMenuFor(null);
             setChipMenuFor(null);
-            if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) setSheetTarget(null);
+            if (sheetTarget?.kind === "group" && sheetTarget.groupId === group.id) closeSheet();
             notify("Heading and its items deleted", "success", {
               label: "Undo",
               run: () => actions.undoDeleteGoalGroup(snapshot ?? undefined),
@@ -794,7 +1094,11 @@ export function CategoryGoals({
         </button>
         <button
           type="button"
-          onClick={() => setConfirmDeleteFor(null)}
+          autoFocus
+          onClick={() => {
+            setConfirmDeleteFor(null);
+            focusAfterConfirm();
+          }}
           className={`${menuItemClass} text-muted`}
         >
           Cancel
@@ -815,13 +1119,13 @@ export function CategoryGoals({
         data-goal-popup
         data-popup-open="true"
       >
-        <p className="px-1 py-1 text-[13px] text-muted">
+        <p className="px-1 py-1 text-[13px] text-muted break-words [overflow-wrap:anywhere]">
           Delete &ldquo;{categoryName}&rdquo;? The subject will be archived — its goals and headings are
-          kept, and you can restore it from Archive or with Undo.
+          kept, and you can restore it from Archive or with Undo. Its tasks keep showing on the day,
+          under Inbox, while it is archived.
         </p>
         <button
           type="button"
-          role="menuitem"
           aria-label={`Delete subject: ${categoryName}`}
           onClick={deleteSubjectWithUndo}
           className={`${menuItemClass} text-rose`}
@@ -830,7 +1134,11 @@ export function CategoryGoals({
         </button>
         <button
           type="button"
-          onClick={() => setConfirmDeleteSubject(false)}
+          autoFocus
+          onClick={() => {
+            setConfirmDeleteSubject(false);
+            focusAfterConfirm();
+          }}
           className={`${menuItemClass} text-muted`}
         >
           Cancel
@@ -853,18 +1161,48 @@ export function CategoryGoals({
       aria-haspopup="dialog"
       aria-label={`Open goals: ${chip.title}, ${chip.done} of ${chip.total} done. Long-press for options.`}
       onClick={() => {
-        if (pressFired.current) {
-          pressFired.current = false;
+        if (chipClickSuppressed(pressFire.current, chip.id, Date.now())) {
+          pressFire.current = IDLE_CHIP_PRESS;
           return;
         }
-        openSheet(chip.target);
+        openSheet(chip.target, chipRefs.current.get(chip.id) ?? null);
       }}
-      onPointerDown={() => startChipPress(chip.target)}
-      onPointerUp={cancelChipPress}
+      onPointerDown={(e) => {
+        lastPointerType.current = e.pointerType || null;
+        // A secondary-button press (right-click) must not arm the long-press.
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        chipPopReturnRef.current = chipRefs.current.get(chip.id) ?? null;
+        startChipPress(chip.target);
+      }}
+      onPointerUp={() => {
+        // The menu opens mid-hold, the trailing click only comes at release:
+        // restart the suppression window now so any hold length swallows it.
+        pressFire.current = refreshedChipPress(pressFire.current, chip.id, Date.now());
+        cancelChipPress();
+      }}
       onPointerCancel={cancelChipPress}
       onPointerLeave={cancelChipPress}
+      onKeyDown={() => {
+        // Keyboard activation arrives with no pointerdown to reset the latch;
+        // it also means any pending long-press is no longer wanted.
+        cancelChipPress();
+        pressFire.current = IDLE_CHIP_PRESS;
+        lastPointerType.current = null;
+      }}
+      onAuxClick={() => {
+        pressFire.current = IDLE_CHIP_PRESS;
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
+        // The context menu replaces the long-press here, so it also arms the
+        // trailing-click suppression for this chip (and disarms the timer).
+        // Only touch/pen does: a mouse right-click or the keyboard menu key
+        // is followed by activations that carry no pointerdown to reset it.
+        cancelChipPress();
+        pressFire.current = contextMenuArmsSuppression(lastPointerType.current)
+          ? { chipId: chip.id, firedAt: Date.now() }
+          : IDLE_CHIP_PRESS;
+        chipPopReturnRef.current = chipRefs.current.get(chip.id) ?? null;
         setConfirmDeleteFor(null);
         setConfirmDeleteSubject(false);
         setEditingSubject(false);
@@ -875,6 +1213,9 @@ export function CategoryGoals({
       <span className="goal-chip-pill flex items-center gap-1.5 px-2.5 text-[12px]">
         <span aria-hidden className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: color }} />
         <span className="max-w-[9rem] truncate font-medium text-ink">{chip.title}</span>
+        {chip.total > 0 && chip.done === chip.total && (
+          <Check size={13} strokeWidth={2.5} aria-hidden className="shrink-0 text-accent" />
+        )}
         <span className="shrink-0 tabular-nums text-faint">
           {chip.done}/{chip.total}
         </span>
@@ -886,6 +1227,7 @@ export function CategoryGoals({
     chipMenuFor?.kind === "group"
       ? (groups.find((g) => g.id === chipMenuFor.groupId) ?? null)
       : null;
+  const menuGroupIndex = menuGroup ? groups.findIndex((g) => g.id === menuGroup.id) : -1;
   const confirmGroup = confirmDeleteFor
     ? (groups.find((g) => g.id === confirmDeleteFor) ?? null)
     : null;
@@ -895,6 +1237,7 @@ export function CategoryGoals({
         (data.goalGroups ?? []).find((g) => g.id === shownSheet.groupId) ??
         null)
       : null;
+  const sheetGroupIndex = sheetGroup ? groups.findIndex((g) => g.id === sheetGroup.id) : -1;
   const sheetStandaloneDone = standaloneGoalProgress(data, categoryId);
 
   const sheetContent = (() => {
@@ -911,8 +1254,14 @@ export function CategoryGoals({
       >
         <button
           aria-label="Close goals"
+          data-inline-add-keep-tap
           onPointerDown={(e) => e.preventDefault()}
-          onClick={closeSheet}
+          onClick={() => {
+            // A double-tap on the chip: the second tap lands here right after
+            // opening. Ignore it (the Close button still closes at once).
+            if (sheetTapIgnored(sheetOpenedAt.current, Date.now())) return;
+            closeSheet();
+          }}
           className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
         />
         <div
@@ -923,9 +1272,31 @@ export function CategoryGoals({
           tabIndex={-1}
           data-goal-sheet
           data-inline-add-keep-tap
-          className={`panel-sheet goal-sheet relative flex w-full max-w-[560px] flex-col overflow-hidden bg-canvas ${
+          // The second tap of a chip double-tap lands on the sheet surface
+          // (it paints above the backdrop), where it could tick a goal, start
+          // an edit or hit Close/Rename/Delete. Swallow pointer and click
+          // events for the same fresh-open window as the backdrop.
+          onPointerDownCapture={(e) => {
+            if (!sheetTapIgnored(sheetOpenedAt.current, Date.now())) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClickCapture={(e) => {
+            if (!sheetTapIgnored(sheetOpenedAt.current, Date.now())) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          // max-h bounds the sheet to the phone so the flex-1 scroll area
+          // engages and the header (Close included) stays on-screen. The
+          // bound also lives in index.css `.goal-sheet`; the utility keeps
+          // it visible at the component (GQ pass 1).
+          className={`panel-sheet goal-sheet relative flex max-h-[92dvh] w-full max-w-[560px] flex-col overflow-hidden bg-canvas ${
             closing ? "is-closing" : ""
           }`}
+          // Keyboard padding (see `keyboard` above): the panel stays anchored
+          // to the screen bottom, but its content area ends above the
+          // keyboard, so the add field and goal edits are never typed blind.
+          style={keyboard > 0 ? { paddingBottom: keyboard } : undefined}
         >
           <div className="flex shrink-0 items-center gap-1 px-5 pb-1 pt-[calc(14px+var(--safe-top))] md:pt-5">
             {shownSheet.kind === "group" && (
@@ -949,6 +1320,10 @@ export function CategoryGoals({
                 onChange={(e) => setGroupDraft(e.target.value)}
                 onBlur={saveGroupTitle}
                 onKeyDown={(e) => {
+                  if (isComposingKey(e)) {
+                    e.stopPropagation();
+                    return;
+                  }
                   if (e.key === "Enter") {
                     e.preventDefault();
                     e.currentTarget.blur();
@@ -970,6 +1345,10 @@ export function CategoryGoals({
                 onChange={(e) => setSubjectDraft(e.target.value)}
                 onBlur={saveSubjectName}
                 onKeyDown={(e) => {
+                  if (isComposingKey(e)) {
+                    e.stopPropagation();
+                    return;
+                  }
                   if (e.key === "Enter") {
                     e.preventDefault();
                     e.currentTarget.blur();
@@ -997,6 +1376,7 @@ export function CategoryGoals({
                 type="button"
                 aria-label={`Heading options for ${sheetGroup.title}`}
                 aria-expanded={groupMenuFor === sheetGroup.id}
+                aria-haspopup="menu"
                 data-goal-menu-trigger
                 onClick={() => {
                   setGroupMenuFor(groupMenuFor === sheetGroup.id ? null : sheetGroup.id);
@@ -1015,6 +1395,10 @@ export function CategoryGoals({
                   type="button"
                   aria-label={`Rename subject ${categoryName}`}
                   onClick={() => {
+                    // One layer at a time: a rename owns the header, so any
+                    // open confirm or goal menu closes.
+                    setConfirmDeleteSubject(false);
+                    setGoalMenuFor(null);
                     subjectCancelled.current = false;
                     setSubjectDraft(categoryName);
                     setEditingSubject(true);
@@ -1026,7 +1410,12 @@ export function CategoryGoals({
                 <button
                   type="button"
                   aria-label={`Delete subject ${categoryName}`}
-                  onClick={() => setConfirmDeleteSubject(true)}
+                  onClick={() => {
+                    // The confirm owns the header: a goal's options menu left
+                    // open below it would read as two live layers.
+                    setGoalMenuFor(null);
+                    setConfirmDeleteSubject(true);
+                  }}
                   className="day-press flex min-h-11 shrink-0 items-center px-2 text-[12px] text-rose hover:text-ink"
                 >
                   Delete
@@ -1058,6 +1447,26 @@ export function CategoryGoals({
               <button
                 type="button"
                 role="menuitem"
+                aria-label="Move heading up"
+                disabled={sheetGroupIndex <= 0}
+                onClick={() => reorderGroup(sheetGroup, -1)}
+                className={`${menuItemClass} disabled:opacity-30`}
+              >
+                Move up
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                aria-label="Move heading down"
+                disabled={sheetGroupIndex === -1 || sheetGroupIndex >= groups.length - 1}
+                onClick={() => reorderGroup(sheetGroup, 1)}
+                className={`${menuItemClass} disabled:opacity-30`}
+              >
+                Move down
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   groupCancelled.current = false;
                   setEditingGroup(sheetGroup.id);
@@ -1079,7 +1488,11 @@ export function CategoryGoals({
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] pt-1">
+          <div
+            key={sheetTargetKey}
+            ref={sheetScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] pt-1"
+          >
             {shownSheet.kind === "group" && sheetGroup ? (
               <>
                 {confirmDeleteFor === sheetGroup.id && groupDeleteConfirm(sheetGroup)}
@@ -1092,15 +1505,33 @@ export function CategoryGoals({
                 )}
                 {(() => {
                   const groupTasks = tasksInGroup(data.tasks, sheetGroup.id, displayDate);
-                  return groupTasks.length > 0 ? (
+                  const otherDayTasks = tasksInGroupOnOtherDays(data.tasks, sheetGroup.id, displayDate);
+                  return (
                     <>
-                      <p className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
-                        Tasks
-                      </p>
-                      <ul>{groupTasks.map((t) => <li key={t.id}>{taskRow(t.id)}</li>)}</ul>
+                      {groupTasks.length > 0 && (
+                        <>
+                          <p className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+                            Tasks
+                          </p>
+                          <ul>{groupTasks.map((t) => <li key={t.id}>{taskRow(t.id)}</li>)}</ul>
+                        </>
+                      )}
+                      {otherDayTasks > 0 && (
+                        <p className="px-1 pt-0.5 text-[11px] text-faint">
+                          {otherDayTasksHint(otherDayTasks)}
+                        </p>
+                      )}
                     </>
-                  ) : null;
+                  );
                 })()}
+                {openGoalsInGroup(data.goals, sheetGroup.id).length === 0 &&
+                  achievedGoalsInGroup(data.goals, sheetGroup.id).length === 0 &&
+                  tasksInGroup(data.tasks, sheetGroup.id, displayDate).length === 0 &&
+                  tasksInGroupOnOtherDays(data.tasks, sheetGroup.id, displayDate) === 0 && (
+                    <p className="px-1 py-2 text-[13px] text-muted">
+                      No goals or tasks in this heading yet. Add the first one below.
+                    </p>
+                  )}
                 <GoalAddField
                   placeholder="Add to heading"
                   ariaLabel={`Add to heading ${sheetGroup.title}`}
@@ -1116,7 +1547,7 @@ export function CategoryGoals({
             ) : (
               <>
                 {goalList(open, done, showDone, () => setShowDone((v) => !v))}
-                {open.length === 0 && done.length === 0 && (
+                {open.length === 0 && done.length === 0 && groups.length === 0 && (
                   <p className="px-1 py-2 text-[13px] text-muted">No goals yet. Add the first one below.</p>
                 )}
                 <div data-goal-add-for={categoryId}>
@@ -1130,7 +1561,7 @@ export function CategoryGoals({
                 {groups.map((group) => groupSection(group))}
                 <button
                   type="button"
-                  onClick={createGroup}
+                  onClick={() => createGroup()}
                   className="day-press mt-2 flex min-h-11 w-full items-center px-1 text-left text-[13px] text-muted hover:text-ink"
                 >
                   + New heading
@@ -1146,14 +1577,20 @@ export function CategoryGoals({
 
   return (
     <>
-      <div ref={rootRef} aria-label="Goals" className="mb-1" data-goal-chips={categoryId}>
+      <div
+        ref={rootRef}
+        role="group"
+        aria-label={`Goals for ${categoryName}`}
+        className="mb-1"
+        data-goal-chips={categoryId}
+      >
         <div className="flex flex-wrap items-center gap-1">
           {chips.map(chipButton)}
           <button
             type="button"
             aria-label="New heading"
             data-inline-add-keep-tap
-            onClick={createGroup}
+            onClick={(e) => createGroup(e.currentTarget)}
             className="day-press flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1"
           >
             <span className="goal-chip-pill flex w-8 items-center justify-center text-[16px] leading-none text-muted">
@@ -1172,13 +1609,16 @@ export function CategoryGoals({
           <>
             <button
               aria-label="Close goals menu"
+              data-inline-add-keep-tap
               className="day-backdrop fixed inset-0 z-10 cursor-default"
               onClick={closeAllPopups}
             />
             <div
               ref={chipPopRef}
+              tabIndex={-1}
               data-chip-popover="true"
-              style={{ top: chipPopPos.top, left: chipPopPos.left }}
+              data-inline-add-keep-tap
+              style={{ top: chipPopPos.top, left: chipPopPos.left, maxHeight: chipPopPos.maxHeight }}
               data-goal-popup
               data-popup-open="true"
               className={`day-pop fixed z-20 max-h-[70dvh] w-64 max-w-[calc(100vw-16px)] overflow-y-auto border border-line bg-[var(--pop)] py-1 ${
@@ -1191,7 +1631,27 @@ export function CategoryGoals({
                 groupDeleteConfirm(menuGroup)
               ) : chipMenuFor?.kind === "group" && menuGroup ? (
                 <div role="menu" aria-label={`Options for ${menuGroup.title}`}>
-                  <p className="px-3 py-1 text-[12px] font-semibold text-faint">{menuGroup.title}</p>
+                  <p className="px-3 py-1 text-[12px] font-semibold text-faint break-words [overflow-wrap:anywhere]">{menuGroup.title}</p>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="Move heading up"
+                    disabled={menuGroupIndex <= 0}
+                    onClick={() => reorderGroup(menuGroup, -1)}
+                    className={`${menuItemClass} disabled:opacity-30`}
+                  >
+                    Move up
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="Move heading down"
+                    disabled={menuGroupIndex === -1 || menuGroupIndex >= groups.length - 1}
+                    onClick={() => reorderGroup(menuGroup, 1)}
+                    className={`${menuItemClass} disabled:opacity-30`}
+                  >
+                    Move down
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -1211,7 +1671,7 @@ export function CategoryGoals({
                 </div>
               ) : chipMenuFor?.kind === "standalone" ? (
                 <div role="menu" aria-label={`Options for ${categoryName}`}>
-                  <p className="px-3 py-1 text-[12px] font-semibold text-faint">{categoryName}</p>
+                  <p className="px-3 py-1 text-[12px] font-semibold text-faint break-words [overflow-wrap:anywhere]">{categoryName}</p>
                   {editingSubject ? (
                     <input
                       autoFocus
@@ -1221,6 +1681,10 @@ export function CategoryGoals({
                       onChange={(e) => setSubjectDraft(e.target.value)}
                       onBlur={saveSubjectName}
                       onKeyDown={(e) => {
+                        if (isComposingKey(e)) {
+                          e.stopPropagation();
+                          return;
+                        }
                         if (e.key === "Enter") {
                           e.preventDefault();
                           e.currentTarget.blur();

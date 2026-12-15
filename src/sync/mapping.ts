@@ -224,7 +224,7 @@ export function applyRemoteRow(
         // An orphan link (group created on the other device) is pruned.
         goalGroupId:
           old?.goalGroupId &&
-          (data.goalGroups ?? []).some((g) => g.id === old.goalGroupId && !g.deletedAt)
+          (data.goalGroups ?? []).some((g) => g.id === old.goalGroupId && !g.deletedAt && g.categoryId === r.categoryId)
             ? old.goalGroupId
             : undefined,
         order: r.order,

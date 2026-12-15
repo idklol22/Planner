@@ -29,6 +29,17 @@ export function keyboardOpenFromHeight(innerHeight: number, height: number): boo
 }
 
 /**
+ * How much of the layout viewport's bottom the keyboard actually covers for a
+ * fixed overlay (the goal sheet): the visual viewport's lost height minus the
+ * distance it has already scrolled (`offsetTop`). The sheet is anchored to the
+ * layout viewport's bottom, so ignoring `offsetTop` over-lifted it by exactly
+ * that scroll and squeezed its scroll area on a small phone.
+ */
+export function keyboardOverlap(innerHeight: number, height: number, offsetTop = 0): number {
+  return keyboardInset(innerHeight, height, offsetTop);
+}
+
+/**
  * Pure keyboard-dismissal decision.
  *
  * The keyboard is dismissed when it was observed open and the visual viewport
@@ -64,6 +75,33 @@ export function useKeyboardInset(): number {
     };
   }, []);
   return inset;
+}
+
+/** Bottom overlap for fixed overlays (see `keyboardOverlap`).
+ *  Listens to both `resize` and `scroll`: the visual viewport's offsetTop moves
+ *  when iOS pans the page under the keyboard, and that changes the overlap.
+ *  `enabled` keeps the listeners (and the re-renders they cause) to the one
+ *  overlay that is actually open. */
+export function useKeyboardOverlap(enabled = true): number {
+  const [overlap, setOverlap] = useState(0);
+  useEffect(() => {
+    if (!enabled) {
+      setOverlap(0);
+      return;
+    }
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const measure = () =>
+      setOverlap(keyboardOverlap(window.innerHeight, viewport.height, viewport.offsetTop));
+    measure();
+    viewport.addEventListener("resize", measure);
+    viewport.addEventListener("scroll", measure);
+    return () => {
+      viewport.removeEventListener("resize", measure);
+      viewport.removeEventListener("scroll", measure);
+    };
+  }, [enabled]);
+  return overlap;
 }
 
 export default useKeyboardInset;
