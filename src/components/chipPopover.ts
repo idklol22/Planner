@@ -101,3 +101,25 @@ export function placeChipPopover(
 
   return { top, left, above: flip, maxHeight };
 }
+
+/**
+ * Whether the chip popover's exit snapshots may be dropped. The snapshots
+ * (`shownChipMenu` / `shownConfirmFor` / `shownConfirmSubject` in
+ * CategoryGoals) mirror the live menu/confirm state during render so the
+ * closing popover can fade its real content out. Clearing them is only
+ * safe once the popover has unmounted AND every live source is clear:
+ * the goal sheet's own delete confirms set the live confirm state while
+ * the popover is unmounted, so clearing on unmount alone re-set the
+ * snapshot on the next pass and looped forever ("Too many re-renders").
+ */
+export interface ChipPopSnapshotLive {
+  /** The popover presence is still mounted (open or exiting). */
+  mounted: boolean;
+  chipMenuFor: boolean;
+  confirmDeleteFor: boolean;
+  confirmDeleteSubject: boolean;
+}
+
+export function canClearChipPopSnapshots(live: ChipPopSnapshotLive): boolean {
+  return !live.mounted && !live.chipMenuFor && !live.confirmDeleteFor && !live.confirmDeleteSubject;
+}

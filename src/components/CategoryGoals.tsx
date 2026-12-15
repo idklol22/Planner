@@ -39,7 +39,7 @@ import {
   refreshedChipPress,
   type ChipPressFire,
 } from "./chipPress";
-import { CHIP_POP_MIN_HEIGHT, placeChipPopover } from "./chipPopover";
+import { CHIP_POP_MIN_HEIGHT, canClearChipPopSnapshots, placeChipPopover } from "./chipPopover";
 import { isComposingKey } from "./inlineSave";
 import { useListExit } from "./listExit";
 import { sheetTapIgnored } from "./sheetTap";
@@ -188,8 +188,18 @@ export function CategoryGoals({
   const effConfirmFor = confirmDeleteFor ?? shownConfirmFor;
   const effConfirmSubject = confirmDeleteSubject || shownConfirmSubject;
   // Once the exit has fully unmounted the popover, drop the snapshots so the
-  // next open starts from live state only.
-  if (!chipPopPresence.mounted) {
+  // next open starts from live state only. The clear must also wait until
+  // every live source is clear (canClearChipPopSnapshots): the sheet's own
+  // delete confirms set the live state while the popover is unmounted, and
+  // clearing then would fight the snapshot sync above on every render.
+  if (
+    canClearChipPopSnapshots({
+      mounted: chipPopPresence.mounted,
+      chipMenuFor: !!chipMenuFor,
+      confirmDeleteFor: !!confirmDeleteFor,
+      confirmDeleteSubject,
+    })
+  ) {
     if (shownChipMenu) setShownChipMenu(null);
     if (shownConfirmFor) setShownConfirmFor(null);
     if (shownConfirmSubject) setShownConfirmSubject(false);
