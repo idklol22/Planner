@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
-import { MOTION_MS, usePresence } from "../lib/motion";
+import { MOTION_MS, usePresence, usePresenceEntered } from "../lib/motion";
 
 type Tone = "success" | "error" | "info";
 
@@ -43,6 +43,7 @@ const toneStyles: Record<Tone, { icon: typeof Info; color: string }> = {
 function ToastItem({ toast, onGone }: { toast: Toast; onGone: (id: number) => void }) {
   const [open, setOpen] = useState(true);
   const presence = usePresence(open, MOTION_MS.base);
+  const entered = usePresenceEntered(presence.mounted);
 
   // Auto-dismiss starts as soon as the toast appears; motion never delays it.
   useEffect(() => {
@@ -59,9 +60,9 @@ function ToastItem({ toast, onGone }: { toast: Toast; onGone: (id: number) => vo
   const closing = presence.closing;
 
   return (
-    <div className={`toast-slot ${closing ? "is-closing" : ""}`}>
+    <div className={`toast-slot ${closing ? "is-closing" : entered ? "" : "is-pre"}`}>
       <div>
-        <div className={`toast-card pointer-events-auto flex min-h-12 items-center gap-2.5 rounded-2xl bg-surface-2/95 py-1.5 pl-4 pr-2 text-[14px] text-ink ${closing ? "is-closing" : ""}`}>
+        <div className={`toast-card pointer-events-auto flex min-h-12 items-center gap-2.5 rounded-2xl bg-surface-2/95 py-1.5 pl-4 pr-2 text-[14px] text-ink ${closing ? "is-closing" : entered ? "" : "is-pre"}`}>
           <Icon size={18} className={`shrink-0 ${color}`} />
           <span className="min-w-0 flex-1 py-1.5 break-words [overflow-wrap:anywhere]">{toast.message}</span>
           {action && (
@@ -104,7 +105,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={notify}>
       {children}
-      <div className="pointer-events-none toast-stack fixed left-1/2 z-[100] flex w-max min-w-[min(280px,calc(100vw-32px))] max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col-reverse items-stretch gap-2">
+      <div className="pointer-events-none toast-stack fixed left-1/2 z-[100] flex w-max min-w-[min(280px,calc(100vw-32px))] max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col-reverse items-stretch">
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onGone={onGone} />
         ))}

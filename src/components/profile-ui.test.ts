@@ -56,7 +56,10 @@ describe("profile circles", () => {
 describe("switching profiles", () => {
   it("replays the theme fade and restores keyboard focus to the active circle", async () => {
     const s = await shell();
-    expect(s).toContain('prefersReducedMotion, useAfterFirstPaint, usePresence, useSceneHold } from "../lib/motion"');
+    const motionImport = /import \{[^}]*\} from "\.\.\/lib\/motion";/.exec(s)?.[0] ?? "";
+    for (const symbol of ["prefersReducedMotion", "useAfterFirstPaint", "usePresence", "useSceneHold"]) {
+      expect(motionImport).toContain(symbol);
+    }
     expect(s).toContain('const profileFade = prefersReducedMotion() ? "" : "animate-fade";');
     expect(s).toContain("key={profile}");
     expect(s).toContain("${profileFade}");

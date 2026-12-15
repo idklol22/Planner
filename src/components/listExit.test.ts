@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeExiting } from "./listExit";
+import { dropExited, mergeExiting, type ExitingEntry } from "./listExit";
 
 type Row = { id: string };
 
@@ -8,9 +8,19 @@ describe("mergeExiting", () => {
 
   it("renders live rows in place when nothing is exiting", () => {
     expect(mergeExiting(live, [])).toEqual([
-      { item: { id: "a" }, exiting: false },
-      { item: { id: "b" }, exiting: false },
-      { item: { id: "c" }, exiting: false },
+      { item: { id: "a" }, exiting: false, entering: false },
+      { item: { id: "b" }, exiting: false, entering: false },
+      { item: { id: "c" }, exiting: false, entering: false },
+    ]);
+  });
+
+  it("marks only the fresh rows as entering, never the exiting copies", () => {
+    const rows = mergeExiting(live, [{ item: { id: "z" }, afterId: "a" }], new Set(["b"]));
+    expect(rows.map((row) => [row.item.id, row.entering])).toEqual([
+      ["z", false],
+      ["a", false],
+      ["b", true],
+      ["c", false],
     ]);
   });
 
@@ -33,6 +43,17 @@ describe("mergeExiting", () => {
 });
 
 describe("timer hygiene in useListExit", () => {
+  it("drops only the exit batch that finished, never a newer one for the same row", () => {
+    type Row = { id: string };
+    const first: ExitingEntry<Row> = { item: { id: "x" }, afterId: null };
+    const second: ExitingEntry<Row> = { item: { id: "x" }, afterId: null };
+    const other: ExitingEntry<Row> = { item: { id: "y" }, afterId: null };
+    // x was removed, restored and removed again: the first timer fires now.
+    expect(dropExited([second, other], [first])).toEqual([second, other]);
+    // The second timer owns the surviving entry.
+    expect(dropExited([second, other], [second])).toEqual([other]);
+  });
+
   it("reacts to reduced-motion changes and never retains a fired timer", async () => {
     const { readFileSync } = await import(/* @vite-ignore */ "node:" + "fs");
     const source = readFileSync(new URL("./listExit.ts", import.meta.url), "utf8").split("\r\n").join("\n");

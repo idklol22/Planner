@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { countCategoryGoalItems, countCategoryTasks } from "../domain/categories";
 import { CATEGORY_COLORS, type Category } from "../domain/model";
 import { resolveSwipe, SWIPE_MAX_PX, type SwipeState } from "../domain/swipe";
-import { MOTION_MS, usePresence } from "../lib/motion";
+import { MOTION_MS, usePresence, usePresenceEntered } from "../lib/motion";
+import { useFlipRows } from "../motion/dayMotion";
 import { useOutsideBlur } from "../lib/outsideBlur";
 import type { HarnessSubject } from "../lib/harness-types";
 import { useStore } from "../state/store";
@@ -209,7 +210,7 @@ function CategoryRow({
 
       <div
         className="relative z-10 flex min-h-11 items-center border-b border-line"
-        style={{ transform: `translateX(${offset}px)`, transition: moving ? "none" : "transform 180ms ease-out" }}
+        style={{ transform: `translateX(${offset}px)`, transition: moving ? "none" : "transform var(--motion) var(--ease-out)" }}
       >
         <button
           onClick={() => {
@@ -397,6 +398,7 @@ function DeleteCategoryDialog({
   onConfirm: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const entered = usePresenceEntered(true);
   // Focus starts on Cancel, stays in the dialog while it is open, and returns
   // to the Delete button when the confirmation closes or animates out.
   useDialogFocus(!closing, dialogRef);
@@ -434,7 +436,7 @@ function DeleteCategoryDialog({
         aria-label="Cancel"
         onPointerDown={(e) => e.preventDefault()}
         onClick={onCancel}
-        className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
+        className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
       />
       <div
         ref={dialogRef}
@@ -442,7 +444,7 @@ function DeleteCategoryDialog({
         aria-modal="true"
         aria-label={heading}
         tabIndex={-1}
-        className={`panel-sheet relative w-full max-w-[420px] bg-canvas px-5 py-5 ${closing ? "is-closing" : ""}`}
+        className={`panel-sheet relative w-full max-w-[420px] bg-canvas px-5 py-5 ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
       >
         <h2 className="text-[15px] font-semibold">{heading}</h2>
         <p className="mt-2 text-[12.5px] text-muted">This cannot be undone except with the Undo toast.</p>
@@ -479,8 +481,10 @@ export function CategoriesView() {
   const archived = data.categories.filter((c) => c.archived && !c.deletedAt);
   const activeRows = useListExit(active);
   const archivedRows = useListExit(archived);
+  // Up/down steps and drag reorders glide via FLIP instead of swapping rows.
+  const flip = useFlipRows(activeRows.map((row) => row.item.id));
 
-  const deletePresence = usePresence(!!deleting, MOTION_MS.base);
+  const deletePresence = usePresence(!!deleting, MOTION_MS.sheet);
   if (deleting && deleting !== shownDelete) setShownDelete(deleting);
 
   function add() {
@@ -563,8 +567,12 @@ export function CategoriesView() {
         </div>
       ) : (
         <div className="page-block pg-list">
-          {activeRows.map(({ item: cat, exiting }, i) => (
-            <div key={cat.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+          {activeRows.map(({ item: cat, exiting, entering }, i) => (
+            <div
+              key={cat.id}
+              ref={flip(cat.id)}
+              className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}
+            >
               <CategoryRow
                 cat={cat}
                 index={i}
@@ -605,8 +613,8 @@ export function CategoriesView() {
       {archivedRows.length > 0 && (
         <section className="page-block mt-7">
           <h3 className="mb-2 px-4 text-[11px] font-semibold uppercase tracking-wider text-faint">Archived</h3>
-          {archivedRows.map(({ item: cat, exiting }) => (
-            <div key={cat.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+          {archivedRows.map(({ item: cat, exiting, entering }) => (
+            <div key={cat.id} className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}>
               <div className="flex min-h-11 items-center gap-2.5 border-b border-line">
                 <span
                   aria-hidden

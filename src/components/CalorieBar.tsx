@@ -4,7 +4,7 @@ import type { ISODate } from "../domain/dates";
 import type { CalorieEntry } from "../domain/model";
 import { healthLine } from "../lib/health";
 import { keyboardOpenFromHeight } from "../lib/keyboard";
-import { prefersReducedMotion, MOTION_MS, usePresence } from "../lib/motion";
+import { prefersReducedMotion, MOTION_MS, usePresence, usePresenceEntered } from "../lib/motion";
 import { useNavCommand } from "../state/deeplink";
 import { useHealth } from "../state/health";
 import { useStore } from "../state/store";
@@ -23,10 +23,13 @@ function EntryRowView({
   onRemove: (id: string) => void;
 }) {
   const presence = usePresence(!row.leaving, MOTION_MS.base);
+  // A new entry starts collapsed for its first painted frames, then opens over
+  // the base token; without this it mounts already at 1fr and pops in.
+  const entered = usePresenceEntered(presence.mounted);
   if (!presence.mounted) return null;
   const e = row.item;
   return (
-    <li className="cal-collapse cal-entry" data-open={!presence.closing}>
+    <li className="cal-collapse cal-entry" data-open={!presence.closing && entered}>
       <div className="cal-collapse-inner">
         <div className="flex min-h-11 items-center gap-3 border-b border-line">
           <span className="min-w-0 flex-1 truncate text-[12.5px] tabular-nums text-muted">
@@ -432,7 +435,7 @@ export function CalorieBar({ date }: { date: ISODate }) {
       )}
 
       {burnedLine && (
-        <p className="break-words py-1.5 text-[12px] leading-relaxed text-faint">{burnedLine}</p>
+        <p className="animate-fade break-words py-1.5 text-[12px] leading-relaxed text-faint">{burnedLine}</p>
       )}
     </section>
   );

@@ -8,6 +8,7 @@ import { useNotifySettings } from "../notify/useNotifySettings";
 import { otherProfile, profileLabel } from "../shared/model";
 import { useStore } from "../state/store";
 import { useSync } from "../state/sync";
+import { Collapse } from "./Collapse";
 import { Button, Panel } from "./ui";
 
 function Switch({
@@ -28,7 +29,7 @@ function Switch({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-7 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${checked ? "bg-accent" : "bg-ink/10"}`}
+        className={`relative inline-flex h-7 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${checked ? "bg-accent" : "bg-ink/10"}`}
       >
         <span
           className={`ui-switch-knob inline-block h-[22px] w-[22px] rounded-full bg-surface-3 shadow-sm ${checked ? "translate-x-4" : "translate-x-0"}`}
@@ -86,7 +87,7 @@ export function NotificationSettings() {
         checked={settings.reminders}
         onChange={(next) => (next ? void turnOn({ reminders: true }) : update({ reminders: false }))}
       />
-      {settings.reminders && (
+      <Collapse open={settings.reminders}>
         <div className="mb-2 space-y-3 pl-1">
           <label className="flex min-h-11 items-center justify-between gap-3 text-sm text-ink">
             Every
@@ -147,7 +148,7 @@ export function NotificationSettings() {
             ))}
           </fieldset>
         </div>
-      )}
+      </Collapse>
 
       <Switch
         label={`Notify me when ${otherLabel} completes tasks`}

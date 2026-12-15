@@ -296,14 +296,16 @@ html[data-theme="contrast"] #scene-dim {
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
-  transition: background 0.12s, color 0.12s;
+  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
 }
 .mod-btn:hover {
   background: var(--hover);
   color: var(--text);
 }
 .mod-btn:active {
+  /* Instant while the finger is down; the release eases back (above). */
   transform: scale(0.94);
+  transition-duration: 0ms;
 }
 
 /* ── Focus + selection ───────────────────────────────────────────────────── */
@@ -324,7 +326,12 @@ html[data-theme="contrast"] #scene-dim {
   border-radius: 16px;
   background: transparent;
   text-align: left;
-  transition: background-color var(--motion-fast) var(--ease-ios);
+  /* This overrides .ui-press's transition, so the press transform must be in
+     the list or the card snaps back on release. */
+  transition:
+    background-color var(--motion-fast) var(--ease-ios),
+    transform var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out);
 }
 .theme-card:hover {
   background: color-mix(in srgb, var(--color-ink) 5%, transparent);

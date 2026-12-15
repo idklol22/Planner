@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { ISODate } from "../domain/dates";
 import type { Habit } from "../domain/model";
 import { activeCategories } from "../domain/tasks";
+import { usePresenceEntered, useSheetDrag } from "../lib/motion";
 import { useStore } from "../state/store";
 import { Collapse } from "./Collapse";
 import { useDialogFocus } from "./shared/dialogFocus";
@@ -50,6 +51,11 @@ export function HabitEditor({
   const closed = useRef(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLButtonElement>(null);
+  // Transition-based enter (MO-01): `is-pre` parks the sheet/backdrop for the
+  // first painted frames, then both transition in over the sheet token.
+  const entered = usePresenceEntered(true);
+  const drag = useSheetDrag(dialogRef, { onClose, disabled: closing, backdropRef });
   // Keep Tab inside the sheet and put focus back on its trigger as it closes.
   // The layout effect below opens the iOS keyboard in the original tap.
   useDialogFocus(!closing, dialogRef, titleRef);
@@ -91,10 +97,11 @@ export function HabitEditor({
       }`}
     >
       <button
+        ref={backdropRef}
         aria-label="Close"
         onPointerDown={(e) => e.preventDefault()}
         onClick={onClose}
-        className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : ""}`}
+        className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
       />
       <div
         ref={dialogRef}
@@ -102,9 +109,17 @@ export function HabitEditor({
         aria-modal="true"
         aria-label={habit ? "Edit habit" : "New habit"}
         tabIndex={-1}
-        className={`panel-sheet habit-sheet relative w-full max-w-[460px] overflow-y-auto overscroll-contain bg-canvas px-5 pb-[calc(20px+var(--safe-bottom))] pt-[calc(12px+var(--safe-top))] md:pb-5 ${closing ? "is-closing" : ""}`}
+        className={`panel-sheet habit-sheet relative flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden bg-canvas ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
       >
-        <h2 className="mb-4 text-[15px] font-semibold tracking-tight">{habit ? "Edit habit" : "New habit"}</h2>
+        {/* Draggable grabber: stays pinned to the sheet's top edge while the form
+            scrolls, so a scrolled sheet can still be dragged down to dismiss. */}
+        <div aria-hidden className="sheet-drag-handle" {...drag}>
+          <span className="sheet-drag-pill" />
+        </div>
+        <h2 className="shrink-0 px-5 pb-4 pt-[calc(12px+var(--safe-top))] text-[15px] font-semibold tracking-tight">
+          {habit ? "Edit habit" : "New habit"}
+        </h2>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] md:pb-5">
 
         <label className={LABEL}>Habit</label>
         <input
@@ -209,6 +224,7 @@ export function HabitEditor({
           >
             {habit ? "Save" : "Add habit"}
           </button>
+        </div>
         </div>
       </div>
     </div>,

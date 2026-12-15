@@ -7,6 +7,7 @@ import {
   type SharedNote,
 } from "../shared/model";
 import { useSync } from "../state/sync";
+import { useListExit } from "./listExit";
 
 export const NOTES_FOR_ME_KEY = "planner.notesForMe.v1";
 
@@ -19,24 +20,32 @@ export function readCachedNotes(storage: Pick<Storage, "getItem"> = localStorage
   }
 }
 
-/** Read-only list; renders nothing when there are no notes. */
+/** Read-only list; renders nothing when there are no notes. Each note is a
+ *  collapsing row (row-shell): a new note grows in instead of taking its full
+ *  height in one frame, and a removed one collapses before it drops. */
 export function NotesList({ notes }: { notes: SharedNote[] }) {
-  if (notes.length === 0) return null;
+  const rows = useListExit(notes);
+  if (rows.length === 0) return null;
   return (
     <section className="mt-6 px-1" aria-label="Notes for you">
       <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
         Notes for you
       </h2>
-      {notes.map((note) => {
+      {rows.map(({ item: note, exiting, entering }) => {
         const stamp = formatNoteStamp(note.createdAt);
         return (
-          <div key={note.id} className="border-b border-line-2 py-2.5">
-            <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
-              {note.text}
-            </div>
-            <div className="mt-1 text-[11px] text-muted">
-              From {noteAuthorLabel(note.author)}
-              {stamp ? ` · ${stamp}` : ""}
+          <div
+            key={note.id}
+            className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}
+          >
+            <div className="border-b border-line-2 py-2.5">
+              <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
+                {note.text}
+              </div>
+              <div className="mt-1 text-[11px] text-muted">
+                From {noteAuthorLabel(note.author)}
+                {stamp ? ` · ${stamp}` : ""}
+              </div>
             </div>
           </div>
         );

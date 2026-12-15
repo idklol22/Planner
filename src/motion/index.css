@@ -1,12 +1,18 @@
 /* Motion for the whole app. Each area owns one file here, so work on one screen never touches another's.
-   Animate transform and opacity (cheap on a phone). Reduced motion is handled globally in index.css. */
+   Animate transform and opacity (cheap on a phone). Reduced motion is handled globally in index.css.
+   THE one place durations/easings are defined (MO-01); JS mirrors them in
+   MOTION_MS / MOTION_EASE in src/lib/motion.ts. Three tiers only:
+   fast = presses, ticks, chips; base (= --motion) = content swaps, rows,
+   popovers, toasts; sheet = bottom sheets, page pushes/pops, settles. */
 :root {
-  --motion-fast: 140ms;
-  --motion: 240ms;
-  --motion-slow: 340ms;
-  /* An iOS page push; popovers and toasts use --motion-pop. */
-  --motion-push: 400ms;
-  --motion-pop: 200ms;
+  --motion-fast: 150ms;
+  --motion: 220ms;
+  --motion-sheet: 280ms;
+  /* Small offsets inside a larger motion: the page-block stagger and the
+     delay before the completion tick draws. Kept here so no CSS file owns a
+     raw duration (mirrored in MOTION_MS). */
+  --motion-stagger: 20ms;
+  --motion-tick-delay: 40ms;
   /* The iOS navigation curve: fast start, long soft landing. Used for pushes, pops and their drag settle. */
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
   /* How far the page underneath slides while another is pushed over it. */

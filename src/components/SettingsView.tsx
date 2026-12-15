@@ -138,7 +138,7 @@ function DesktopPanel() {
             aria-label="Open at login"
             disabled={busy}
             onClick={() => void toggle()}
-            className={`relative inline-flex h-7 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${enabled ? "bg-accent" : "bg-ink/10"}`}
+            className={`relative inline-flex h-7 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${enabled ? "bg-accent" : "bg-ink/10"}`}
           >
             <span
               className={`ui-switch-knob inline-block h-[22px] w-[22px] rounded-full bg-surface-3 shadow-sm ${enabled ? "translate-x-4" : "translate-x-0"}`}
@@ -315,7 +315,11 @@ export function SettingsView() {
           </Button>
         </div>
         {hubResult && (
-          <p className={`mt-2 text-[11.5px] ${hubResult.ok ? "text-mint" : "text-rose"}`} role="status">
+          <p
+            key={`${hubResult.ok}:${hubResult.message}`}
+            className={`animate-fade mt-2 text-[11.5px] ${hubResult.ok ? "text-mint" : "text-rose"}`}
+            role="status"
+          >
             {hubResult.message}
           </p>
         )}

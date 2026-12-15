@@ -1,5 +1,6 @@
 import { useEffect, useReducer, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Camera, Images, IndentDecrease, IndentIncrease, ListTodo } from "lucide-react";
+import { Collapse } from "../Collapse";
 import { nextHeading, toggledBlockType, type ListType } from "./formatting";
 import { taskToggleUpdate } from "./quick-add";
 import type { PlannerEditor } from "./schema";
@@ -169,7 +170,9 @@ export function KeyboardBar({
       <div className="keyboard-bar" style={{ paddingBottom: keyboard ? 0 : "var(--safe-bottom)" }}>
         {/* Formatting expands above the quick row only while the keyboard is
             up; with the keyboard down the bar is the single quick row. */}
-        {keyboard > 0 && (
+        {/* Collapsed 0fr↔1fr while the keyboard slides: the row makes room
+            smoothly instead of the bar jumping 44px taller. */}
+        <Collapse open={keyboard > 0}>
         <div className="keyboard-bar-row keyboard-bar-format-row">
         <BarButton
           label="Bullet list"
@@ -221,7 +224,7 @@ export function KeyboardBar({
           <Images size={18} aria-hidden />
         </BarButton>
         </div>
-        )}
+        </Collapse>
 
         {/* Quick row adjacent to the keyboard (or docked at the bottom,
             safe-area aware, while the keyboard is down): the always-visible
@@ -270,11 +273,18 @@ export function KeyboardBar({
             </span>
             <span className="bar-button-label">Heading</span>
           </BarButton>
-          {keyboard > 0 && (
+          {/* Always mounted: its column collapses instead of popping, so the
+              five quick columns never resize in one frame when the keyboard
+              opens or closes. */}
+          <span
+            className={`bar-done-slot ${keyboard > 0 ? "is-open" : ""}`}
+            inert={keyboard === 0}
+            aria-hidden={keyboard === 0}
+          >
             <BarButton label="Done" onAction={() => editor.blur()} className="bar-done">
               Done
             </BarButton>
-          )}
+          </span>
         </div>
       </div>
     </div>

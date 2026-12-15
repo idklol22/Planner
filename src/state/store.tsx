@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { AlertCircle } from "lucide-react";
+import { MOTION_MS, usePresence, usePresenceEntered } from "../lib/motion";
 import { uid } from "../domain/ids";
 import { addDays, todayISO, type ISODate } from "../domain/dates";
 import { deleteCategory as deleteCategoryData, undoCategoryDelete } from "../domain/categories";
@@ -89,47 +90,84 @@ export function recoveryMessage(issue: LoadIssue): string {
   return `Some saved settings could not be read (${issue.dropped} skipped) and were repaired.`;
 }
 
-/** The toast lives in the store so it can report a failed load on the very
- *  first render, before the app's toast provider (a child) is mounted. */
-function RecoveryNotice({ issue }: { issue: LoadIssue }) {
-  const [open, setOpen] = useState(true);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setOpen(false), 8_000);
-    return () => window.clearTimeout(timer);
-  }, []);
-  if (!open) return null;
-  const message = recoveryMessage(issue);
+/** One notice bubble in the shared top slot; presence drives its enter/exit. */
+function NoticeBubble({
+  live,
+  presence,
+  entered,
+  tone,
+  children,
+}: {
+  live: "polite" | "assertive";
+  presence: { mounted: boolean; closing: boolean };
+  entered: boolean;
+  tone?: "blocked";
+  children: ReactNode;
+}) {
   return (
     <div
       role="status"
-      aria-live="polite"
-      className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2"
+      aria-live={live}
+      className={`app-notice pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 ${
+        presence.closing ? "is-closing" : entered ? "" : "is-pre"
+      }`}
     >
-      <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-line-2 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50">
+      <div
+        className={`pointer-events-auto flex items-center gap-2.5 rounded-xl border bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50 ${
+          tone === "blocked" ? "border-rose/40" : "border-line-2"
+        }`}
+      >
         <AlertCircle size={16} className="shrink-0 text-rose" />
-        <span>{message}</span>
-        <button onClick={() => setOpen(false)} className="ui-press ml-2 text-faint hover:text-ink">
-          Dismiss
-        </button>
+        {children}
       </div>
     </div>
   );
 }
 
-/** Unlike a one-off load report, this stays up until saving has resumed. It
- *  has no dismiss button: the user must be able to see that edits are held. */
-function SaveBlockedNotice({ reason }: { reason: SaveBlockReason }) {
+/** The app-level notice slot (load recovery and held saves). The notices live
+ *  in the store so a failed load can be reported on the very first render,
+ *  before the app's toast provider (a child) exists.
+ *
+ *  The blocked notice has priority, but it waits for the recovery notice to
+ *  finish its exit: the recovery starts closing the moment a block begins, and
+ *  only then does the blocked notice enter, so the two texts never overlap. */
+function AppNotices({ blockReason, loadIssue }: { blockReason: SaveBlockReason | null; loadIssue: LoadIssue | null }) {
+  const [recoveryOpen, setRecoveryOpen] = useState(true);
+  const lastIssue = useRef<LoadIssue | null>(null);
+  const lastReason = useRef<SaveBlockReason | null>(null);
+  if (loadIssue) lastIssue.current = loadIssue;
+  if (blockReason) lastReason.current = blockReason;
+
+  const recovery = usePresence(!!loadIssue && recoveryOpen && !blockReason, MOTION_MS.base);
+  // `recovery.mounted` is the handoff: the blocked notice cannot start until
+  // the outgoing one has left the slot.
+  const blocked = usePresence(!!blockReason && !recovery.mounted, MOTION_MS.base);
+  const recoveryEntered = usePresenceEntered(recovery.mounted);
+  const blockedEntered = usePresenceEntered(blocked.mounted);
+
+  useEffect(() => {
+    if (!loadIssue) return;
+    setRecoveryOpen(true);
+    const timer = window.setTimeout(() => setRecoveryOpen(false), 8_000);
+    return () => window.clearTimeout(timer);
+  }, [loadIssue]);
+
   return (
-    <div
-      role="status"
-      aria-live="assertive"
-      className="pointer-events-none fixed left-1/2 top-[calc(12px+var(--safe-top))] z-[110] w-max max-w-[calc(100vw-32px)] -translate-x-1/2"
-    >
-      <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-rose/40 bg-surface-2/95 px-4 py-2.5 text-sm text-ink shadow-2xl shadow-black/50">
-        <AlertCircle size={16} className="shrink-0 text-rose" />
-        <span>{saveBlockedMessage(reason)}</span>
-      </div>
-    </div>
+    <>
+      {recovery.mounted && lastIssue.current && (
+        <NoticeBubble live="polite" presence={recovery} entered={recoveryEntered}>
+          <span>{recoveryMessage(lastIssue.current)}</span>
+          <button onClick={() => setRecoveryOpen(false)} className="ui-press ml-2 text-faint hover:text-ink">
+            Dismiss
+          </button>
+        </NoticeBubble>
+      )}
+      {blocked.mounted && lastReason.current && (
+        <NoticeBubble live="assertive" presence={blocked} entered={blockedEntered} tone="blocked">
+          <span>{saveBlockedMessage(lastReason.current)}</span>
+        </NoticeBubble>
+      )}
+    </>
   );
 }
 
@@ -1133,11 +1171,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   return (
     <StoreContext.Provider value={value}>
       {children}
-      {blockReason ? (
-        <SaveBlockedNotice reason={blockReason} />
-      ) : (
-        loadIssue && <RecoveryNotice issue={loadIssue} />
-      )}
+      {/* Both stay mounted through their exit; the blocked notice wins the slot
+          only after the recovery notice has finished leaving it. */}
+      <AppNotices blockReason={blockReason} loadIssue={loadIssue} />
     </StoreContext.Provider>
   );
 }

@@ -1,47 +1,42 @@
 /* Motion owned by the day area: the list, its rows, the completion mark and
-   the day's popovers. Only transform/opacity animate — no fr interpolation:
-   WebKit cannot reliably interpolate 0fr↔1fr and can leave a leaving row
-   visible or stuck. Timings come from src/motion/index.css; the global
-   reduced-motion rule caps them all. */
+   the day's popovers. Only transform/opacity animate, plus the sanctioned
+   grid-template-rows 0fr↔1fr slot collapse (MO-01): a leaving row shrinks
+   over the base token while fading/sliding, so rows below glide up instead
+   of jumping. Enter/exit are transitions (`.is-pre` → resting → `.leave`),
+   so re-adding a row mid-exit reverses from its current position. Timings
+   come from src/motion/index.css; the global reduced-motion rule caps them. */
 
-/* ── Rows: fade/slide, without animating their height ───────────────────── */
-@keyframes day-row-open {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes day-row-close {
-  from {
-    opacity: 1;
-    transform: translateX(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateX(-28px);
-  }
-}
 .day-slot {
   display: grid;
   grid-template-rows: 1fr;
   opacity: 1;
+  transition:
+    grid-template-rows var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-out),
+    transform var(--motion) var(--ease-out);
 }
 .day-slot > .day-slot-inner {
   min-height: 0;
   overflow: hidden;
 }
-.day-slot.enter {
-  animation: day-row-open var(--motion) var(--ease-out) both;
+/* First painted frames of an entering row: no height and faded, no
+   transition yet. Removing this class then grows the slot 0fr→1fr while it
+   fades in, so the rows below glide instead of jumping by a full row. */
+.day-slot.is-pre {
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  opacity: 0;
+  transition: none;
 }
 .day-slot.leave {
-  animation: day-row-close var(--motion) var(--ease-in) both;
-  /* Snap the slot shut instead of interpolating fr: WebKit can leave a leaving
-     row visible or stuck, and an invisible full-height gap eats taps/space. */
   grid-template-rows: 0fr;
-  height: 0;
   overflow: hidden;
+  opacity: 0;
+  transform: translateX(-28px);
+  transition:
+    grid-template-rows var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-in),
+    transform var(--motion) var(--ease-in);
   pointer-events: none;
 }
 
@@ -109,61 +104,51 @@
 }
 
 /* ── Popovers: scale/fade from their button, in and out ────────────────── */
-@keyframes day-pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.94) translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-@keyframes day-pop-out {
-  from {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.96) translateY(-3px);
-  }
-}
+/* Transition-based (MO-01): `.is-pre` is the enter start (scaled down,
+   faded, no transition), resting is the open state, `.closing` the exit.
+   Re-opening mid-exit transitions back from the current scale/opacity. */
 .day-pop {
   /* Menus float: rounded, lifted, clipped to their corners. */
   border-radius: 14px;
-  overflow: hidden;
   box-shadow:
     0 1px 0 color-mix(in srgb, var(--color-ink) 6%, transparent) inset,
     0 14px 36px rgb(0 0 0 / 0.34);
-  transform-origin: top right;
-  animation: day-pop-in var(--motion-pop) var(--ease-spring) both;
+  transition:
+    transform var(--motion) var(--ease-spring),
+    opacity var(--motion) var(--ease-out);
+}
+/* Defaults live in the base layer so the utility on the same element still
+   wins: `origin-*` sets the scale direction and a scrolling menu needs
+   `overflow-y-auto` (an unlayered rule here would override both). */
+@layer base {
+  .day-pop {
+    transform-origin: top right;
+    overflow: hidden;
+  }
+}
+.day-pop.is-pre {
+  transform: scale(0.94) translateY(-4px);
+  opacity: 0;
+  transition: none;
 }
 .day-pop.closing {
-  animation: day-pop-out var(--motion-fast) var(--ease-in) both;
+  transform: scale(0.96) translateY(-3px);
+  opacity: 0;
+  transition:
+    transform var(--motion-fast) var(--ease-in),
+    opacity var(--motion-fast) var(--ease-in);
   pointer-events: none;
 }
-@keyframes day-backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes day-backdrop-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
 .day-backdrop {
-  animation: day-backdrop-in var(--motion-pop) var(--ease-out) both;
+  transition: opacity var(--motion) var(--ease-out);
+}
+.day-backdrop.is-pre {
+  opacity: 0;
+  transition: none;
 }
 .day-backdrop.closing {
-  animation: day-backdrop-out var(--motion-fast) var(--ease-in) both;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-in);
   /* Fade out, but never swallow a tap meant for what is underneath. */
   pointer-events: none;
 }
@@ -194,9 +179,7 @@
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   opacity: 0;
-  transition:
-    stroke-dashoffset var(--motion-fast) var(--ease-out),
-    opacity var(--motion-fast) var(--ease-out);
+  /* Timing lives below with the completion polish (one rule, not two). */
 }
 .task-mark.day-mark.on .task-mark-tick.day-tick {
   stroke-dashoffset: 0;
@@ -299,6 +282,11 @@
    while its menu is open. The 44px target is untouched. */
 .row-more {
   opacity: 0.45;
+  /* Transform too: this overrides .day-press's transition. */
+  transition:
+    opacity var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
 }
 .row-more:hover,
 .row-more:focus-visible,
@@ -333,7 +321,7 @@
 }
 .swipe-icon {
   transform: scale(0.82);
-  transition: transform var(--motion) cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform var(--motion) var(--ease-ios);
 }
 .swipe-underlay[data-armed="true"] .swipe-label {
   opacity: 1;
@@ -356,7 +344,7 @@
   }
 }
 .task-mark.day-mark.day-mark-pop {
-  animation: day-mark-pop 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: day-mark-pop var(--motion-sheet) var(--ease-ios) both;
 }
 .task-mark.day-mark .task-mark-disk.day-disk {
   transform-origin: center;
@@ -367,8 +355,8 @@
 }
 .task-mark.day-mark .task-mark-tick.day-tick {
   transition:
-    stroke-dashoffset var(--motion) cubic-bezier(0.32, 0.72, 0, 1) 40ms,
-    opacity var(--motion-fast) var(--ease-out) 40ms;
+    stroke-dashoffset var(--motion) var(--ease-ios) var(--motion-tick-delay),
+    opacity var(--motion-fast) var(--ease-out) var(--motion-tick-delay);
 }
 .task-mark.day-mark:not(.on) .task-mark-tick.day-tick {
   transition-delay: 0ms;
@@ -395,7 +383,7 @@
   opacity: 0.55;
   transform: scaleX(0);
   transform-origin: left center;
-  transition: transform var(--motion) cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform var(--motion) var(--ease-ios);
   pointer-events: none;
 }
 .inline-add-row:focus-within::after {

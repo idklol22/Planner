@@ -40,8 +40,8 @@ export function ArchiveView() {
         </div>
       ) : (
         <div className="page-block pg-list">
-          {rows.map(({ item: task, exiting }) => (
-            <div key={task.id} className={`row-shell ${exiting ? "is-exiting" : ""}`}>
+          {rows.map(({ item: task, exiting, entering }) => (
+            <div key={task.id} className={`row-shell ${exiting ? "is-exiting" : ""} ${entering ? "is-pre" : ""}`}>
               <div className="flex min-h-14 items-center gap-3 border-b border-line">
                 <span
                   aria-hidden

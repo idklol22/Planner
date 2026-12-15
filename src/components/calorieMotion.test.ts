@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MOTION_MS } from "../lib/motion";
 import { COUNT_MS, countAt, easeOut, mergeEntryRows, roundTo } from "./calorieMotion";
 
 describe("easeOut / countAt", () => {
@@ -13,7 +14,8 @@ describe("easeOut / countAt", () => {
   });
 
   it("uses the shared base duration", () => {
-    expect(COUNT_MS).toBe(240);
+    expect(COUNT_MS).toBe(220);
+    expect(COUNT_MS).toBe(MOTION_MS.base);
   });
 
   it("rounds protein to a stable number of decimals", () => {

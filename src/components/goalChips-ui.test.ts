@@ -114,7 +114,8 @@ describe("goal chips UI (GR-01)", () => {
     expect(shared).toContain("sharedGoalChips(goals, data.categories)");
     expect(shared).toContain("data-goal-chips");
     expect(shared).toContain("{chip.done}/{chip.total}");
-    expect(shared).toContain('aria-label={`Goals: ${selectedGoalChip.name}`}');
+    // The snapshot chip keeps the label while the sheet animates out.
+    expect(shared).toContain('aria-label={`Goals: ${shownGoalChip.name}`}');
     expect(shared).toContain("sharedGoalLabel(goal)");
     // Still read-only: no store actions anywhere in the shared view.
     expect(shared).not.toContain("actions.");
@@ -194,6 +195,8 @@ describe("goal chips UI (GR-01)", () => {
       "useDialogFocus(dialogFocusActive(sheetTarget, sheetPresence.closing), sheetRef, sheetRef, sheetReturnRef)",
     );
     const shared = await source("./SharedView.tsx");
+    // Focus is claimed on the live target (null while the sheet animates
+    // out, so never during the exit) and returns to the chip that opened it.
     expect(shared).toContain(
       "useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef, goalSheetReturnRef)",
     );

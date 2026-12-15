@@ -6,6 +6,7 @@ import { addDays } from "../domain/dates";
 import { TASK_KINDS, type Task } from "../domain/model";
 import { parseDays, REPEAT_OPTIONS } from "../domain/recurrence";
 import { activeCategories, subtaskProgress, subtasksOf } from "../domain/tasks";
+import { usePresenceEntered, useSheetDrag } from "../lib/motion";
 import { useStore } from "../state/store";
 import { catColor } from "../theme/store";
 import { useToast } from "../state/toast";
@@ -291,7 +292,7 @@ function SheetBody({
               </div>
               <div>
                 {subs.map((sub) => (
-                  <div key={sub.id} className="flex min-h-11 items-center gap-3 border-b border-line px-1 py-1.5">
+                  <div key={sub.id} className="animate-fade flex min-h-11 items-center gap-3 border-b border-line px-1 py-1.5">
                     <TaskCheck
                       checked={sub.done}
                       color={color}
@@ -404,21 +405,31 @@ export function TaskSheet({
 }) {
   const { data } = useStore();
   const task = data.tasks.find((t) => t.id === taskId && !t.deletedAt);
-  if (!task) return null;
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLButtonElement>(null);
+  const entered = usePresenceEntered(true);
   const close = () => onOpen(null);
+  // Drag-to-dismiss only as a phone bottom sheet; at md+ this is a side panel.
+  const drag = useSheetDrag(sheetRef, { onClose: close, disabled: closing, backdropRef, phoneOnly: true });
+  if (!task) return null;
   return (
     <>
       <button
+        ref={backdropRef}
         aria-label="Close task"
         onPointerDown={(e) => e.preventDefault()}
         onClick={close}
-        className={`panel-backdrop fixed inset-0 z-40 cursor-default bg-scrim md:hidden ${closing ? "is-closing" : ""}`}
+        className={`panel-backdrop fixed inset-0 z-40 cursor-default bg-scrim md:hidden ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
       />
       <aside
+        ref={sheetRef}
         role="dialog"
         aria-label="Task"
-        className={`panel-sheet task-panel fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col overflow-hidden border-t border-line bg-canvas md:static md:z-auto md:h-full md:w-[380px] md:shrink-0 md:border-l md:border-t-0 lg:w-[460px] ${closing ? "is-closing" : ""}`}
+        className={`panel-sheet task-panel fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col overflow-hidden border-t border-line bg-canvas md:static md:z-auto md:h-full md:w-[380px] md:shrink-0 md:border-l md:border-t-0 lg:w-[460px] ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
       >
+        <div aria-hidden className="sheet-drag-handle" {...drag}>
+          <span className="sheet-drag-pill" />
+        </div>
         <SheetBody key={task.id} task={task} onClose={close} onOpen={onOpen} />
       </aside>
     </>

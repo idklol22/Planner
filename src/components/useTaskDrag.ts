@@ -3,7 +3,7 @@
  *  `isTaskDragActive()` and stands down once a drag has started. */
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { tap } from "../lib/haptics";
-import { MOTION_MS, prefersReducedMotion } from "../lib/motion";
+import { MOTION_EASE, MOTION_MS, prefersReducedMotion } from "../lib/motion";
 import { LONG_PRESS_MS, MOUSE_DRAG_THRESHOLD_PX, TOUCH_MOVE_TOLERANCE_PX } from "./constants";
 
 const EDGE_PX = 64;
@@ -306,12 +306,15 @@ export function useTaskDrag(
   return dragging;
 }
 
-/** Glide a just-dropped row from where it was released into its new slot. */
+/** Glide a just-dropped row from where it was released into its new slot.
+ *  Any FLIP/glides already running on the row are cancelled first, so a
+ *  rapid re-drop continues from the current position instead of stacking. */
 export function settleRow(row: HTMLElement, from: DOMRect) {
   if (prefersReducedMotion()) return;
   const dy = from.top - row.getBoundingClientRect().top;
+  row.getAnimations?.().forEach((anim) => anim.cancel());
   row.animate?.([{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }], {
     duration: MOTION_MS.base,
-    easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    easing: MOTION_EASE.out,
   });
 }

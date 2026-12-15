@@ -1,38 +1,32 @@
 /* Motion owned by the pages area: screen pushes, page blocks, toasts, panels,
    row collapses and shared control feedback. Only transform / opacity animate
-   here; 0fr↔1fr rows snap instead of interpolating, which WebKit cannot do
-   reliably. Durations come from src/motion/index.css; reduced motion is
+   here, plus the sanctioned grid-template-rows 0fr↔1fr collapse (MO-01).
+   Enters/exits are TRANSITIONS from an `.is-pre` state, not keyframes, so
+   reversing mid-flight (Back during a push, re-open during an exit) continues
+   from the current position instead of restarting — interruptible on both
+   WebViews. Durations come from src/motion/index.css; reduced motion is
    shortened there. */
 
 /* ── Menu page push / pop ─────────────────────────────────────────────── */
-@keyframes page-push-in {
-  from {
-    transform: translateX(100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
 .page {
-  /* `backwards` leaves no resting transform, so fixed children keep the
-     viewport as their containing block once the push has finished. The push
-     and the drag settle share the iOS curve, so a released swipe lands the way
-     a tapped push does. */
-  animation:
-    page-push-in var(--motion-push) var(--ease-ios) backwards,
-    page-cover var(--motion-push) linear;
-  transition: transform var(--motion-slow) var(--ease-ios);
+  /* No resting transform once entered, so fixed children keep the viewport
+     as their containing block. The push and the drag settle share the iOS
+     curve, so a released swipe lands the way a tapped push does. */
+  transition: transform var(--motion-sheet) var(--ease-ios);
+}
+/* First painted frames: parked off-screen right, no transition yet. Removing
+   `.is-pre` (usePresenceEntered) transitions home; adding `.is-exiting`
+   mid-enter reverses from the current position. */
+.page.is-pre {
+  transform: translateX(100%);
+  transition: none;
 }
 /* While a page moves it is opaque, so the two screens never show through each other.
-   At rest it is see-through again and the theme background stays behind its header. */
-@keyframes page-cover {
-  from,
-  to {
-    background-color: var(--bg);
-  }
-}
-/* No `animation: none` while dragging: dropping and restoring the animation would replay the push. */
+   At rest it is see-through again and the theme background stays behind its header.
+   The opaque fill is set by the moving states themselves (no viewport-wide
+   background-color keyframe: MO-01 allows transform/opacity only). */
+.page.is-pre,
+.page.is-moving,
 .page.is-dragging,
 .page.is-exiting {
   background-color: var(--bg);
@@ -41,46 +35,26 @@
   transition: none;
 }
 .page.is-exiting {
-  animation: none;
   transform: translateX(100%);
-  transition: transform var(--motion-slow) var(--ease-ios);
+  transition: transform var(--motion-sheet) var(--ease-ios);
   pointer-events: none;
 }
 
 /* The screen underneath is parallaxed and dimmed while a page covers it, and returns the same way. It is
-   transform + opacity only, so nothing re-lays out. At rest it is hidden (the page is on top, and a scene
-   theme keeps its see-through header), so the keyframes end where the resting style begins. The animation
-   leaves no fill: no resting transform stays behind to re-anchor the fixed add bar and popovers on iOS. */
-@keyframes behind-push {
-  from {
-    transform: translateX(0);
-    opacity: 1;
-  }
-  to {
-    transform: translateX(var(--push-parallax));
-    opacity: 0.5;
-  }
-}
-@keyframes behind-pop {
-  from {
-    transform: translateX(var(--behind-x, var(--push-parallax)));
-    opacity: var(--behind-o, 0.5);
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
+   transform + opacity only, so nothing re-lays out. Both directions are TRANSITIONS from a resting state
+   (not keyframes), so a Back mid-push, or a fast push→pop→push, continues from the current computed
+   transform/opacity instead of restarting at a keyframe's from-value. The page is opaque on top, so the
+   resting values underneath are only ever seen through a moving page. */
 .page-behind {
-  opacity: 0;
-  animation: behind-push var(--motion-push) var(--ease-ios);
+  transform: translateX(var(--push-parallax));
+  opacity: 0.5;
   transition:
-    opacity var(--motion-slow) var(--ease-ios),
-    transform var(--motion-slow) var(--ease-ios);
+    opacity var(--motion-sheet) var(--ease-ios),
+    transform var(--motion-sheet) var(--ease-ios);
 }
 .page-behind.is-page-exiting {
+  transform: translateX(0);
   opacity: 1;
-  animation: behind-pop var(--motion-slow) var(--ease-ios);
 }
 /* Following the finger: JS sets --behind-x / --behind-o from the drag. State is set as classes by AppShell,
    so WKWebView before iOS 15.4 (no :has()) needs nothing else. */
@@ -98,7 +72,7 @@
 .page-behind.is-page-dragging,
 .page-behind.is-page-exiting,
 .task-page.is-moving,
-.app-viewport[data-task-motion] {
+.app-viewport[data-task-motion]:not([data-task-motion="covered"]) {
   will-change: transform;
 }
 
@@ -108,7 +82,8 @@ html[data-theme] .page-behind .sheet,
 html[data-theme] .page.is-moving .sheet,
 html[data-theme] .page.is-dragging .sheet,
 html[data-theme] .page.is-exiting .sheet,
-html[data-theme] .app-viewport[data-task-motion] .sheet {
+html[data-theme] .app-viewport[data-task-motion] .sheet,
+html[data-theme] .sheet[data-folding="true"] {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -127,56 +102,106 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
   animation: page-block-in var(--motion) var(--ease-out) backwards;
 }
 .page-block:nth-child(2) {
-  animation-delay: 20ms;
+  animation-delay: var(--motion-stagger);
 }
 .page-block:nth-child(3) {
-  animation-delay: 40ms;
+  animation-delay: calc(var(--motion-stagger) * 2);
 }
 .page-block:nth-child(4) {
-  animation-delay: 60ms;
+  animation-delay: calc(var(--motion-stagger) * 3);
 }
 .page-block:nth-child(5) {
-  animation-delay: 80ms;
+  animation-delay: calc(var(--motion-stagger) * 4);
 }
 .page-block:nth-child(6) {
-  animation-delay: 100ms;
+  animation-delay: calc(var(--motion-stagger) * 5);
 }
 
 /* ── Row / detail collapse ───────────────────────────────────────────── */
-/* The 0fr↔1fr rows snap: only opacity animates. WebKit interpolates `fr`
-   unreliably (it can leave a collapsed row visible or taking space), and the
-   child's min-height:0 + overflow:hidden clips the content either way. */
+/* 0fr↔1fr rows ANIMATE over the base token (MO-01): following content glides
+   instead of jumping when a detail expands or a row leaves. The child's
+   min-height:0 + overflow:hidden clips content throughout. Older WebKit
+   builds that cannot interpolate fr flip discretely at the midpoint — the
+   end states are plain 0fr/1fr, so a closed row still takes no space and can
+   never be left stuck visible. No height is pinned anywhere. */
 .collapse-grid,
 .row-shell {
   display: grid;
-  transition: opacity var(--motion) var(--ease-out);
+  transition:
+    grid-template-rows var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-out);
 }
 .collapse-grid {
   grid-template-rows: 0fr;
-  /* Explicit zero so WebKit cannot leave an invisible row holding space even
-     if it mis-sizes the fr row; snapping avoids the fr interpolation bug. */
-  height: 0;
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
 }
 .collapse-grid.is-open {
   grid-template-rows: 1fr;
-  height: auto;
   opacity: 1;
   pointer-events: auto;
 }
 .row-shell {
   grid-template-rows: 1fr;
   opacity: 1;
+  /* A newly mounted row (add / undo-restore) fades in instead of popping.
+     Existing rows are unaffected: CSS animations run on mount only. */
+  animation: panel-fade-in var(--motion) var(--ease-out) backwards;
 }
 .row-shell.is-exiting {
   grid-template-rows: 0fr;
-  height: 0;
   overflow: hidden;
   opacity: 0;
-  /* Never let a fading row take a tap meant for the row that slid up. */
+  /* The mount fade must hand over to the exit transition from its current
+     opacity: a still-running enter animation would hold the row visible. */
+  animation: none;
+  /* Height eases out; the fade accelerates away like every other exit. */
+  transition:
+    grid-template-rows var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-in);
+  /* Never let a collapsing row take a tap meant for the row that slid up. */
   pointer-events: none;
+}
+/* First painted frames of a newly added row (useListExit's per-row entering
+   flag): start at no height so the row grows in, then transition to 1fr.
+   Only fresh rows get this; existing rows keep their height on page mount. */
+.row-shell.is-pre {
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  opacity: 0;
+  transition: none;
+}
+
+/* A chip is the horizontal counterpart of a row: it collapses its own column
+   (grid-template-columns, the analogue of the sanctioned 0fr↔1fr row collapse)
+   and fades, so removing a goal chip closes its gap instead of snapping. */
+.chip-slot {
+  display: grid;
+  grid-template-columns: 1fr;
+  transition:
+    grid-template-columns var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-out);
+}
+.chip-slot > * {
+  min-width: 0;
+  overflow: hidden;
+}
+.chip-slot.is-exiting {
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-columns var(--motion) var(--ease-out),
+    opacity var(--motion) var(--ease-in);
+  pointer-events: none;
+}
+/* First painted frames of a newly added chip: no width yet, so the row makes
+   room by growing instead of reflowing in one frame. Existing chips are not
+   flagged (useListExit marks only fresh ids). */
+.chip-slot.is-pre {
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition: none;
 }
 .collapse-inner,
 .row-shell > * {
@@ -184,7 +209,12 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
   overflow: hidden;
 }
 
-/* ── Bottom sheets (habit editor, task panel, confirm dialog) ────────── */
+/* ── Bottom sheets (habit editor, task panel, goal sheet, confirm dialog) ── */
+/* Transition-based enter/exit (MO-01): `.is-pre` parks the sheet below and
+   the backdrop at opacity 0 with no transition; removing it transitions in
+   over the sheet token. Closing reverses from the CURRENT position — mid-
+   enter, mid-drag (`--sheet-drag-y` carries the finger offset into the
+   closing transform), or mid-exit re-open — never a restart. */
 @keyframes panel-fade-in {
   from {
     opacity: 0;
@@ -193,52 +223,96 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
     opacity: 1;
   }
 }
-@keyframes panel-rise {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-@keyframes panel-side-in {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
 .panel-backdrop {
-  animation: panel-fade-in var(--motion) var(--ease-out) backwards;
+  opacity: var(--sheet-backdrop-o, 1);
+  transition: opacity var(--motion-sheet) var(--ease-out);
+}
+.panel-backdrop.is-pre {
+  opacity: 0;
+  transition: none;
+}
+/* While the sheet is held, the backdrop follows the finger through
+   --sheet-backdrop-o with no easing of its own. */
+.panel-backdrop.is-dragging {
+  transition: none;
 }
 .panel-backdrop.is-closing {
-  animation: none;
   opacity: 0;
-  transition: opacity var(--motion) var(--ease-in);
+  transition: opacity var(--motion-sheet) var(--ease-in);
   pointer-events: none;
 }
 .panel-sheet {
-  animation: panel-rise var(--motion) var(--ease-out) backwards;
+  transition:
+    transform var(--motion-sheet) var(--ease-out),
+    opacity var(--motion-sheet) var(--ease-out);
+}
+.panel-sheet.is-pre {
+  transform: translateY(100%);
+  transition: none;
+}
+/* Held by the finger (useSheetDrag): follows --sheet-drag-y 1:1, promoted
+   with will-change only while held. */
+.panel-sheet.is-dragging {
+  transform: translateY(var(--sheet-drag-y, 0px));
+  transition: none;
+  will-change: transform;
 }
 .panel-sheet.is-closing {
-  animation: none;
-  transform: translateY(100%);
-  transition: transform var(--motion) var(--ease-in);
+  transform: translateY(calc(100% + var(--sheet-drag-y, 0px)));
+  transition:
+    transform var(--motion-sheet) var(--ease-in),
+    opacity var(--motion-sheet) var(--ease-in);
   pointer-events: none;
+  will-change: transform;
+}
+/* The drag handle: a 112×28 touch target at the sheet's top edge (no layout
+   space of its own) carrying the visible pill. Hidden on wide screens, where
+   sheets become centred dialogs / a side panel. */
+.sheet-drag-handle {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  width: 112px;
+  height: 28px;
+  margin-left: -56px;
+  padding-top: 8px;
+  touch-action: none;
+  cursor: grab;
+}
+.sheet-drag-pill {
+  width: 38px;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink) 22%, transparent);
+  pointer-events: none;
+  /* Same feedback as the calendar grabber: the pill is a press target too. */
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+.sheet-drag-handle:active .sheet-drag-pill {
+  background: color-mix(in srgb, var(--color-ink) 42%, transparent);
+  transform: scaleX(1.18);
+  transition-duration: 0ms;
+}
+@media (min-width: 768px) {
+  .sheet-drag-handle {
+    display: none;
+  }
 }
 /* The task inspector is a side panel on wide screens, so it enters sideways. */
 @media (min-width: 768px) {
-  .task-panel {
-    animation: panel-side-in var(--motion) var(--ease-out) backwards;
-  }
-  .task-panel.is-closing {
-    animation: none;
+  .task-panel.is-pre {
     transform: translateX(24px);
     opacity: 0;
-    transition: transform var(--motion) var(--ease-in), opacity var(--motion) var(--ease-in);
+  }
+  .task-panel.is-closing {
+    transform: translateX(24px);
+    opacity: 0;
+    transition: transform var(--motion-sheet) var(--ease-in), opacity var(--motion-sheet) var(--ease-in);
     /* A closing layer is already gone: no taps and no space in the flex row. */
     pointer-events: none;
     width: 0;
@@ -250,34 +324,39 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 }
 
 /* ── Toasts ──────────────────────────────────────────────────────────── */
-@keyframes toast-slide-in {
-  from {
-    opacity: 0;
-    transform: translateY(24px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
+/* The slot row animates 1fr→0fr over the base token (MO-01) so the toasts
+   above glide down as one leaves instead of jumping; the card handles its
+   own fade/slide as a transition, so dismissing mid-enter reverses from the
+   current position. */
 .toast-slot {
   display: grid;
   grid-template-rows: 1fr;
-  /* Snap the row; interpolating fr in WebKit leaves an invisible toast
-     taking space. The card itself handles its own fade/slide. */
+  transition: grid-template-rows var(--motion) var(--ease-out);
+}
+/* First painted frames of a new toast: no height yet, so the stack makes
+   room by gliding instead of jumping. */
+.toast-slot.is-pre {
+  grid-template-rows: 0fr;
+  overflow: hidden;
 }
 .toast-slot.is-closing {
   grid-template-rows: 0fr;
-  height: 0;
   overflow: hidden;
   pointer-events: none;
 }
 .toast-slot > * {
   min-height: 0;
+  overflow: hidden;
+  /* The stack's spacing lives inside the collapsing slot (not as a flex gap):
+     it shrinks and clips with the slot, so the toasts above do not step by
+     the gap when the leaving one unmounts. */
+  padding-top: 8px;
 }
 .toast-card {
   --toast-lift: 0 12px 32px rgb(0 0 0 / 0.32);
-  animation: toast-slide-in var(--motion-pop) var(--ease-ios) backwards;
+  transition:
+    transform var(--motion) var(--ease-ios),
+    opacity var(--motion) var(--ease-out);
   /* A lifted pill with a lit top edge instead of a drawn border. */
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--color-ink) 10%, transparent),
@@ -288,22 +367,53 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 .toast-stack {
   bottom: calc(84px + var(--safe-bottom));
 }
+.toast-card.is-pre {
+  transform: translateY(24px) scale(0.96);
+  opacity: 0;
+  transition: none;
+}
 .toast-card.is-closing {
-  animation: none;
   opacity: 0;
   transform: translateY(16px) scale(0.97);
   transition: opacity var(--motion-fast) var(--ease-in), transform var(--motion-fast) var(--ease-in);
   pointer-events: none;
 }
 
+/* App-level notices (load recovery, held saves, sync conflicts): they sit in a
+   provider above the toast one, so they share this transition recipe. Opacity
+   only: the element also carries the -translate-x-1/2 centering transform. */
+.app-notice {
+  transition: opacity var(--motion) var(--ease-out);
+}
+.app-notice.is-pre {
+  opacity: 0;
+  transition: none;
+}
+.app-notice.is-closing {
+  opacity: 0;
+  transition: opacity var(--motion) var(--ease-in);
+}
+
+/* Keyboard resize spacing (DayView sheet content): the visualViewport inset
+   arrives in steps as the keyboard slides; transitioning the padding over
+   the base token turns those steps (and the 80px threshold step) into one
+   glide instead of a layout jump. CSS transitions are interruptible, so a
+   closing keyboard reverses from the current padding. */
+.keyboard-smooth-pad {
+  transition: padding-bottom var(--motion) var(--ease-out);
+}
+
 /* ── Shared controls ─────────────────────────────────────────────────── */
-/* Press feedback is instant: no transition on transform while pressed. */
+/* Press feedback: instant while the finger is down (duration 0 on :active),
+   easing back over the fast token on release — transform included, so the
+   scale never snaps in either direction. */
 .ui-press {
-  transition: opacity var(--motion-fast) linear;
+  transition: transform var(--motion-fast) var(--ease-out), opacity var(--motion-fast) linear;
 }
 .ui-press:active:not(:disabled) {
   opacity: 0.72;
   transform: scale(0.97);
+  transition-duration: 0ms;
 }
 
 /* A focus underline that grows from the left instead of snapping on. */
@@ -343,7 +453,10 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 /* Large title under a quiet accent back chevron. */
 .page-back {
   margin-left: 2px;
-  transition: opacity var(--motion-fast) linear;
+  /* Transform too: this rule overrides .ui-press's transition. */
+  transition:
+    opacity var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
 }
 .page-title {
   margin-top: -2px;
@@ -462,7 +575,13 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 .habit-day {
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-ink) 6%, transparent);
-  transition: background-color var(--motion-fast) var(--ease-ios), color var(--motion-fast) var(--ease-ios);
+  /* Includes the press transform: this rule overrides .ui-press's transition,
+     so leaving transform out snapped the chip back on release. */
+  transition:
+    background-color var(--motion-fast) var(--ease-ios),
+    color var(--motion-fast) var(--ease-ios),
+    transform var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out);
 }
 .habit-day.is-on {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
@@ -481,6 +600,19 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
     border-radius: 28px;
   }
 }
+/* Goal sheet view swap (subject <-> heading): the header and body are
+   remounted under a key and enter from a faded offset on the base token,
+   instead of replacing the old view in one frame. */
+.goal-sheet-view {
+  transition:
+    opacity var(--motion) var(--ease-out),
+    transform var(--motion) var(--ease-out);
+}
+.goal-sheet-view.is-pre {
+  opacity: 0;
+  transform: translate3d(12px, 0, 0);
+  transition: none;
+}
 /* Goal chips (GR-01): a small pill inside a full 44px touch target. */
 .goal-chip-pill {
   height: 32px;
@@ -491,6 +623,7 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 }
 .goal-chip-pill:active {
   background: color-mix(in srgb, var(--color-ink) 11%, transparent);
+  transition-duration: 0ms;
 }
 
 /* Task page: properties become quiet pills (44px touch area), the keyboard bar is lit not ruled. */
@@ -504,6 +637,7 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 }
 .properties .property-control:active {
   background: color-mix(in srgb, var(--color-ink) 11%, transparent);
+  transition-duration: 0ms;
 }
 .properties .property-control .property-input {
   inset: -4px 0;
@@ -520,7 +654,7 @@ html[data-theme] .app-viewport[data-task-motion] .sheet {
 }
 .bar-button {
   border-radius: 12px;
-  transition: background-color var(--motion-fast) var(--ease-ios), color var(--motion-fast) var(--ease-ios);
+  transition: background-color var(--motion-fast) var(--ease-ios), color var(--motion-fast) var(--ease-ios), transform var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
 }
 .bar-button:active:not(:disabled) {
   background: color-mix(in srgb, var(--color-ink) 8%, transparent);

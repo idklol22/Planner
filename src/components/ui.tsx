@@ -156,7 +156,7 @@ export function ProgressRing({
           fill="none"
           strokeDasharray={circumference}
           strokeDashoffset={circumference * (1 - ratio)}
-          style={{ transition: "stroke-dashoffset var(--motion-slow) var(--ease-out)" }}
+          style={{ transition: "stroke-dashoffset var(--motion-sheet) var(--ease-out)" }}
         />
       </svg>
       {children && (

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MOTION_EASE, MOTION_MS } from "../lib/motion";
 import {
   activeHeight,
   clampTrack,
@@ -256,10 +257,11 @@ describe("calendar stylesheet", () => {
 });
 
 describe("fold paint and settle", () => {
-  it("uses the iOS sheet curve and a 380-420ms settle", () => {
+  it("uses the shared iOS sheet curve and the shared sheet token", () => {
     expect(SHEET_CURVE).toBe("cubic-bezier(0.32, 0.72, 0, 1)");
-    expect(SHEET_MS).toBeGreaterThanOrEqual(380);
-    expect(SHEET_MS).toBeLessThanOrEqual(420);
+    expect(SHEET_CURVE).toBe(MOTION_EASE.ios);
+    expect(SHEET_MS).toBe(MOTION_MS.sheet);
+    expect(SHEET_MS_MIN).toBe(MOTION_MS.base);
   });
 
   it("settles in full time unless the release was a flick, which carries its speed on", () => {

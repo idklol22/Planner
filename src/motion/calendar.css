@@ -153,20 +153,20 @@
   transition: transform var(--motion) var(--ease-out);
 }
 
-/* Snap the 0fr↔1fr rows: WebKit interpolates `fr` unreliably and can leave a
-   collapsed panel visible or stuck. The inner opacity is the only animation,
-   and a closed panel takes no space and cannot be tapped. */
+/* The 0fr↔1fr row ANIMATES over the base token (MO-01): the logging form
+   and leaving entries expand/collapse smoothly and content below glides.
+   The inner opacity eases with it, and a closed panel takes no space and
+   cannot be tapped. Older WebKit flips fr discretely at the midpoint; the
+   0fr end state still takes no space. */
 .cal-collapse {
   display: grid;
   grid-template-rows: 0fr;
-  /* Explicit zero height: WebKit cannot leave a closed form taking space. */
-  height: 0;
   overflow: hidden;
   pointer-events: none;
+  transition: grid-template-rows var(--motion) var(--ease-out);
 }
 .cal-collapse[data-open="true"] {
   grid-template-rows: 1fr;
-  height: auto;
   pointer-events: auto;
 }
 /* Focusing synchronously on the tap expands the row even before React renders.
@@ -174,14 +174,14 @@
    Remove button in a leaving entry must not hold space or catch another tap. */
 .cal-collapse[data-open="true"]:focus-within {
   grid-template-rows: 1fr;
-  height: auto;
   pointer-events: auto;
 }
 .cal-collapse > .cal-collapse-inner {
   min-height: 0;
   overflow: hidden;
   opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-out);
+  /* The content fade runs with the 220ms row, not ahead of it. */
+  transition: opacity var(--motion) var(--ease-out);
 }
 .cal-collapse[data-open="true"] > .cal-collapse-inner {
   opacity: 1;
@@ -202,28 +202,58 @@
     transform: translate3d(0, 0, 0);
   }
 }
-@keyframes cal-fall {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0);
-  }
+/* `backwards`, not `both`: the rise ends on the resting style, so no permanent
+   transform is left behind to re-anchor fixed descendants. Used by blocks that
+   re-mount on content change (the week summary); Deadlines uses the
+   interruptible transition below instead. */
+.cal-block.cal-rise {
+  animation: cal-rise var(--motion-sheet) var(--ease-out) backwards;
 }
+/* Deadlines enter/exit as TRANSITIONS from `.is-pre` / to `.is-closing`, so a
+   re-open mid-exit reverses from the current transform/opacity instead of
+   snapping back from a cancelled keyframe. */
 .cal-block {
-  animation: cal-rise var(--motion-slow) var(--ease-out) both;
+  transition:
+    opacity var(--motion-sheet) var(--ease-out),
+    transform var(--motion-sheet) var(--ease-out);
+}
+.cal-block.is-pre {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+  transition: none;
 }
 .cal-block.is-closing {
-  /* Release the space and the taps immediately instead of fading in place:
-     a closing block must not sit on top of what replaces it. */
-  animation: none;
-  height: 0;
-  margin: 0;
-  overflow: hidden;
+  /* The exit runs on the fast token (presence holds the block for exactly
+     that); taps pass through from the first closing frame. */
   opacity: 0;
+  transform: translate3d(0, 6px, 0);
+  transition:
+    opacity var(--motion-fast) var(--ease-in),
+    transform var(--motion-fast) var(--ease-in);
   pointer-events: none;
+}
+
+/* The card's collapsing slot: the block above sits in normal flow between the
+   day sections and the week summary, so taking its full height in one frame
+   (or keeping it until presence unmounts) would pop everything below. The slot
+   interpolates 0fr↔1fr in the same window as the card's fade, and both end
+   together: sheet token in, fast token out. */
+.cal-block-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--motion-sheet) var(--ease-out);
+}
+.cal-block-slot > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.cal-block-slot.is-pre {
+  grid-template-rows: 0fr;
+  transition: none;
+}
+.cal-block-slot.is-closing {
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-fast) var(--ease-out);
 }
 
 /* ── Press feedback (instant down, quick release) ───────────────────────── */

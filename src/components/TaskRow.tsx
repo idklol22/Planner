@@ -13,7 +13,7 @@ import { goalGroupById, groupsForCategory, canRestoreTaskLink, canUndoTaskLink }
 import type { GoalGroup, Task } from "../domain/model";
 import { resolveSwipe, rubberBand, SWIPE_COMMIT_PX, SWIPE_MAX_PX } from "../domain/swipe";
 import { success, tap } from "../lib/haptics";
-import { MOTION_MS, usePresence } from "../lib/motion";
+import { MOTION_MS, usePresence, usePresenceEntered } from "../lib/motion";
 import { subtaskProgress } from "../domain/tasks";
 import { useStore } from "../state/store";
 import { useToast } from "../state/toast";
@@ -57,6 +57,7 @@ export function TaskRow({
   const [armed, setArmed] = useState<Armed>(0);
   const armedRef = useRef<Armed>(0);
   const shown = usePresence(menu, MOTION_MS.fast);
+  const entered = usePresenceEntered(shown.mounted);
   const { close, onKeyDown } = useMenuKeyboard(menu, popover, menuButton, setMenu);
   const start = useRef<{ x: number; y: number } | null>(null);
   const axis = useRef<"x" | "y" | null>(null);
@@ -348,7 +349,7 @@ export function TaskRow({
             <>
               <button
                 aria-label="Close menu"
-                className={`day-backdrop fixed inset-0 z-10 cursor-default ${shown.closing ? "closing" : ""}`}
+                className={`day-backdrop fixed inset-0 z-10 cursor-default ${shown.closing ? "closing" : entered ? "" : "is-pre"}`}
                 onClick={close}
                 onKeyDown={onMenuKeyDown}
               />
@@ -359,7 +360,7 @@ export function TaskRow({
                 onKeyDown={onKeyDown}
                 style={{ top: popoverPos.top, left: popoverPos.left }}
                 className={`day-pop fixed z-20 max-h-[70dvh] w-48 origin-top-right overflow-y-auto border border-line bg-[var(--pop)] py-1 ${
-                  shown.closing ? "closing" : ""
+                  shown.closing ? "closing" : entered ? "" : "is-pre"
                 }`}
               >
                 <button

@@ -7,6 +7,7 @@
  *  (and never captures the pointer), so scrolling and row swipes are untouched. */
 
 import { useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { flagMoving, MOTION_MS } from "../lib/motion";
 
 export const EDGE_ZONE_PX = 24;
 export const EDGE_LOCK_PX = 10;
@@ -126,7 +127,13 @@ export function useEdgeBackSwipe({
     const behind = behindRef.current;
     page?.classList.remove("is-dragging");
     behind?.classList.remove("is-page-dragging");
-    if (page) page.style.transform = "";
+    if (page) {
+      page.style.transform = "";
+      // The snap-back (or the exit) is a transition again: keep the layer promoted and the
+      // page opaque for its length instead of demoting it the moment the finger lifts.
+      flagMoving(page, MOTION_MS.sheet);
+    }
+    if (behind) flagMoving(behind, MOTION_MS.sheet);
     if (!keepVars) {
       behind?.style.removeProperty("--behind-x");
       behind?.style.removeProperty("--behind-o");
