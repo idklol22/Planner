@@ -4,7 +4,7 @@ import { dayTiles } from "../../domain/calendar";
 import type { Category, Task } from "../../domain/model";
 import { useCategoryColor } from "../../theme/store";
 
-const ROW = 44;
+const ROW = 54;
 const ROWS = 6;
 
 function markStyle(done: boolean, color: string | null): CSSProperties {

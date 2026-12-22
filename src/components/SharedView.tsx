@@ -22,7 +22,6 @@ import { sharedWidgetSnapshot } from "../shared/widget";
 import { useSync } from "../state/sync";
 import { useToast } from "../state/toast";
 import { useCategoryColor } from "../theme/store";
-import { ProfileSwitcher } from "./ProfileSwitcher";
 import { NoteComposer } from "./shared/NoteComposer";
 import {
   createRequestSequencer,
@@ -34,7 +33,10 @@ import {
 import { useTodayTick } from "./shared/todayTick";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
 import { SkyCalendar, useCalendarGesture } from "./sky/SkyCalendar";
-import { CheckIcon, SkyLayer, SkyRound, SkySheet, SkySubjectIcon, SyncIcon, subjectIcon } from "./sky/SkyPrimitives";
+import { CheckIcon, PixelIcon, SkyLayer, SkyRound, SkySheet, SkySubjectIcon, subjectIcon } from "./sky/SkyPrimitives";
+
+/** Dot-matrix refresh icon (7x7 grid), matching the other header buttons. */
+const REFRESH_DOTS = "M7 4h0M10 4h0M13 4h0M16 7h0M16 10h0M16 13h0M13 16h0M10 16h0M7 16h0M4 13h0M4 10h0M4 7h0M13 1h0M16 4h0";
 
 /** HubClient.sharedView currently takes only a profile; the optional signal is
  *  honoured by cancel-aware clients, while the sequencer drops stale responses
@@ -304,10 +306,12 @@ export function SharedView({
             </div>
           </div>
           <div className="sky-header-actions">
-            <ProfileSwitcher value={other} onChange={onProfile} className="sky-profile-switch" />
+            <SkyRound label={`Back to ${profileLabel(self)}'s planner`} onClick={() => onProfile(self)}>
+              <span className="sky-type sky-initials">{profileLabel(self)}</span>
+            </SkyRound>
             <SkyRound label="Refresh shared view" onClick={() => void load()}>
               <span className={busy ? "sky-spin" : undefined} style={{ display: "flex", opacity: busy || saving ? 0.5 : 1 }}>
-                <SyncIcon />
+                <PixelIcon path={REFRESH_DOTS} />
               </span>
             </SkyRound>
           </div>
@@ -376,28 +380,6 @@ export function SharedView({
             </section>
           ) : (
             <>
-              {data.categories.length > 0 && (
-                <div className="sky-chip-row">
-                  <button type="button" className="sky-chip" data-on={filter === null} aria-pressed={filter === null} onClick={() => setFilter(null)}>
-                    All
-                  </button>
-                  {data.categories.map((category) => (
-                    <button
-                      key={category.id}
-                      type="button"
-                      className="sky-chip"
-                      data-on={filter === category.id}
-                      aria-pressed={filter === category.id}
-                      disabled={!isSharedCategory(category)}
-                      onClick={() => setFilter(filter === category.id ? null : category.id)}
-                    >
-                      <span style={{ width: 7, height: 7, borderRadius: "50%", background: toneOf(category.color) }} />
-                      {category.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-
               {visibleSections.length === 0 ? (
                 <section className="sky-panel">
                   <div className="sky-panel-head">

@@ -245,7 +245,7 @@
 }
 
 .sky-day {
-  height: 44px;
+  height: 54px;
   border-radius: 14px;
   font-family: var(--font-mono);
   display: flex;
@@ -414,7 +414,7 @@ mark.sky-mark {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: max(18px, calc(10px + var(--safe-top))) 16px 8px;
+  padding: max(36px, calc(20px + var(--safe-top))) 16px 14px;
 }
 .sky-date-block {
   flex: 1;
@@ -2011,4 +2011,19 @@ html[data-style="glyph"] .sky-sky {
   backdrop-filter: blur(16px);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.sky-move-grid .sky-day {
+  height: 44px;
+}
+.sky-week-labels {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+.sky-handle {
+  height: 34px;
+}
+.sky-initials {
+  font-weight: 700;
+  font-size: 12px;
 }

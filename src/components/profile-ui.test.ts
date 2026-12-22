@@ -107,7 +107,6 @@ describe("shared view states", () => {
 
   it("keeps chips, task groups and notes usable on a narrow screen", async () => {
     const s = await shared();
-    expect(s).toContain("sky-chip-row");
     expect(s).toContain("sky-chip-wrap");
     expect(s).toContain("sky-note-text");
   });
