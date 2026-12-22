@@ -6,6 +6,7 @@ on:
     branches:
       - master
       - ios-widgets
+      - sky-redesign
 
 jobs:
   build:
