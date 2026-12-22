@@ -70,45 +70,38 @@ export function NoteComposer({
   }
 
   return (
-    <form onSubmit={submit} className="mt-3 px-1">
-      <label htmlFor={inputId} className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+    <form onSubmit={submit} className="sky-composer">
+      <label htmlFor={inputId} className="sky-type sky-muted">
         Note for {who}
       </label>
-      <input
-        id={inputId}
-        value={value}
-        maxLength={SHARED_NOTE_INPUT_MAX}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={`Leave a note for ${who}…`}
-        aria-label={`Add a shared note for ${who}`}
-        disabled={disabled || saving}
-        aria-describedby={describedBy}
-        aria-invalid={over || Boolean(error)}
-        className="h-11 min-w-0 w-full border-b border-line-2 bg-transparent text-[16px] text-ink outline-none placeholder:text-faint"
-      />
-      <div className="mt-1 flex items-center justify-between gap-2">
-        {/* No aria-live here: a counter would announce on every keystroke. */}
-        <span
-          id={countId}
-          className={`text-[11px] tabular-nums ${over ? "text-rose" : "text-muted"}`}
-        >
-          {count}/{limit}
-        </span>
-        <button
-          type="submit"
-          disabled={!ready}
-          className="ui-press min-h-11 shrink-0 px-1 text-[13px] font-semibold text-accent disabled:opacity-40"
-        >
+      <div className="sky-composer-row">
+        <input
+          id={inputId}
+          value={value}
+          maxLength={SHARED_NOTE_INPUT_MAX}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={`Leave a note for ${who}…`}
+          aria-label={`Add a shared note for ${who}`}
+          disabled={disabled || saving}
+          aria-describedby={describedBy}
+          aria-invalid={over || Boolean(error)}
+          className="sky-field"
+        />
+        <button type="submit" disabled={!ready} className="sky-chip" data-on={ready}>
           {saving ? "Adding…" : "Add"}
         </button>
       </div>
+      {/* No aria-live here: a counter would announce on every keystroke. */}
+      <span id={countId} className="sky-type sky-muted">
+        {count}/{limit}
+      </span>
       {disabledReason && (
-        <p id={reasonId} className="mt-1 text-[11px] leading-snug text-muted">
+        <p id={reasonId} className="sky-type sky-muted">
           {disabledReason}
         </p>
       )}
       {error && (
-        <p id={errorId} role="alert" className="mt-1 text-[11.5px] leading-snug text-rose">
+        <p id={errorId} role="alert" className="sky-type">
           {error}
         </p>
       )}

@@ -104,8 +104,9 @@ describe("shared note draft", () => {
     expect(composer).toContain("disabled={!ready}");
     expect(composer).toContain('saving ? "Adding…" : "Add"');
     expect(composer).toContain('role="alert"');
-    // The underline is the contrast-safe strong border token.
-    expect(composer).toContain("border-b border-line-2");
+    // Sky language: the field and Add chip reuse the shared Sky classes.
+    expect(composer).toContain('className="sky-field"');
+    expect(composer).toContain('className="sky-chip"');
     // Copy uses the fixed SJ / SA initials, never a raw profile id.
     expect(composer).toContain("profileLabel(target)");
   });

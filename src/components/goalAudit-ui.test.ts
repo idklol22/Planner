@@ -35,10 +35,6 @@ describe("goal audit pass 1 UI", () => {
     expect(goals).toContain('import { success, tap } from "../lib/haptics";');
     expect(goals).toContain("if (isOpen) success();");
     expect(goals).toContain("chip.done === chip.total");
-    const shared = await source("./SharedView.tsx");
-    expect(shared).toContain("chip.done === chip.total");
-    // Long shared goal titles wrap in the sheet instead of truncating away.
-    expect(shared).toContain("min-w-0 flex-1 break-words text-[14px]");
   });
 
   it("arms the chip long-press only for a primary-button press", async () => {
@@ -127,8 +123,6 @@ describe("goal audit pass 1 follow-up UI", () => {
     // and its backdrop need the marker or the first tap on them is swallowed.
     expect(goals).toMatch(/aria-label="Close goals menu"[\s\S]{0,120}data-inline-add-keep-tap/);
     expect(goals).toMatch(/data-chip-popover="true"[\s\S]{0,120}data-inline-add-keep-tap/);
-    const shared = await source("./SharedView.tsx");
-    expect(shared).toContain("data-inline-add-keep-tap");
   });
 
   it("wraps long goal/task titles inside the sheet instead of one-line truncating them", async () => {

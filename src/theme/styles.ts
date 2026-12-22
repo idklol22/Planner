@@ -40,7 +40,7 @@ export interface StyleDef {
 const DARK_UI: Omit<UiTokens, "window" | "sky"> = {
   frame: "#000000",
   panel: "rgba(18,26,32,.68)",
-  panelBorder: "rgba(255,255,255,.18)",
+  panelBorder: "transparent",
   ink: "#F6F4EE",
   sub: "#C3C8CB",
   line: "rgba(255,255,255,.18)",
@@ -176,7 +176,7 @@ export const STYLES: Record<StyleId, StyleDef> = {
     ui: {
       frame: "#000000",
       panel: "#FFFFFF",
-      panelBorder: "#B9B9BD",
+      panelBorder: "transparent",
       ink: "#0B0B0C",
       sub: "#5B5B5E",
       line: "#B9B9BD",
@@ -200,7 +200,7 @@ export const STYLES: Record<StyleId, StyleDef> = {
     ui: {
       frame: "#000000",
       panel: "#111113",
-      panelBorder: "#3A3A3F",
+      panelBorder: "transparent",
       ink: "#F2F2F0",
       sub: "#A8A8AD",
       line: "#3A3A3F",

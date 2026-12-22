@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { AlertCircle, Check, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { addDays, formatDayTitle, todayISO, type ISODate } from "../domain/dates";
-import { MOTION_MS, prefersReducedMotion, usePresence, usePresenceEntered, useSheetDrag } from "../lib/motion";
+import { fromISODate, todayISO, type ISODate } from "../domain/dates";
+import type { Category, Task } from "../domain/model";
+import { prefersReducedMotion } from "../lib/motion";
 import {
   emptySharedView,
   groupSharedTasks,
@@ -22,7 +21,7 @@ import { publishPartnerView } from "../notify/bus";
 import { sharedWidgetSnapshot } from "../shared/widget";
 import { useSync } from "../state/sync";
 import { useToast } from "../state/toast";
-import { catColor } from "../theme/store";
+import { useCategoryColor } from "../theme/store";
 import { ProfileSwitcher } from "./ProfileSwitcher";
 import { NoteComposer } from "./shared/NoteComposer";
 import {
@@ -34,9 +33,8 @@ import {
 } from "./shared/sharedGuards";
 import { useTodayTick } from "./shared/todayTick";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
-import { TaskMark } from "./TaskMark";
-import { useDialogFocus } from "./shared/dialogFocus";
-import { sheetTapIgnored } from "./sheetTap";
+import { SkyCalendar, useCalendarGesture } from "./sky/SkyCalendar";
+import { CheckIcon, SkyLayer, SkyRound, SkySheet, SkySubjectIcon, SyncIcon, subjectIcon } from "./sky/SkyPrimitives";
 
 /** HubClient.sharedView currently takes only a profile; the optional signal is
  *  honoured by cancel-aware clients, while the sequencer drops stale responses
@@ -45,28 +43,24 @@ type SharedViewClient = {
   sharedView(profile: SharedProfile, signal?: AbortSignal): Promise<SharedViewData>;
 };
 
-/** Flat, theme-coloured placeholders. No bespoke shimmer keyframes: the app's
- *  global reduced-motion rule already governs the one pulse we reuse. Only the
- *  very first load shows this — a refresh keeps the real tree mounted. */
+/** Quiet placeholders in the Sky panel language. Only the very first load shows
+ *  this; a refresh keeps the real tree mounted. */
 function SharedSkeleton({ pulse }: { pulse: string }) {
-  const bar = `rounded-full bg-[var(--hover)] ${pulse}`.trim();
+  const bar = `sky-skel-bar ${pulse}`.trim();
   return (
-    <div aria-hidden="true" className="page-block">
-      <div className="mb-4 flex gap-2 px-1">
-        {[0, 1, 2].map((chip) => (
-          <span key={chip} className={`h-7 w-20 shrink-0 ${bar}`} />
-        ))}
-      </div>
+    <div aria-hidden="true">
       {[0, 1].map((group) => (
-        <div key={group} className="mb-6">
-          <span className={`mb-2 block h-3 w-24 ${bar}`} />
+        <section key={group} className="sky-panel">
+          <div className="sky-panel-head">
+            <span className={`${bar} w-24`} />
+          </div>
           {[0, 1].map((row) => (
-            <div key={row} className="flex items-center gap-2.5 border-b border-line-2 py-3">
-              <span className={`h-4 w-4 shrink-0 ${bar}`} />
-              <span className={`h-3 flex-1 ${bar}`} />
+            <div key={row} className="sky-row">
+              <span className={`${bar} w-5`} />
+              <span className={`${bar} flex-1`} />
             </div>
           ))}
-        </div>
+        </section>
       ))}
     </div>
   );
@@ -101,11 +95,8 @@ export function SharedView({
   const [filter, setFilter] = useState<string | null>(null);
   /** Subject whose goal chip sheet is open (GR-01); "" is the loose bucket. */
   const [openGoalChip, setOpenGoalChip] = useState<string | null>(null);
-  const goalSheetRef = useRef<HTMLDivElement>(null);
-  // The chip is not focused on a touch tap (iOS), so the opener is recorded
-  // explicitly for focus return; the fresh-open stamp guards a double tap.
-  const goalSheetReturnRef = useRef<HTMLElement | null>(null);
-  const goalSheetOpenedAt = useRef(0);
+  const [folded, setFolded] = useState(true);
+  const colorOf = useCategoryColor();
   const [noteError, setNoteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Only a successfully loaded snapshot is safe to push to the widget. */
@@ -202,43 +193,11 @@ export function SharedView({
   // sheet below is read-only, exactly like the list it replaces.
   const goalChips = useMemo(() => sharedGoalChips(goals, data.categories), [goals, data.categories]);
   const selectedGoalChip = goalChips.find((chip) => chip.categoryId === openGoalChip) ?? null;
-  // Exit presence (MO-01): this sheet previously unmounted with no exit at
-  // all. The snapshot keeps the closing sheet's content while it slides down.
-  const goalSheetPresence = usePresence(!!openGoalChip, MOTION_MS.sheet);
-  const goalSheetEntered = usePresenceEntered(goalSheetPresence.mounted);
-  const goalBackdropRef = useRef<HTMLButtonElement>(null);
   const closeGoalSheet = useCallback(() => setOpenGoalChip(null), []);
-  const goalSheetDrag = useSheetDrag(goalSheetRef, {
-    onClose: closeGoalSheet,
-    disabled: goalSheetPresence.closing,
-    backdropRef: goalBackdropRef,
-  });
+  // Keep the closing sheet's content while it slides down.
   const [shownGoalChipId, setShownGoalChipId] = useState<string | null>(null);
   if (openGoalChip !== null && openGoalChip !== shownGoalChipId) setShownGoalChipId(openGoalChip);
   const shownGoalChip = goalChips.find((chip) => chip.categoryId === shownGoalChipId) ?? selectedGoalChip;
-  // Keyed on the live target, not the exit snapshot: selectedGoalChip is
-  // null as soon as closing starts, so the trap releases (and focus returns
-  // to the chip) instead of staying armed on the shown content after unmount.
-  useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef, goalSheetReturnRef);
-
-  useEffect(() => {
-    if (!selectedGoalChip) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenGoalChip(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [selectedGoalChip]);
-
-  // A task page opened while the goal sheet is up paints under the portalled
-  // sheet (the sheet lives above #root): close the sheet on task navigation.
-  useEffect(() => {
-    const onHash = () => {
-      if (window.location.hash.startsWith("#/task/")) setOpenGoalChip(null);
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
 
   const notes = useMemo(() => sharedNotesFor(data.notes, other), [data.notes, other]);
   const openCount = dayTasks.filter((task) => !task.done).length;
@@ -307,96 +266,92 @@ export function SharedView({
     />
   );
 
+  // The week strip reads the paired planner's tasks through the same tile helper as home.
+  const calTasks = useMemo(
+    () =>
+      data.tasks.map((t) => ({
+        ...t,
+        done: Boolean(t.done),
+        order: t.order ?? 0,
+        createdAt: typeof t.createdAt === "string" ? t.createdAt : "",
+        categoryId: t.categoryId ?? null,
+      })) as unknown as Task[],
+    [data.tasks],
+  );
+  const calCategories = useMemo(
+    () => data.categories.filter(isSharedCategory).map((c) => ({ ...c, order: c.order ?? 0 })) as unknown as Category[],
+    [data.categories],
+  );
+  const gesture = useCalendarGesture({ selected: date, folded, onSelect: moveDate, onFolded: setFolded });
+  const day = fromISODate(date);
+  const weekday = day.toLocaleDateString(undefined, { weekday: "long" });
+  const month = day.toLocaleDateString(undefined, { month: "long" }).toUpperCase();
+  const toneOf = (color?: string | null) => colorOf(color ?? "#888888");
+
   return (
-    <div className="flex flex-1 flex-col">
-      <div className="px-3 pt-[calc(8px+var(--safe-top))] md:px-6 lg:px-8">
-        <div className="flex flex-col gap-2 lg:sticky lg:top-6">
-          <header className="flex items-center justify-between gap-3 px-1 lg:contents">
-            <div className="min-w-0 lg:hidden">
-              <h1 className="truncate text-[20px] font-bold leading-tight tracking-tight">
-                {formatDayTitle(date)}
-              </h1>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-                {date === today ? `${profileLabel(other)}'s day · Today` : `${profileLabel(other)}'s day`}
-              </div>
+    <div className="sky-frame sky-shared">
+      <div className="sky-swipe-zone" {...gesture.handlers}>
+        <header className="sky-planner-header">
+          <div className="sky-date-block">
+            <div className="sky-date-row">
+              <span className="sky-dots sky-day-number">{day.getDate()}</span>
+              <span className="sky-date-labels">
+                <span className="sky-weekday">{weekday}</span>
+                <span className="sky-type sky-muted">
+                  {month} · {profileLabel(other)}
+                </span>
+              </span>
             </div>
-            <div className="relative flex shrink-0 items-center gap-2 lg:fixed lg:right-6 lg:top-5 lg:z-30">
-              <ProfileSwitcher value={other} onChange={onProfile} />
-              <button
-                onClick={() => void load()}
-                disabled={busy || saving}
-                aria-label="Refresh shared view"
-                title="Refresh"
-                className="day-press flex h-11 w-11 items-center justify-center text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
-              >
-                <RefreshCw size={18} />
-              </button>
-            </div>
-          </header>
-
-          {/* At lg the header cluster is fixed; keep it off the date nav. */}
-          <div aria-hidden className="hidden lg:block lg:h-14" />
-
-          <div className="flex items-center gap-1 px-1">
-            <button
-              onClick={() => moveDate(addDays(date, -1))}
-              aria-label="Previous day"
-              className="day-press flex h-11 w-11 items-center justify-center text-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <span className="min-w-0 flex-1 truncate text-center text-[13px] text-muted">
-              {formatDayTitle(date)}
-            </span>
-            <button
-              onClick={() => moveDate(addDays(date, 1))}
-              aria-label="Next day"
-              className="day-press flex h-11 w-11 items-center justify-center text-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <ChevronRight size={18} />
-            </button>
           </div>
-        </div>
+          <div className="sky-header-actions">
+            <ProfileSwitcher value={other} onChange={onProfile} className="sky-profile-switch" />
+            <SkyRound label="Refresh shared view" onClick={() => void load()}>
+              <span className={busy ? "sky-spin" : undefined} style={{ display: "flex", opacity: busy || saving ? 0.5 : 1 }}>
+                <SyncIcon />
+              </span>
+            </SkyRound>
+          </div>
+        </header>
+        <SkyCalendar
+          selected={date}
+          today={today}
+          tasks={calTasks}
+          categories={calCategories}
+          folded={folded}
+          onFolded={setFolded}
+          onSelect={moveDate}
+          gesture={gesture}
+        />
       </div>
 
-      <div className="sheet mt-2 flex-1">
-        <div
-          aria-busy={busy}
-          className="mx-auto w-full max-w-[560px] px-3 pb-[max(24px,var(--safe-bottom))] pt-3 md:px-6 lg:max-w-[1200px] lg:px-8"
-        >
+      <div className="sky-window">
+        <SkyLayer />
+        <div className="sky-scroll" aria-busy={busy}>
           {!configured && (
-            <p role="status" className="page-block mb-4 text-[12px] text-muted">
+            <p role="status" className="sky-type sky-muted sky-shared-note">
               Connect a hub in Settings to see {profileLabel(other)}'s planner and leave notes.
             </p>
           )}
-          {/* The composer is hidden by an error or a missing hub, so its inline
-              note error needs a home outside that branch too. */}
           {noteError && (error || !configured) && (
-            <p role="status" className="page-block mb-4 px-1 text-[12px] leading-snug text-rose">
+            <p role="status" className="sky-type sky-shared-note">
               {noteError}
             </p>
           )}
           {error && (
-            <div
-              role="alert"
-              className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-2 px-1 pb-3"
-            >
-              <AlertCircle size={16} aria-hidden className="shrink-0 text-rose" />
-              <span className="min-w-0 flex-1 text-[12px] leading-snug text-rose">
-                Couldn't reach {profileLabel(other)}'s planner. {error}
-              </span>
-              <button
-                onClick={() => void load()}
-                disabled={busy || saving}
-                className="ui-press min-h-11 shrink-0 px-1 text-[12px] font-semibold text-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
-              >
-                Try again
-              </button>
-            </div>
+            <section role="alert" className="sky-panel sky-shared-error">
+              <div className="sky-panel-head">
+                <span className="sky-shared-error-text">
+                  Couldn't reach {profileLabel(other)}'s planner. {error}
+                </span>
+                <button type="button" className="sky-chip" onClick={() => void load()} disabled={busy || saving}>
+                  Try again
+                </button>
+              </div>
+            </section>
           )}
 
-          <div className="page-block mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
-            <span role="status" aria-live="polite" className="text-[12px] text-muted">
+          <div className="sky-shared-status">
+            <span role="status" aria-live="polite" className="sky-type sky-muted">
               {loading
                 ? `Loading ${profileLabel(other)}'s planner…`
                 : error
@@ -404,151 +359,113 @@ export function SharedView({
                   : dayTasks.length === 0
                     ? "No tasks"
                     : `${openCount} open · ${doneCount} done`}
+              {refreshing ? " · Refreshing…" : ""}
             </span>
-            {/* A refresh only adds this quiet inline hint: the existing tasks,
-                notes and composer stay mounted, so focus and caret survive. */}
-            {refreshing && (
-              <span className={`inline-flex items-center gap-1 text-[11px] text-muted ${pulse}`}>
-                <RefreshCw size={11} aria-hidden /> Refreshing…
-              </span>
-            )}
-            <span className="text-[11px] uppercase tracking-wider text-muted">Read only</span>
+            <span className="sky-type sky-muted">Read only</span>
           </div>
 
           {loading ? (
             <SharedSkeleton pulse={pulse} />
           ) : error || !configured ? null : isEmpty ? (
-            <div className="page-block sheet-card px-4 py-5 text-center">
-              <p className="text-[14px] font-semibold text-ink">Nothing shared yet</p>
-              <p className="mt-1 text-[12px] leading-relaxed text-muted">
+            <section className="sky-panel sky-shared-empty">
+              <p style={{ fontSize: 17, fontWeight: 500 }}>Nothing shared yet</p>
+              <p className="sky-type sky-muted" style={{ marginTop: 4, lineHeight: 1.5 }}>
                 When they share tasks, goals and notes, they'll appear here.
               </p>
               {composer}
-            </div>
+            </section>
           ) : (
             <>
               {data.categories.length > 0 && (
-                <div className="page-block mb-4 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 no-scrollbar sm:mx-0 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0 sm:pb-0">
-                  <button
-                    onClick={() => setFilter(null)}
-                    aria-pressed={filter === null}
-                    className={`ui-press min-h-11 shrink-0 whitespace-nowrap px-2 text-[12px] focus-visible:ring-2 focus-visible:ring-accent ${
-                      filter === null ? "text-accent" : "text-muted"
-                    }`}
-                  >
+                <div className="sky-chip-row">
+                  <button type="button" className="sky-chip" data-on={filter === null} aria-pressed={filter === null} onClick={() => setFilter(null)}>
                     All
                   </button>
                   {data.categories.map((category) => (
                     <button
                       key={category.id}
-                      onClick={() => setFilter(filter === category.id ? null : category.id)}
+                      type="button"
+                      className="sky-chip"
+                      data-on={filter === category.id}
                       aria-pressed={filter === category.id}
                       disabled={!isSharedCategory(category)}
-                      className={`ui-press inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-[12px] focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 ${
-                        filter === category.id ? "text-accent" : "text-muted"
-                      }`}
+                      onClick={() => setFilter(filter === category.id ? null : category.id)}
                     >
-                      <span
-                        aria-hidden
-                        className="h-[7px] w-[7px] shrink-0 rounded-full"
-                        style={{ backgroundColor: catColor(category.color ?? "#888") }}
-                      />
+                      <span style={{ width: 7, height: 7, borderRadius: "50%", background: toneOf(category.color) }} />
                       {category.name}
                     </button>
                   ))}
                 </div>
               )}
 
-              {/* Keyed by the day and the filter: a date step or a tab switch
-                  fades the list in on the fast token instead of swapping it
-                  abruptly (MO-01). */}
-              <section key={`${date}:${filter ?? "all"}`} className="animate-fade mb-6">
-                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Tasks
-                </h2>
-                {visibleSections.length === 0 ? (
-                  <p className="px-1 py-4 text-[13px] text-muted">Nothing planned for this day.</p>
-                ) : (
-                  visibleSections.map((section) => (
-                    <div key={section.category?.id ?? "inbox"} className="mb-3">
-                      <div className="flex items-center gap-2 px-1 py-1.5">
-                        {section.category && (
-                          <span
-                            aria-hidden
-                            className="h-[7px] w-[7px] shrink-0 rounded-full"
-                            style={{ backgroundColor: catColor(section.category.color ?? "#888") }}
+              {visibleSections.length === 0 ? (
+                <section className="sky-panel">
+                  <div className="sky-panel-head">
+                    <span className="sky-type sky-muted">Nothing planned for this day.</span>
+                  </div>
+                </section>
+              ) : (
+                visibleSections.map((section, index) => {
+                  const left = section.tasks.filter((t) => !t.done).length;
+                  const tone = section.category ? toneOf(section.category.color) : "var(--ui-sub)";
+                  return (
+                    <section key={`${date}:${section.category?.id ?? "inbox"}`} className="sky-panel sky-subject-panel" aria-label={section.category?.name ?? "Inbox"}>
+                      <div className="sky-panel-head">
+                        <span className="sky-subject-open" style={{ cursor: "default" }}>
+                          <SkySubjectIcon
+                            path={subjectIcon(section.category ? { id: section.category.id, icon: typeof section.category.icon === "string" ? section.category.icon : undefined } : null, index)}
+                            color={tone}
                           />
-                        )}
-                        <span className="min-w-0 flex-1 truncate text-[13px] text-muted">
-                          {section.category?.name ?? "Inbox"}
+                          <span className="sky-subject-name">{section.category?.name ?? "Inbox"}</span>
                         </span>
-                        <span className="shrink-0 text-[11px] tabular-nums text-muted">
-                          {section.tasks.filter((t) => !t.done).length}/{section.tasks.length}
+                        <span className="sky-pips" aria-hidden="true">
+                          {section.tasks.map((t) => (
+                            <span key={t.id} style={{ background: t.done ? tone : "var(--ui-line)" }} />
+                          ))}
                         </span>
+                        <span className="sky-type sky-muted sky-left">{left ? `${left} left` : ""}</span>
                       </div>
                       {section.tasks.map((task) => (
-                        <div
-                          key={task.id}
-                          className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"
-                        >
-                          <span className="flex h-11 w-6 shrink-0 items-center justify-center">
-                            <TaskMark done={Boolean(task.done)} size={18} />
+                        <div key={task.id} className="sky-row">
+                          <span className="sky-check" data-on={Boolean(task.done)} aria-hidden="true">
+                            {task.done ? <CheckIcon /> : null}
                           </span>
-                          <span
-                            className={`min-w-0 flex-1 truncate text-[14.5px] leading-snug ${
-                              task.done ? "text-faint line-through" : "text-ink"
-                            }`}
-                          >
+                          <span className="sky-title sky-task-title" data-done={Boolean(task.done)}>
                             {task.title}
                           </span>
-                          {task.time && (
-                            <span className="shrink-0 text-[12px] tabular-nums text-muted">{task.time}</span>
-                          )}
+                          {task.time ? <span className="sky-type sky-muted sky-task-meta">{task.time}</span> : null}
                         </div>
                       ))}
-                    </div>
-                  ))
-                )}
-              </section>
+                    </section>
+                  );
+                })
+              )}
 
-              <section className="page-block mb-6">
-                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Goals
-                </h2>
+              <section className="sky-panel" aria-label="Goals">
+                <div className="sky-panel-head">
+                  <span className="sky-type" style={{ flex: 1 }}>Goals</span>
+                </div>
                 {goalChips.length === 0 ? (
-                  <p className="px-1 py-4 text-[13px] text-muted">No goals to show.</p>
+                  <div className="sky-row">
+                    <span className="sky-type sky-muted">No goals to show.</span>
+                  </div>
                 ) : (
-                  <div className="flex flex-wrap items-center gap-1 px-1" data-goal-chips>
+                  <div className="sky-chip-wrap" data-goal-chips>
                     {goalChips.map((chip) => {
                       const chipCategory = data.categories.find((c) => c.id === chip.categoryId);
                       return (
                         <button
                           key={chip.categoryId || "goals"}
                           type="button"
+                          className="sky-chip"
                           aria-haspopup="dialog"
                           aria-label={`Open goals: ${chip.name}, ${chip.done} of ${chip.total} done`}
-                          onClick={(e) => {
-                            goalSheetReturnRef.current = e.currentTarget;
-                            goalSheetOpenedAt.current = Date.now();
-                            setOpenGoalChip(chip.categoryId);
-                          }}
-                          className="day-press animate-fade flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1 focus-visible:ring-2 focus-visible:ring-accent"
+                          onClick={() => setOpenGoalChip(chip.categoryId)}
                         >
-                          <span className="goal-chip-pill flex items-center gap-1.5 px-2.5 text-[12px]">
-                            {chipCategory && (
-                              <span
-                                aria-hidden
-                                className="h-[7px] w-[7px] shrink-0 rounded-full"
-                                style={{ backgroundColor: catColor(chipCategory.color ?? "#888") }}
-                              />
-                            )}
-                            <span className="max-w-[9rem] truncate font-medium text-ink">{chip.name}</span>
-                            {chip.total > 0 && chip.done === chip.total && (
-                              <Check size={13} strokeWidth={2.5} aria-hidden className="shrink-0 text-accent" />
-                            )}
-                            <span className="shrink-0 tabular-nums text-faint">
-                              {chip.done}/{chip.total}
-                            </span>
+                          {chipCategory && <span style={{ width: 7, height: 7, borderRadius: "50%", background: toneOf(chipCategory.color) }} />}
+                          <span style={{ maxWidth: "9rem", overflow: "hidden", textOverflow: "ellipsis" }}>{chip.name}</span>
+                          <span className="sky-type sky-muted">
+                            {chip.done}/{chip.total}
                           </span>
                         </button>
                       );
@@ -557,23 +474,22 @@ export function SharedView({
                 )}
               </section>
 
-              <section className="page-block mb-8">
-                <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Notes
-                </h2>
+              <section className="sky-panel" aria-label="Notes">
+                <div className="sky-panel-head">
+                  <span className="sky-type" style={{ flex: 1 }}>Notes</span>
+                </div>
                 {notes.length === 0 ? (
-                  <p className="px-1 py-3 text-[13px] text-muted">No notes yet. Leave one below.</p>
+                  <div className="sky-row">
+                    <span className="sky-type sky-muted">No notes yet. Leave one below.</span>
+                  </div>
                 ) : (
                   notes.map((note) => (
-                    <div key={note.id} className="border-b border-line-2 px-1 py-2.5">
-                      <div className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-ink">
-                        {note.text}
-                      </div>
-                      <div className="mt-1 text-[11px] text-muted">From {noteAuthorLabel(note.author)}</div>
+                    <div key={note.id} className="sky-note-line">
+                      <div className="sky-note-text">{note.text}</div>
+                      <div className="sky-type sky-muted">From {noteAuthorLabel(note.author)}</div>
                     </div>
                   ))
                 )}
-                {/* Only write in this read-only view: a note, through the shared composer. */}
                 {composer}
               </section>
             </>
@@ -581,91 +497,26 @@ export function SharedView({
         </div>
       </div>
 
-      {/* Read-only goal sheet (GR-01): a subject's shared goals behind its chip. */}
-      {goalSheetPresence.mounted &&
-        shownGoalChip &&
-        createPortal(
-          <div
-            className={`fixed inset-0 z-[70] flex items-end justify-center md:items-center ${
-              goalSheetPresence.closing ? "pointer-events-none" : ""
-            }`}
-          >
-            <button
-              ref={goalBackdropRef}
-              aria-label="Close goals"
-              data-inline-add-keep-tap
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => {
-                // A double-tap on the chip: the second tap lands here while
-                // the sheet is still animating in. Close stays immediate.
-                if (sheetTapIgnored(goalSheetOpenedAt.current, Date.now())) return;
-                setOpenGoalChip(null);
-              }}
-              className={`panel-backdrop absolute inset-0 cursor-default bg-scrim ${goalSheetPresence.closing ? "is-closing" : goalSheetEntered ? "" : "is-pre"}`}
-            />
-            <div
-              ref={goalSheetRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Goals: ${shownGoalChip.name}`}
-              tabIndex={-1}
-              data-goal-sheet
-              onPointerDownCapture={(e) => {
-                if (!sheetTapIgnored(goalSheetOpenedAt.current, Date.now())) return;
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              onClickCapture={(e) => {
-                if (!sheetTapIgnored(goalSheetOpenedAt.current, Date.now())) return;
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              className={`panel-sheet goal-sheet relative flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden bg-canvas ${goalSheetPresence.closing ? "is-closing" : goalSheetEntered ? "" : "is-pre"}`}
-            >
-              {/* The grabber and header stay pinned; only the goal list scrolls,
-                  so a scrolled sheet can still be dragged down to dismiss. */}
-              <div aria-hidden className="sheet-drag-handle" {...goalSheetDrag}>
-                <span className="sheet-drag-pill" />
-              </div>
-              <div className="mb-2 flex shrink-0 items-center gap-2 px-5 pb-1 pt-[calc(14px+var(--safe-top))] md:pt-5">
-                <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">
-                  {shownGoalChip.name}
-                </h2>
-                <span className="shrink-0 text-[12px] tabular-nums text-faint">
-                  {shownGoalChip.done}/{shownGoalChip.total}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Close goals"
-                  onClick={() => setOpenGoalChip(null)}
-                  className="day-press flex min-h-11 shrink-0 items-center px-2 text-[13px] text-muted hover:text-ink"
-                >
-                  Close
-                </button>
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] md:pb-5">
-                {shownGoalChip.goals.map((goal) => (
-                  <div
-                    key={goal.id}
-                    className="flex min-h-11 items-center gap-2.5 border-b border-line-2 px-1"
-                  >
-                    <span className="flex h-11 w-6 shrink-0 items-center justify-center">
-                      <TaskMark done={Boolean(goal.achievedAt)} size={18} />
-                    </span>
-                    <span
-                      className={`min-w-0 flex-1 break-words text-[14px] ${
-                        goal.achievedAt ? "text-faint line-through" : "text-ink"
-                      }`}
-                    >
-                      {sharedGoalLabel(goal)}
-                    </span>
-                  </div>
-                ))}
-              </div>
+      {/* Read-only goal sheet: a subject's shared goals behind its chip. */}
+      <SkySheet open={!!selectedGoalChip} onClose={closeGoalSheet} label={shownGoalChip ? `Goals: ${shownGoalChip.name}` : "Goals"} title={shownGoalChip?.name ?? ""}>
+        {shownGoalChip && (
+          <div data-goal-sheet>
+            <div className="sky-type sky-muted" style={{ padding: "0 4px 8px" }}>
+              {shownGoalChip.done}/{shownGoalChip.total} done
             </div>
-          </div>,
-          document.body,
+            {shownGoalChip.goals.map((goal) => (
+              <div key={goal.id} className="sky-row" style={{ padding: "0 4px" }}>
+                <span className="sky-check" data-on={Boolean(goal.achievedAt)} aria-hidden="true">
+                  {goal.achievedAt ? <CheckIcon /> : null}
+                </span>
+                <span className="sky-title" data-done={Boolean(goal.achievedAt)} style={{ minHeight: 0, padding: "12px 0" }}>
+                  {sharedGoalLabel(goal)}
+                </span>
+              </div>
+            ))}
+          </div>
         )}
+      </SkySheet>
     </div>
   );
 }

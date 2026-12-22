@@ -288,9 +288,7 @@ export function AppShell() {
   return (
     <div className="app-viewport" inert={onTask}>
       {profile === other ? (
-        <div className="sky-frame sky-shared-frame">
-          <SharedView self={self} draft={noteDraft} onDraft={setNoteDraft} onProfile={setProfile} />
-        </div>
+        <SharedView self={self} draft={noteDraft} onDraft={setNoteDraft} onProfile={setProfile} />
       ) : (
         <SkyPlanner
           selected={selected}

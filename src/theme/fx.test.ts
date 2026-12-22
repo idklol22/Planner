@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { THEME_LIST } from "./themes";
 
 /** `data-style` is the structural axis; the legacy fx/glass/scene switch still governs the 15 legacy themes. */
 describe("theme + style switch", () => {
@@ -24,28 +23,6 @@ describe("theme + style switch", () => {
     expect(root.dataset).toMatchObject({ theme: "wabi", style: "morning", fx: "0", scene: "0", layout: "flat", sky: "morning" });
   });
 
-  it("with fx off every legacy theme is flat and sceneless, even those that default to glass", async () => {
-    const s = await import("./store");
-    for (const t of THEME_LIST) {
-      s.setTheme(t.id);
-      expect(root.dataset.style, t.id).toBe("legacy");
-      expect(root.dataset.layout, t.id).toBe("flat");
-      expect(root.dataset.scene, t.id).toBe("0");
-      expect(root.dataset.sky, t.id).toBe("none");
-    }
-  });
-
-  it("with fx on, legacy scene themes get their scene and glass themes their tiles", async () => {
-    const s = await import("./store");
-    s.setFx(true);
-    s.setTheme("midnight");
-    expect(root.dataset).toMatchObject({ style: "legacy", fx: "1", scene: "1", layout: "tiles" });
-    s.setTheme("contrast");
-    expect(root.dataset).toMatchObject({ scene: "0", layout: "flat" });
-    s.setTheme("wabi");
-    expect(root.dataset).toMatchObject({ scene: "0", layout: "flat" });
-  });
-
   it("Sky styles ignore fx and scenes, and carry their sky key", async () => {
     const s = await import("./store");
     s.setFx(true);
@@ -63,14 +40,5 @@ describe("theme + style switch", () => {
       seen.push(root.dataset.style);
     }
     expect(seen).toEqual(["noon", "dusk", "night", "paper", "glyph", "morning", "noon"]);
-  });
-
-  it("selecting a legacy theme stores both the theme and the legacy style", async () => {
-    const s = await import("./store");
-    s.setStyle("dusk");
-    s.setTheme("blue");
-    expect(mem.get("planner.theme")).toBe("blue");
-    expect(mem.get("planner.style")).toBe("legacy");
-    expect(root.dataset).toMatchObject({ theme: "blue", style: "legacy", sky: "none" });
   });
 });

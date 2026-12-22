@@ -33,8 +33,8 @@ export function loadTheme(): ThemeId {
 
 export function loadStyle(): StyleKind {
   const v = read(STYLE_KEY);
-  if (v === "legacy" || isStyleId(v)) return v;
-  return DEFAULT_STYLE;
+  // "legacy" (the old colour themes) is no longer offered: a stored one falls back to the default.
+  return isStyleId(v) ? v : DEFAULT_STYLE;
 }
 
 export function glassFor(id: ThemeId): boolean {

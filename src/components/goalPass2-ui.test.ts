@@ -21,22 +21,6 @@ describe("goal pass 2 UI: overlays and focus", () => {
     expect(goals).toContain('window.addEventListener("hashchange", onHash);');
   });
 
-  it("closes the shared goal sheet on task navigation", async () => {
-    const shared = await source("./SharedView.tsx");
-    expect(shared).toContain('window.addEventListener("hashchange", onHash);');
-    const block = /const onHash = \(\) => \{([\s\S]*?)\};/.exec(shared)?.[1] ?? "";
-    expect(block).toContain('startsWith("#/task/")');
-    expect(block).toContain("setOpenGoalChip(null)");
-  });
-
-  it("keeps the shared goal sheet's header visible while its list scrolls", async () => {
-    const shared = await source("./SharedView.tsx");
-    expect(shared).toContain(
-      "panel-sheet goal-sheet relative flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden",
-    );
-    expect(shared).toContain("min-h-0 flex-1 overflow-y-auto overscroll-contain px-5");
-  });
-
   it("runs the rename focus after the dialog and popover focus effects", async () => {
     const goals = await source("./CategoryGoals.tsx");
     const popover = goals.indexOf("useDialogFocus(chipPopOpen");

@@ -64,7 +64,15 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
+  overflow: clip;
   overscroll-behavior: none;
+}
+/* Fixed frame: iOS WebKit otherwise lets the layout viewport pan sideways. */
+html,
+body {
+  position: fixed;
+  inset: 0;
+  max-width: 100vw;
 }
 
 body {
@@ -72,7 +80,6 @@ body {
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
 }
 

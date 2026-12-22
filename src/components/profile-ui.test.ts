@@ -84,12 +84,11 @@ describe("shared view states", () => {
     expect(s).toContain("function SharedSkeleton(");
     expect(s).toContain("{loading ? (");
     expect(s).toContain("<SharedSkeleton pulse={pulse} />");
-    expect(s).toContain("bg-[var(--hover)]");
+    expect(s).toContain("sky-skel-bar");
     expect(s).toContain('aria-hidden="true"');
     expect(s).toContain("aria-busy={busy}");
     expect(s).toContain("`Loading ${profileLabel(other)}'s planner…`");
-    expect(s).toContain("refreshing && (");
-    expect(s).toContain("Refreshing…");
+    expect(s).toContain('refreshing ? " · Refreshing…" : ""');
     // A refresh never replaces the tree: only `loading` shows the skeleton.
     expect(s).toContain("const [refreshing, setRefreshing] = useState(false);");
     expect(s).toContain("if (loadedOnce.current) setRefreshing(true);");
@@ -108,24 +107,18 @@ describe("shared view states", () => {
 
   it("keeps chips, task groups and notes usable on a narrow screen", async () => {
     const s = await shared();
-    expect(s).toContain("overflow-x-auto");
-    expect(s).toContain("no-scrollbar");
-    expect(s).toContain("sm:flex-wrap");
-    expect(s).toContain("sm:overflow-visible");
-    expect(s).toContain("shrink-0 whitespace-nowrap");
-    expect(s).toContain("min-w-0 flex-1 truncate");
-    expect(s).toContain("whitespace-pre-wrap break-words");
+    expect(s).toContain("sky-chip-row");
+    expect(s).toContain("sky-chip-wrap");
+    expect(s).toContain("sky-note-text");
   });
 
   it("stays read only and uses contrast-safe row dividers", async () => {
     const s = await shared();
     expect(s).toContain("Read only");
-    expect(s.match(/<TaskMark/g) ?? []).toHaveLength(2); // tasks and goals
+    expect(s.match(/className="sky-check"/g) ?? []).toHaveLength(2); // tasks and goals
     for (const forbidden of ['type="checkbox"', "draggable", "onDrag", "useStore", "actions."]) {
       expect(s).not.toContain(forbidden);
     }
-    expect(s.match(/border-b border-line-2/g) ?? []).toHaveLength(5); // error + skeleton + tasks + goals + notes
-    expect(s).not.toContain("border-b border-line ");
   });
 });
 
@@ -184,8 +177,8 @@ describe("round-1 audit guards", () => {
     expect(s).toContain("const today = useTodayTick();");
     expect(s).toContain("rolledDate(followToday.current, current, today)");
     expect(s).toContain("followToday.current = next === today;");
-    expect(s).toContain("moveDate(addDays(date, -1))");
-    expect(s).toContain("moveDate(addDays(date, 1))");
+    // Days move by swiping the week strip (no arrow buttons).
+    expect(s).toContain("useCalendarGesture({ selected: date, folded, onSelect: moveDate");
   });
 
   it("re-pushes the self widget when the day changes", async () => {
@@ -205,9 +198,6 @@ describe("round-1 audit guards", () => {
     expect(v).toContain("useMenuKeyboard(listMenu, listPopover, listButton, setListMenu)");
     expect(v).toContain("useMenuKeyboard(menu, popover, nameButton, setMenu)");
     expect(v.match(/data-popup-open="true"/g) ?? []).toHaveLength(3);
-    expect(v).toContain("lg:h-14");
-    const s = await shared();
-    expect(s).toContain("lg:h-14");
   });
 
   it("ignores modified arrow keys on the profile circles", async () => {

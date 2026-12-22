@@ -1,6 +1,11 @@
 /* Sky design primitives. Used by the rebuilt planner surfaces (stages 1+).
    Only layout roles from --ui-* and the active theme's colour roles; no hard-coded theme colours. */
 
+:root {
+  /* Space under the sky window: clears the home indicator / rounded screen corners
+     and lifts the Notes tab (about 5-6% of the screen height). */
+  --sky-gap: max(calc(var(--safe-bottom) + 18px), 40px);
+}
 .sky-frame {
   position: relative;
   display: flex;
@@ -12,7 +17,7 @@
   background: var(--ui-frame);
   color: var(--ui-ink);
   font-family: var(--font-sans);
-  padding-bottom: 10px;
+  padding-bottom: var(--sky-gap);
   box-sizing: border-box;
 }
 
@@ -274,13 +279,13 @@
   z-index: 6;
   background: var(--ui-frame);
   border-radius: 28px 0 0 0;
-  padding: 8px 10px 10px 8px;
+  padding: 8px 10px var(--sky-gap) 8px;
 }
 .sky-dock::before {
   content: "";
   position: absolute;
   left: -20px;
-  bottom: 10px;
+  bottom: var(--sky-gap);
   width: 20px;
   height: 20px;
   background: radial-gradient(circle at 0 0, transparent 19.5px, var(--ui-frame) 20px);
@@ -625,51 +630,109 @@ mark.sky-mark {
   padding: 0 8px 0 16px;
 }
 
-/* ── Shared profile view ──────────────────────────────────────────────────── */
-.sky-shared-frame {
-  overflow-y: auto;
-  overscroll-behavior: contain;
+/* ── Shared profile view (SJ <-> SA) ─────────────────────────────────────── */
+.sky-shared-note {
+  margin: 0 16px 10px;
+  line-height: 1.5;
 }
-.sky-shared-frame .sheet {
-  margin: 8px 8px 10px;
-  border-radius: 28px;
-  border: 1px solid var(--ui-panel-border);
-  background: var(--ui-panel);
-  color: var(--ui-ink);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-}
-.sky-shared-frame h1 {
-  font-size: 26px;
-  font-weight: 400;
-  letter-spacing: -0.3px;
-}
-.sky-shared-frame h2 {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ui-sub);
-}
-.sky-shared-frame .border-b {
-  border-bottom: 1px dotted var(--ui-line);
-}
-.sky-shared-frame .goal-chip-pill {
-  display: inline-flex;
+.sky-shared-status {
+  display: flex;
   align-items: center;
-  min-height: 36px;
-  border-radius: 12px;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 16px 10px;
+}
+.sky-shared-error-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  padding: 10px 0;
+}
+.sky-shared-empty {
+  padding: 16px;
+}
+.sky-chip-row {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
+}
+.sky-chip-row::-webkit-scrollbar {
+  display: none;
+}
+.sky-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 12px 14px;
+}
+.sky-chip[disabled] {
+  opacity: 0.4;
+}
+.sky-note-line {
+  padding: 12px 16px;
+  border-top: 1px dotted var(--ui-line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sky-note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.sky-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 16px 12px;
+  border-top: 1px dotted var(--ui-line);
+}
+.sky-composer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sky-skel-bar {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--ui-line);
+}
+.sky-shared .sky-profile-switch {
+  display: flex;
+  gap: 4px;
+  margin-right: 4px;
+}
+/* SJ / SA switch: same 38px rounded squares as the other header buttons. */
+.sky-profile-switch [data-profile-circle] {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 13px;
+  padding: 0;
+}
+.sky-profile-switch .profile-dot {
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
   border: 1px solid var(--ui-panel-border);
-  background: var(--ui-panel);
-  color: var(--ui-ink);
-  padding: 0 12px;
+  background: color-mix(in srgb, var(--ui-frame) 82%, var(--ui-ink));
+  color: var(--ui-sub);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
-.sky-shared-frame button {
-  color: var(--ui-ink);
-}
-.sky-shared-frame .text-accent {
-  color: var(--ui-ink);
+.sky-profile-switch .profile-dot.is-active {
+  background: var(--ui-ink);
+  color: var(--ui-on);
+  border-color: transparent;
 }
 
 /* ── Legacy pages inside a Sky page ───────────────────────────────────────── */
@@ -868,7 +931,7 @@ mark.sky-mark {
 .sky-task-window {
   flex: 1;
   min-height: 0;
-  margin: 0 0 10px;
+  margin: 0 0 var(--sky-gap);
 }
 .sky-task-scroll {
   position: absolute;
@@ -1135,7 +1198,7 @@ mark.sky-mark {
   flex-direction: column;
   background: var(--ui-frame);
   color: var(--ui-ink);
-  padding-bottom: 10px;
+  padding-bottom: var(--sky-gap);
   clip-path: circle(0 at 88% 95%);
   transition: clip-path 0.45s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -1651,7 +1714,7 @@ mark.sky-mark {
   position: relative;
   flex: 1;
   min-height: 0;
-  margin-bottom: 10px;
+  margin-bottom: var(--sky-gap);
   border-radius: var(--ui-window-radius);
   overflow: hidden;
   background: var(--ui-window);
@@ -1786,4 +1849,166 @@ html[data-style="glyph"] .sky-sky {
   --ui-line: rgba(255, 255, 255, 0.18);
   --ui-panel-border: rgba(255, 255, 255, 0.14);
   color: var(--ui-ink);
+}
+
+.sky-swipe-zone {
+  flex: none;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Unfinished marks must stay visible on the light selected day. */
+.sky-day[data-sel="true"] .sky-marks span[data-done="false"] {
+  background: color-mix(in srgb, var(--ui-on) 35%, transparent) !important;
+}
+
+/* Read-only rows (shared view) use spans for titles: centre them like the buttons on home. */
+.sky-row > span.sky-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── Menu pages (Subjects, Habits, Archive, Settings): one Sky treatment, no leftovers ───────── */
+.sky-legacy-content .pg-card,
+.sky-legacy-content .pg-list,
+.sky-legacy-content .pg-field {
+  box-shadow: none;
+  border-radius: var(--ui-panel-radius);
+}
+.sky-legacy-content .pg-card {
+  padding: 16px;
+}
+.sky-legacy-content .pg-field:focus-within {
+  box-shadow: none;
+  border-color: color-mix(in srgb, var(--ui-ink) 55%, transparent);
+}
+/* Card heading: icon in the black rounded box, title like a subject name, description quiet. */
+.sky-legacy-content .pg-card > div:first-child > .rounded-xl,
+.sky-legacy-content .pg-card .bg-accent\/15 {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--ui-ink);
+  flex: none;
+}
+.sky-legacy-content h3 {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ui-ink);
+}
+.sky-legacy-content .pg-card p.text-muted,
+.sky-legacy-content .pg-card .text-muted,
+.sky-legacy-content .text-faint {
+  color: var(--ui-sub);
+}
+.sky-legacy-content .text-ink {
+  color: var(--ui-ink);
+}
+/* Fields: transparent with a dotted underline (the same line the rows use). */
+.sky-legacy-content .pg-card .ui-input input,
+.sky-legacy-content .pg-card input:not([type="checkbox"]):not([type="radio"]):not([type="time"]) {
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px dotted var(--ui-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-ink);
+}
+.sky-legacy-content .pg-card .ui-input input:focus,
+.sky-legacy-content .pg-card input:focus {
+  box-shadow: none;
+  border-bottom-color: var(--ui-ink);
+  outline: none;
+}
+.sky-legacy-content .pg-card .ui-input-line {
+  display: none;
+}
+/* Selects and time inputs look like the chips. */
+.sky-legacy-content .pg-card select,
+.sky-legacy-content .pg-card input[type="time"] {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-panel-border);
+  background: color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  color: var(--ui-ink);
+  font-size: 14px;
+}
+/* Buttons: chips; the primary action is the inverted pill. */
+.sky-legacy-content .pg-card button.ui-press,
+.sky-legacy-content .pg-list button.ui-press,
+.sky-legacy-content .page-block button.ui-press {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-panel-border);
+  background: color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  color: var(--ui-ink);
+  font-size: 14px;
+  font-weight: 400;
+}
+.sky-legacy-content .pg-card button.ui-press.text-accent,
+.sky-legacy-content .pg-list button.ui-press.text-accent,
+.sky-legacy-content .page-block button.ui-press.text-accent {
+  background: var(--ui-ink);
+  border-color: transparent;
+  color: var(--ui-on);
+  font-weight: 500;
+}
+.sky-legacy-content .pg-card button.ui-press.text-rose,
+.sky-legacy-content .pg-list button.ui-press.text-rose {
+  background: transparent;
+  color: var(--ui-sub);
+}
+.sky-legacy-content .pg-primary {
+  border-radius: 14px;
+  background: var(--ui-ink);
+  color: var(--ui-on);
+}
+.sky-legacy-content .pg-primary * {
+  color: inherit;
+}
+/* Switches */
+.sky-legacy-content [role="switch"] {
+  background: var(--ui-line);
+  border: 1px solid var(--ui-panel-border);
+}
+.sky-legacy-content [role="switch"][aria-checked="true"] {
+  background: var(--ui-ink);
+}
+.sky-legacy-content [role="switch"] .ui-switch-knob {
+  background: var(--ui-ink);
+  box-shadow: none;
+}
+.sky-legacy-content [role="switch"][aria-checked="true"] .ui-switch-knob {
+  background: var(--ui-on);
+}
+.sky-legacy-content .pg-card .rounded-xl.p-3,
+.sky-legacy-content .pg-card [class*="bg-ink/"] {
+  background: color-mix(in srgb, var(--ui-ink) 6%, transparent);
+  border: 1px solid var(--ui-line);
+}
+
+/* Loose intro text / section headings on the sky get the same frosted panel so they stay readable. */
+.sky-legacy-content p.page-block,
+.sky-legacy-content h2.page-block,
+.sky-legacy-content section.page-block > h2:first-child {
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-panel-border);
+  border-radius: var(--ui-panel-radius);
+  color: var(--ui-sub);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  font-size: 13px;
+  line-height: 1.5;
 }

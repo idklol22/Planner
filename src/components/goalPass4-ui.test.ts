@@ -97,15 +97,6 @@ describe("goal pass 4 UI", () => {
     expect(store).toContain("applyGoalGroupOrder(d.goalGroups ?? [], ids, nowISO())");
   });
 
-  it("guards the shared goal sheet against a double tap and returns focus to the chip", async () => {
-    const shared = await source("./SharedView.tsx");
-    expect(shared).toContain("goalSheetReturnRef.current = e.currentTarget;");
-    expect(shared).toContain(
-      "useDialogFocus(!!selectedGoalChip, goalSheetRef, goalSheetRef, goalSheetReturnRef)",
-    );
-    expect(shared.match(/sheetTapIgnored\(goalSheetOpenedAt\.current, Date\.now\(\)\)/g)?.length ?? 0).toBe(3);
-  });
-
   it("keeps the sheet title rows full 44px targets", async () => {
     const goals = await source("./CategoryGoals.tsx");
     // Goal title and heading task title, both inside a min-h-11 row.

@@ -13,16 +13,14 @@ import { useSync } from "../../state/sync";
 import { useToast } from "../../state/toast";
 import { cycleStyle, useThemeState, useCategoryColor } from "../../theme/store";
 import { NotesForYou } from "../NotesForYou";
-import { SkyCalendar } from "./SkyCalendar";
+import { SkyCalendar, useCalendarGesture } from "./SkyCalendar";
 import { SkyDock } from "./SkyDock";
 import {
   CalendarIcon,
   DotsIcon,
   MoreIcon,
-  NextWeekIcon,
   PixelIcon,
   PlusIcon,
-  PrevWeekIcon,
   SkyCheck,
   SkyLayer,
   SkyRound,
@@ -34,14 +32,10 @@ const LONG_PRESS_MS = 450;
 
 function SkyPlannerHeader({
   selected,
-  today,
-  onSelect,
   onStyle,
   onMore,
 }: {
   selected: ISODate;
-  today: ISODate;
-  onSelect: (date: ISODate) => void;
   onStyle: () => void;
   onMore: () => void;
 }) {
@@ -49,7 +43,6 @@ function SkyPlannerHeader({
   const date = fromISODate(selected);
   const weekday = date.toLocaleDateString(undefined, { weekday: "long" });
   const month = date.toLocaleDateString(undefined, { month: "long" }).toUpperCase();
-  const away = selected !== today;
   const held = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const styleDown = () => {
@@ -73,17 +66,6 @@ function SkyPlannerHeader({
         </div>
       </div>
       <div className="sky-header-actions">
-        {away ? (
-          <SkyRound label="Today" onClick={() => onSelect(today)} className="is-today">
-            <span className="sky-type">Today</span>
-          </SkyRound>
-        ) : null}
-        <SkyRound label="Previous week" onClick={() => onSelect(addDays(selected, -7))}>
-          <PrevWeekIcon />
-        </SkyRound>
-        <SkyRound label="Next week" onClick={() => onSelect(addDays(selected, 7))}>
-          <NextWeekIcon />
-        </SkyRound>
         <SkyRound
           label={`Style: ${style}. Tap for the next one, hold to see all`}
           onClick={() => {
@@ -622,6 +604,7 @@ export function SkyPlanner({
 }) {
   const { data, actions } = useStore();
   const [folded, setFolded] = useState(true);
+  const gesture = useCalendarGesture({ selected, folded, onSelect, onFolded: setFolded });
   const [adding, setAdding] = useState<string | null>(null);
   const lastSignal = useRef(addSignal);
 
@@ -646,16 +629,19 @@ export function SkyPlanner({
 
   return (
     <div className="sky-frame sky-planner">
-      <SkyPlannerHeader selected={selected} today={today} onSelect={onSelect} onStyle={onOpenStyle} onMore={onOpenMore} />
-      <SkyCalendar
-        selected={selected}
-        today={today}
-        tasks={data.tasks}
-        categories={data.categories}
-        folded={folded}
-        onFolded={setFolded}
-        onSelect={onSelect}
-      />
+      <div className="sky-swipe-zone" {...gesture.handlers}>
+        <SkyPlannerHeader selected={selected} onStyle={onOpenStyle} onMore={onOpenMore} />
+        <SkyCalendar
+          selected={selected}
+          today={today}
+          tasks={data.tasks}
+          categories={data.categories}
+          folded={folded}
+          onFolded={setFolded}
+          onSelect={onSelect}
+          gesture={gesture}
+        />
+      </div>
       <div className="sky-window">
         <SkyLayer />
         <div className="sky-scroll">

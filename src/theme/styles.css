@@ -23,7 +23,7 @@ html[data-style="morning"] {
   --flower: #2A3138;
   --ui-frame: #000000;
   --ui-panel: rgba(18,26,32,.68);
-  --ui-panel-border: rgba(255,255,255,.18);
+  --ui-panel-border: transparent;
   --ui-ink: #F6F4EE;
   --ui-sub: #C3C8CB;
   --ui-line: rgba(255,255,255,.18);
@@ -62,7 +62,7 @@ html[data-style="noon"] {
   --flower: #2A3138;
   --ui-frame: #000000;
   --ui-panel: rgba(18,26,32,.68);
-  --ui-panel-border: rgba(255,255,255,.18);
+  --ui-panel-border: transparent;
   --ui-ink: #F6F4EE;
   --ui-sub: #C3C8CB;
   --ui-line: rgba(255,255,255,.18);
@@ -101,7 +101,7 @@ html[data-style="dusk"] {
   --flower: #2A3138;
   --ui-frame: #000000;
   --ui-panel: rgba(18,26,32,.68);
-  --ui-panel-border: rgba(255,255,255,.18);
+  --ui-panel-border: transparent;
   --ui-ink: #F6F4EE;
   --ui-sub: #C3C8CB;
   --ui-line: rgba(255,255,255,.18);
@@ -140,7 +140,7 @@ html[data-style="night"] {
   --flower: #2A3138;
   --ui-frame: #000000;
   --ui-panel: rgba(18,26,32,.68);
-  --ui-panel-border: rgba(255,255,255,.18);
+  --ui-panel-border: transparent;
   --ui-ink: #F6F4EE;
   --ui-sub: #C3C8CB;
   --ui-line: rgba(255,255,255,.18);
@@ -179,7 +179,7 @@ html[data-style="paper"] {
   --flower: #D8D8D5;
   --ui-frame: #000000;
   --ui-panel: #FFFFFF;
-  --ui-panel-border: #B9B9BD;
+  --ui-panel-border: transparent;
   --ui-ink: #0B0B0C;
   --ui-sub: #5B5B5E;
   --ui-line: #B9B9BD;
@@ -218,7 +218,7 @@ html[data-style="glyph"] {
   --flower: #2C2C31;
   --ui-frame: #000000;
   --ui-panel: #111113;
-  --ui-panel-border: #3A3A3F;
+  --ui-panel-border: transparent;
   --ui-ink: #F2F2F0;
   --ui-sub: #A8A8AD;
   --ui-line: #3A3A3F;
