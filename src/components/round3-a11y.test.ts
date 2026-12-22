@@ -34,7 +34,7 @@ describe("popover keyboard reachability", () => {
     const shell = await source("./AppShell.tsx");
     const from = shell.indexOf("function onKey(e: KeyboardEvent)");
     const guard = shell.indexOf("if (hasOpenPopup()) return;", from);
-    const escape = shell.indexOf('if (e.key === "Escape")', from);
+    const escape = shell.indexOf('if (e.key !== "Escape")', from);
     expect(guard).toBeGreaterThan(from);
     expect(guard).toBeLessThan(escape);
     const row = await source("./TaskRow.tsx");

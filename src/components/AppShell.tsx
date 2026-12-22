@@ -1,51 +1,53 @@
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { ChevronLeft } from "lucide-react";
-import { addDays, todayISO, type ISODate } from "../domain/dates";
-import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, usePresenceEntered, useSceneHold } from "../lib/motion";
-import { useNavCommand } from "../state/deeplink";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { monthGrid, todayISO, type ISODate } from "../domain/dates";
+import type { Habit } from "../domain/model";
+import { MOTION_MS, usePresence } from "../lib/motion";
+import { createCoalescer } from "../lib/widgetToggles";
 import { otherProfile, type SharedProfile } from "../shared/model";
 import { selfWidgetSnapshot } from "../shared/widget";
+import { useNavCommand } from "../state/deeplink";
 import { useStore } from "../state/store";
 import { useSync } from "../state/sync";
+import { useToast } from "../state/toast";
 import { useThemeState } from "../theme/store";
+import { useAndroidBack } from "../state/androidBack";
 import { ArchiveView } from "./ArchiveView";
 import { CategoriesView } from "./CategoriesView";
-import { DayView, type MenuPage } from "./DayView";
-import { TaskMark } from "./TaskMark";
+import { HabitEditor } from "./HabitEditor";
 import { HabitsView } from "./HabitsView";
 import { SettingsView } from "./SettingsView";
 import { SharedView } from "./SharedView";
-import { useAndroidBack } from "../state/androidBack";
+import { TaskMark } from "./TaskMark";
 import { hasOpenPopup } from "./shared/popup";
 import { rollSelectedOnMidnight } from "./shared/sharedGuards";
 import { useTodayTick } from "./shared/todayTick";
-import { createCoalescer } from "../lib/widgetToggles";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
-import { useEdgeBackSwipe } from "./pageSwipe";
+import { SkyMoreSheet, type SkyMenuPage } from "./sky/SkyMoreSheet";
+import { SkyMoveSheet } from "./sky/SkyMoveSheet";
+import { SkyNotes } from "./sky/SkyNotes";
+import { SkyPage } from "./sky/SkyPrimitives";
+import { SkyPlanner } from "./sky/SkyPlanner";
+import { SkyStyleSheet } from "./sky/SkyStyleSheet";
+import { SkySubjectPage } from "./sky/SkySubjectPage";
 
-/** The day screen is the heaviest tree. Memoised, and handed a deferred `active`, so opening a menu page or the
- *  task page commits the new screen first and only then (at low priority) re-renders the day beneath it. */
-const DayScreen = memo(DayView);
+const PREFS_KEY = "planner.prefs";
 
-const TITLES: Record<MenuPage, string> = {
-  categories: "Categories",
-  habits: "Habits",
-  archive: "Archive",
-  settings: "Settings",
-};
+function loadShowCompleted(): boolean {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (raw) return { showCompleted: true, ...JSON.parse(raw) }.showCompleted !== false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el) return false;
-  return (
-    el.tagName === "INPUT" ||
-    el.tagName === "TEXTAREA" ||
-    el.tagName === "SELECT" ||
-    el.isContentEditable
-  );
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
 }
 
-/** True while the task document page (`#/task/<id>`, rendered elsewhere) is open. */
 function useOnTaskRoute(): boolean {
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
@@ -56,126 +58,80 @@ function useOnTaskRoute(): boolean {
   return hash.startsWith("#/task/");
 }
 
-/** Full-screen page opened from the menu, with a back arrow. It pushes in from
- *  the right, follows an edge drag 1:1 (the hook moves it directly, not through
- *  state), and pops back out on exit. The page body mounts one frame after the
- *  slide starts, so the commit that begins the push stays small. */
-function MenuPageView({
-  page,
-  closing,
-  onBack,
-  bind,
-  pageRef,
-}: {
-  page: MenuPage;
-  closing: boolean;
-  onBack: () => void;
-  bind: ReturnType<typeof useEdgeBackSwipe>["bind"];
-  pageRef: RefObject<HTMLDivElement | null>;
-}) {
-  const backRef = useRef<HTMLButtonElement>(null);
-  const entered = usePresenceEntered(true);
-  const bodyReady = useAfterFirstPaint();
-  useSceneHold(MOTION_MS.sheet);
-  useLayoutEffect(() => {
-    flagMoving(pageRef.current, MOTION_MS.sheet);
-  }, [pageRef]);
-  // The page covers the app, so move focus to its Back button as it opens.
-  // AppShell puts focus back on the trigger once the page has closed.
-  useEffect(() => {
-    backRef.current?.focus();
-  }, [page]);
+const PAGE_TITLES: Record<SkyMenuPage, string> = {
+  subjects: "Subjects",
+  habits: "Habits",
+  archive: "Archive",
+  settings: "Settings",
+};
+
+function PageBody({ page }: { page: SkyMenuPage }) {
   return (
-    <div
-      {...bind}
-      ref={pageRef}
-      className={`page touch-pan-y fixed inset-0 z-50 overflow-y-auto overflow-x-hidden overscroll-contain ${
-        closing ? "is-exiting" : entered ? "" : "is-pre"
-      }`}
-    >
-      <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col overscroll-contain">
-        <header className="page-header flex shrink-0 flex-col items-start px-2 pb-3 pt-[calc(6px+var(--safe-top))] md:px-4">
-          <button
-            ref={backRef}
-            onClick={onBack}
-            aria-label="Back"
-            className="page-back ui-press flex h-11 min-w-11 items-center justify-center text-accent"
-          >
-            <ChevronLeft size={26} strokeWidth={2.25} />
-          </button>
-          <h1 className="page-title min-w-0 max-w-full truncate px-3 text-[32px] font-bold leading-tight tracking-tight md:px-1">
-            {TITLES[page]}
-          </h1>
-        </header>
-        <div className="sheet flex-1">
-          <div className="px-4 pb-[max(28px,var(--safe-bottom))] pt-5 md:px-6">
-            {!bodyReady ? null : page === "categories" ? (
-              <CategoriesView />
-            ) : page === "habits" ? (
-              <HabitsView date={todayISO()} />
-            ) : page === "archive" ? (
-              <ArchiveView />
-            ) : (
-              <SettingsView />
-            )}
-          </div>
-        </div>
-      </div>
+    <div className="sky-legacy-content">
+      {page === "subjects" ? (
+        <CategoriesView />
+      ) : page === "habits" ? (
+        <HabitsView date={todayISO()} />
+      ) : page === "archive" ? (
+        <ArchiveView />
+      ) : (
+        <SettingsView />
+      )}
     </div>
   );
 }
 
 export function AppShell() {
   const today = useTodayTick();
-  const { ready, data } = useStore();
+  const { ready, data, actions } = useStore();
   const sync = useSync();
-  useThemeState(); // re-render the tree when the theme changes: category colours are re-lit per theme
+  const toast = useToast();
+  useThemeState();
 
-  // Ownership is a device property from Settings, not a hardcoded "me". The
-  // view toggles between that profile and the paired one.
   const self = sync.currentProfile();
   const other = otherProfile(self);
   const [profile, setProfile] = useState<SharedProfile>(() => self);
-  // A note half-typed before a profile swap must survive the view swap.
   const [noteDraft, setNoteDraft] = useState("");
 
-  // If the device owner changes in Settings, return to that profile's day.
+  const [selected, setSelected] = useState<ISODate>(todayISO());
+  const [page, setPage] = useState<SkyMenuPage | null>(null);
+  const [shownPage, setShownPage] = useState<SkyMenuPage | null>(null);
+  const [subjectId, setSubjectId] = useState<string | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [moveTaskId, setMoveTaskId] = useState<string | null>(null);
+  const [habitEditor, setHabitEditor] = useState<{ habit: Habit } | null>(null);
+  const [addSignal, setAddSignal] = useState(0);
+  const [calorieSignal, setCalorieSignal] = useState(0);
+  const [showCompleted, setShowCompleted] = useState(loadShowCompleted);
+
+  const pagePresence = usePresence(!!page, MOTION_MS.sheet);
+  const subjectPresence = usePresence(!!subjectId, MOTION_MS.sheet);
+  if (page && page !== shownPage) setShownPage(page);
+  const lastSubject = useRef<string | null>(null);
+  if (subjectId) lastSubject.current = subjectId;
+  const shownSubject = subjectId ?? lastSubject.current;
+
   useEffect(() => {
     setProfile(self);
   }, [self]);
 
-  // Keep the native home-screen widget in sync with today's top-level tasks.
-  // While the other profile is on screen SharedView owns the snapshot instead.
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}");
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ ...raw, showCompleted }));
+    } catch {
+      // ignore
+    }
+  }, [showCompleted]);
+
   const widgetTasks = data.tasks;
-
-  // A swap replaces the whole view, so replay the theme's short fade on the new
-  // tree. Reduced motion (JS check plus the global CSS rule) keeps it instant.
-  const profileFade = prefersReducedMotion() ? "" : "animate-fade";
-
-  // The two circles live in the header of whichever view is mounted. Let the
-  // post-commit effect move focus to the new active circle; never focus the
-  // outgoing one here, since that node is about to be unmounted.
-  const focusProfileCircle = useRef(false);
-  const switchProfile = useCallback((next: SharedProfile) => {
-    focusProfileCircle.current = true;
-    setProfile(next);
-  }, []);
   useEffect(() => {
-    if (!focusProfileCircle.current) return;
-    focusProfileCircle.current = false;
-    document.querySelector<HTMLButtonElement>('[data-profile-circle][aria-pressed="true"]')?.focus();
-  }, [profile]);
-
-  useEffect(() => {
-    if (profile !== self) return;
-    // `today` is a dependency: without it a midnight tick leaves yesterday's
-    // tasks on the native widget until some other edit happens.
+    if (profile !== self || !ready) return;
     const push = () => pushWidgetSnapshot(selfWidgetSnapshot(data, today));
-    // Local store -> widget, never waiting for a hub round-trip. A tiny
-    // debounce only coalesces bursts of edits.
     const coalescer = createCoalescer(push, 120);
     coalescer.schedule();
-    // Re-push on resume so the home-screen widget is fresh without any code.
     const onVisible = () => {
       if (document.visibilityState === "visible") push();
     };
@@ -184,14 +140,8 @@ export function AppShell() {
       coalescer.cancel();
       document.removeEventListener("visibilitychange", onVisible);
     };
-    // Categories carry the names used by the snapshot's counts.
-  }, [widgetTasks, data.categories, profile, self, today]);
+  }, [widgetTasks, data.categories, profile, self, today, ready]);
 
-  const onTask = useOnTaskRoute();
-  const [selected, setSelected] = useState<ISODate>(todayISO());
-
-  // Midnight rollover: an untouched "today" follows the ticking date; a date
-  // the user navigated to is left exactly where they put it.
   const previousToday = useRef(today);
   useEffect(() => {
     const old = previousToday.current;
@@ -200,125 +150,134 @@ export function AppShell() {
     setSelected((current) => rollSelectedOnMidnight(old, today, current));
   }, [today]);
 
-  const [page, setPage] = useState<MenuPage | null>(null);
-  const [shownPage, setShownPage] = useState<MenuPage | null>(null);
-  const [addSignal, setAddSignal] = useState(0);
+  const monthKey = selected.slice(0, 7);
+  useEffect(() => {
+    actions.materialize(monthGrid(`${monthKey}-01`, 1));
+  }, [monthKey, actions]);
+
+  const onTask = useOnTaskRoute();
   const nav = useNavCommand();
   const lastNav = useRef(0);
 
-  // Keep the last page mounted until its pop-out animation has finished.
-  const presence = usePresence(!!page, MOTION_MS.sheet);
-  if (page && page !== shownPage) setShownPage(page);
-  const menuTrigger = useRef<HTMLElement | null>(null);
-  const openPage = useCallback((next: MenuPage) => {
-    const active = document.activeElement;
-    menuTrigger.current = active instanceof HTMLElement ? active : null;
+  const openPage = useCallback((next: SkyMenuPage) => {
+    setNotesOpen(false);
+    setSubjectId(null);
     setPage(next);
   }, []);
-  const back = useCallback(() => setPage(null), []);
-  const manageCategories = useCallback(() => openPage("categories"), [openPage]);
-  // Return focus to whatever opened the page, after the DOM has committed.
+
+  const openSubject = useCallback((id: string) => {
+    setNotesOpen(false);
+    setPage(null);
+    setMoreOpen(false);
+    setSubjectId(id);
+  }, []);
+
   useEffect(() => {
-    if (page) return;
-    const trigger = menuTrigger.current;
-    if (!trigger) return;
-    menuTrigger.current = null;
-    trigger.focus();
-  }, [page]);
-  const pageRef = useRef<HTMLDivElement>(null);
-  const behindRef = useRef<HTMLElement>(null);
-  const edge = useEdgeBackSwipe({ enabled: presence.mounted && !presence.closing, onBack: back, pageRef, behindRef });
-  const dayActive = useDeferredValue(!page && !onTask);
+    const onSubject = (event: Event) => {
+      const id = (event as CustomEvent).detail;
+      if (typeof id === "string" && id) openSubject(id);
+    };
+    window.addEventListener("planner:open-subject", onSubject as EventListener);
+    return () => window.removeEventListener("planner:open-subject", onSubject as EventListener);
+  }, [openSubject]);
 
-  // The day underneath is parallaxed while a page is pushed or popped. will-change is only set for that long.
-  // The page is re-flagged on every direction change too: re-opening during the pop must keep its opaque
-  // moving background until it has slid back in (the initial push is flagged on mount as well).
-  useLayoutEffect(() => {
-    if (!presence.mounted) return;
-    flagMoving(behindRef.current, MOTION_MS.sheet);
-    flagMoving(pageRef.current, MOTION_MS.sheet);
-  }, [presence.mounted, presence.closing]);
-  useEffect(() => {
-    // The drag leaves its last position behind as the pop's starting point; clear it once the page is gone.
-    if (presence.mounted) return;
-    behindRef.current?.style.removeProperty("--behind-x");
-    behindRef.current?.style.removeProperty("--behind-o");
-  }, [presence.mounted]);
-  useSceneHold(MOTION_MS.sheet, presence.closing);
-
-  // The task page slides over the whole shell: give the shell the same parallax and dim, with no React work
-  // (the attribute drives CSS keyframes in motion/composer.css). Layout effect: it must start with the page.
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const wasOnTask = useRef(onTask);
-  useLayoutEffect(() => {
-    const el = viewportRef.current;
-    if (!el || wasOnTask.current === onTask) return;
-    wasOnTask.current = onTask;
-    const ms = MOTION_MS.sheet;
-    el.dataset.taskMotion = onTask ? "push" : "pop";
-    const timer = window.setTimeout(() => {
-      if (onTask) {
-        // Hold the parallax for the whole task visit: the pop must start from
-        // here, not from a snapped-back rest position under an opaque page.
-        el.dataset.taskMotion = "covered";
-        return;
-      }
-      delete el.dataset.taskMotion;
-      el.style.removeProperty("--behind-x");
-      el.style.removeProperty("--behind-o");
-    }, ms + 40);
-    return () => window.clearTimeout(timer);
-  }, [onTask]);
-
-  // planner://today and planner://calories: show today and leave any menu page.
   useEffect(() => {
     if (!nav.seq || nav.seq === lastNav.current) return;
     lastNav.current = nav.seq;
     setSelected(nav.date || todayISO());
     setPage(null);
+    setSubjectId(null);
+    setNotesOpen(false);
+    setMoreOpen(false);
+    setStyleOpen(false);
+    setMoveTaskId(null);
+    if (nav.openCalories) setCalorieSignal((n) => n + 1);
     if (window.location.hash.startsWith("#/task/")) window.location.hash = "";
   }, [nav]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      // An open menu/popover owns the keyboard: its capture handler closes it on
-      // Escape, and arrows/letters belong to the menu, not to the day beneath.
       if (hasOpenPopup()) return;
-      // A dialog (goal sheet, habit editor, task panel…) owns the keyboard too:
-      // day shortcuts must not change the day, open a field or reorder behind it.
+      if (e.key !== "Escape") return;
       if (document.querySelector('[role="dialog"]')) return;
-      if (e.key === "Escape") {
-        // A full-screen sheet (e.g. the habit editor) owns Escape while it is open.
-        if (page && !document.querySelector('[role="dialog"]')) setPage(null);
+      if (notesOpen) {
+        e.preventDefault();
+        setNotesOpen(false);
         return;
       }
-      if (page || onTask || profile !== self || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (subjectId) {
+        e.preventDefault();
+        setSubjectId(null);
+        return;
+      }
+      if (page) {
+        e.preventDefault();
+        setPage(null);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [notesOpen, subjectId, page]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (hasOpenPopup()) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (page || subjectId || notesOpen || moreOpen || styleOpen || moveTaskId || onTask || profile !== self || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "n") {
         e.preventDefault();
         setAddSignal((s) => s + 1);
       } else if (e.key === "t") {
         setSelected(todayISO());
-      } else if (e.key === "ArrowLeft") {
-        setSelected((d) => addDays(d, -1));
-      } else if (e.key === "ArrowRight") {
-        setSelected((d) => addDays(d, 1));
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const delta = e.key === "ArrowLeft" ? -1 : 1;
+        setSelected((d) => {
+          const date = new Date(`${d}T12:00:00`);
+          date.setDate(date.getDate() + delta);
+          return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+        });
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [page, onTask, profile, self]);
+  }, [page, subjectId, notesOpen, moreOpen, styleOpen, moveTaskId, onTask, profile, self]);
 
   useAndroidBack(
     () => ({
-      overlay: hasOpenPopup() || !!document.querySelector('[role="dialog"]') || onTask || !!page,
+      overlay:
+        hasOpenPopup() ||
+        !!document.querySelector('[role="dialog"]') ||
+        notesOpen ||
+        !!subjectId ||
+        !!page ||
+        moreOpen ||
+        styleOpen ||
+        !!moveTaskId ||
+        onTask,
       viewingOther: profile !== self,
     }),
-    () => switchProfile(self),
+    () => setProfile(self),
   );
+
+  function moveUnfinished(to: "today" | "tomorrow") {
+    if (to === "tomorrow") {
+      const count = actions.moveUnfinishedToTomorrow(selected);
+      if (count) toast(`${count} task${count === 1 ? "" : "s"} moved to tomorrow`, "success");
+      else toast("Nothing unfinished to move", "info");
+      return;
+    }
+    const result = actions.moveUnfinishedToToday(selected);
+    if (result.moved) {
+      toast(`${result.moved} task${result.moved === 1 ? "" : "s"} moved to today`, "success", {
+        label: "Undo",
+        run: result.undo,
+      });
+    } else toast("Nothing unfinished to move", "info");
+  }
 
   if (!ready) {
     return (
-      <div className="app-viewport flex flex-col items-center justify-center gap-3">
+      <div className="app-viewport sky-frame" style={{ alignItems: "center", justifyContent: "center" }}>
         <div className="animate-pulse">
           <TaskMark size={40} done />
         </div>
@@ -327,51 +286,84 @@ export function AppShell() {
   }
 
   return (
-    /* The task screen is an opaque overlay: keep the day painted so it shows under the slide,
-       and so its rows do not replay their entrance on the way back. */
-    <div ref={viewportRef} className="app-viewport overflow-hidden" inert={onTask}>
-      <main
-        ref={behindRef}
-        inert={!!page}
-        className={`h-full overflow-y-auto overflow-x-hidden overscroll-contain ${
-          presence.mounted ? "page-behind" : ""
-        } ${presence.closing ? "is-page-exiting" : ""}`}
-      >
-        <div
-          key={profile}
-          className={`mx-auto flex min-h-full w-full max-w-[560px] flex-col lg:max-w-[1200px] ${profileFade}`}
-        >
-          {profile === other ? (
-            <SharedView
-              self={self}
-              draft={noteDraft}
-              onDraft={setNoteDraft}
-              onProfile={switchProfile}
-            />
-          ) : (
-            <DayScreen
-              selected={selected}
-              onSelect={setSelected}
-              addSignal={addSignal}
-              onOpenPage={openPage}
-              onManageCategories={manageCategories}
-              active={dayActive}
-              profile={profile}
-              self={self}
-              onProfile={switchProfile}
-            />
-          )}
+    <div className="app-viewport" inert={onTask}>
+      {profile === other ? (
+        <div className="sky-frame sky-shared-frame">
+          <SharedView self={self} draft={noteDraft} onDraft={setNoteDraft} onProfile={setProfile} />
         </div>
-      </main>
-      {presence.mounted && shownPage && (
-        <MenuPageView
-          page={shownPage}
-          closing={presence.closing}
-          onBack={back}
-          bind={edge.bind}
-          pageRef={pageRef}
+      ) : (
+        <SkyPlanner
+          selected={selected}
+          today={today}
+          onSelect={setSelected}
+          onOpenSubject={openSubject}
+          onOpenTask={(id) => {
+            window.location.hash = `#/task/${encodeURIComponent(id)}`;
+          }}
+          onOpenMove={setMoveTaskId}
+          onOpenMore={() => setMoreOpen(true)}
+          onOpenStyle={() => setStyleOpen(true)}
+          onOpenNotes={() => setNotesOpen(true)}
+          onEditHabit={(habit) => setHabitEditor({ habit })}
+          showCompleted={showCompleted}
+          addSignal={addSignal}
+          calorieSignal={calorieSignal}
         />
       )}
+
+      {subjectPresence.mounted && shownSubject ? (
+        <SkySubjectPage
+          categoryId={shownSubject}
+          selected={selected}
+          closing={subjectPresence.closing}
+          onBack={() => setSubjectId(null)}
+          onOpenTask={(id) => {
+            window.location.hash = `#/task/${encodeURIComponent(id)}`;
+          }}
+          onOpenMove={setMoveTaskId}
+        />
+      ) : null}
+
+      <SkyNotes
+        open={notesOpen}
+        today={today}
+        onClose={() => setNotesOpen(false)}
+        onOpenTask={(id) => {
+          window.location.hash = `#/task/${encodeURIComponent(id)}`;
+        }}
+      />
+
+      {pagePresence.mounted && shownPage ? (
+        <SkyPage title={PAGE_TITLES[shownPage]} closing={pagePresence.closing} onBack={() => setPage(null)}>
+          <PageBody page={shownPage} />
+        </SkyPage>
+      ) : null}
+
+      <SkyMoreSheet
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        profile={profile}
+        self={self}
+        onPage={openPage}
+        onShared={setProfile}
+        showCompleted={showCompleted}
+        onShowCompleted={setShowCompleted}
+        selected={selected}
+        today={today}
+        onMoveUnfinished={moveUnfinished}
+        reorder={() => openPage("subjects")}
+      />
+      <SkyStyleSheet open={styleOpen} onClose={() => setStyleOpen(false)} />
+      <SkyMoveSheet taskId={moveTaskId} today={today} onClose={() => setMoveTaskId(null)} />
+
+      {habitEditor ? (
+        <HabitEditor
+          habit={habitEditor.habit}
+          categoryId={habitEditor.habit.categoryId}
+          date={selected}
+          onClose={() => setHabitEditor(null)}
+        />
+      ) : null}
     </div>
   );
 }

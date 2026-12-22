@@ -265,7 +265,7 @@ export interface Actions {
   updateCategory(
     id: string,
     patch: Partial<
-      Pick<Category, "name" | "color" | "icon" | "linkedSubjectId" | "linkedTopicId" | "shared">
+      Pick<Category, "name" | "color" | "icon" | "linkedSubjectId" | "linkedTopicId" | "shared" | "notes">
     >,
   ): void;
   /** Persist a new order from a list of category ids. */

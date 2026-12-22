@@ -55,6 +55,8 @@ export const CategorySchema = z.object({
   linkedSubjectId: z.string().nullable(),
   /** Optional topic inside the linked LearnHarness subject. */
   linkedTopicId: z.string().nullable().optional(),
+  /** Free "About this subject" notes. Local-only, like goals and headings. */
+  notes: z.string().optional(),
   archived: z.boolean(),
   /** Shared with the other profile by default; absent on older saved data.
    *  The hub stores the flag as 0/1, so accept both encodings and normalise to

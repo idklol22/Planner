@@ -1,19 +1,17 @@
 import { contrastRatio, hslToRgb, parseHex, rgbToHsl, toHex } from "../theme/contrast";
 import { THEMES, type ThemeId } from "../theme/themes";
 
-/** Ten muted category accents, derived from LetCode's sage / sand / rose tokens.
- *  Per-theme re-lighting lives in categoryColorFor below. */
+/** The Sky design's eight subject accents. Colour is decorative: dots, icons, pips and date marks only.
+ *  Legacy themes still re-light them for contrast via categoryColorFor. */
 export const CATEGORY_COLORS = [
-  "#c98a94", // rose
-  "#d39a8a", // clay
-  "#cdb98e", // sand
-  "#b3bf8a", // olive
-  "#8bb39d", // sage
-  "#7fb0aa", // teal
-  "#86a8c4", // steel
-  "#8f9bc9", // periwinkle
-  "#a99bc7", // lavender
-  "#c595b5", // mauve
+  "#F2C879", // morning gold
+  "#8FCBFF", // noon blue
+  "#9FE0BC", // mint
+  "#C3B2FF", // lavender
+  "#E8E58A", // lime
+  "#FFB86B", // orange
+  "#7BE0D6", // teal
+  "#F5A6DD", // pink
 ] as const;
 
 function rgb(hex: string): [number, number, number] | null {
@@ -78,12 +76,14 @@ export function adjustForTheme(base: string, themeId: ThemeId): string {
   return theme.dark ? "#ffffff" : "#000000";
 }
 
-/** The colour a stored category colour should be drawn in under a theme (nearest palette entry, re-lit). */
-export function categoryColorFor(color: string, themeId: ThemeId): string {
-  return adjustForTheme(nearestCategoryColor(color), themeId);
+/** The colour a stored category colour is drawn in. Sky styles use the palette as-is; legacy themes
+ *  re-light it for contrast. */
+export function categoryColorFor(color: string, themeId: ThemeId, relight = true): string {
+  const base = nearestCategoryColor(color);
+  return relight ? adjustForTheme(base, themeId) : base;
 }
 
-/** The ten palette colours as drawn under a theme. */
-export function paletteFor(themeId: ThemeId): string[] {
-  return CATEGORY_COLORS.map((c) => adjustForTheme(c, themeId));
+/** The palette as drawn under a theme. */
+export function paletteFor(themeId: ThemeId, relight = true): string[] {
+  return CATEGORY_COLORS.map((c) => (relight ? adjustForTheme(c, themeId) : c));
 }

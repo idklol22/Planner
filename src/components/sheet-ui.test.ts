@@ -38,11 +38,13 @@ describe("the one content sheet", () => {
     expect(tail).toContain("background: inherit");
   });
 
-  it("keeps menu page content on a sheet but the header on the background", async () => {
+  it("keeps menu page content in the Sky page window", async () => {
     const shell = await source("./AppShell.tsx");
-    expect(shell).toContain("className=\"sheet flex-1\"");
-    expect(shell).toContain("const dayActive = useDeferredValue(!page && !onTask);");
-    expect(shell).toContain("active={dayActive}");
+    expect(shell).toContain("<SkyPage");
+    expect(shell).toContain("<SkyPlanner");
+    const page = await source("./sky/SkyPrimitives.tsx");
+    expect(page).toContain("sky-page-window");
+    expect(page).toContain("sky-page-scroll");
   });
 });
 

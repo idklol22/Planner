@@ -96,5 +96,28 @@ export function NotesForYou() {
   }, [client, configured, own, tick, status.lastSyncedAt]);
 
   const shown = useMemo(() => (configured ? notesForMe(notes, own) : []), [configured, notes, own]);
-  return <NotesList notes={shown} />;
+  if (!shown.length) return null;
+  return (
+    <section className="sky-panel" aria-label="Notes for you">
+      <div className="sky-panel-head">
+        <span className="sky-type" style={{ flex: 1 }}>
+          Notes for you
+        </span>
+      </div>
+      {shown.map((note) => {
+        const stamp = formatNoteStamp(note.createdAt);
+        return (
+          <div key={note.id} className="sky-row" style={{ alignItems: "flex-start", paddingTop: 10, paddingBottom: 10 }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 14, lineHeight: 1.35 }}>{note.text}</div>
+              <div className="sky-type sky-muted" style={{ marginTop: 4 }}>
+                From {noteAuthorLabel(note.author)}
+                {stamp ? ` · ${stamp}` : ""}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
 }

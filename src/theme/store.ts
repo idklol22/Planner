@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from "react";
 import { categoryColorFor } from "../domain/palette";
+import { DEFAULT_STYLE, STYLE_IDS, isStyleId, styleSky, type StyleId, type StyleKind } from "./styles";
 import { DEFAULT_THEME, THEMES, isThemeId, type ThemeId } from "./themes";
 
-/** Theme preferences, stored per device. Keys match the inline script in index.html. */
+/** Theme/style preferences, stored per device. Keys match the inline script in index.html. */
 const THEME_KEY = "planner.theme";
+const STYLE_KEY = "planner.style";
 const glassKey = (id: ThemeId) => `planner.glass.${id}`;
 const ANIM_KEY = "planner.anim";
-/** Master switch: "1" lets themes use glass tiles and animated scenes. Off by default. */
+/** Master switch: "1" lets legacy themes use glass tiles and animated scenes. Off by default. */
 const FX_KEY = "planner.fx";
 
 function read(key: string): string | null {
@@ -27,6 +29,12 @@ function write(key: string, value: string) {
 export function loadTheme(): ThemeId {
   const v = read(THEME_KEY);
   return isThemeId(v) ? v : DEFAULT_THEME;
+}
+
+export function loadStyle(): StyleKind {
+  const v = read(STYLE_KEY);
+  if (v === "legacy" || isStyleId(v)) return v;
+  return DEFAULT_STYLE;
 }
 
 export function glassFor(id: ThemeId): boolean {
@@ -53,29 +61,34 @@ export function fxOn(): boolean {
 
 export interface ThemeState {
   theme: ThemeId;
-  /** Glass & animated backgrounds allowed (master switch, default off). */
+  /** Structural style; legacy themes run through the "legacy" style. */
+  style: StyleKind;
+  /** Glass & animated backgrounds allowed (legacy style only; master switch, default off). */
   fx: boolean;
   glass: boolean;
   animation: boolean;
 }
 
-let state: ThemeState = { theme: DEFAULT_THEME, fx: false, glass: false, animation: false };
+let state: ThemeState = { theme: DEFAULT_THEME, style: DEFAULT_STYLE, fx: false, glass: false, animation: false };
 const listeners = new Set<() => void>();
 
 function snapshot(): ThemeState {
   const theme = loadTheme();
-  return { theme, fx: fxOn(), glass: glassFor(theme), animation: animationOn() };
+  return { theme, style: loadStyle(), fx: fxOn(), glass: glassFor(theme), animation: animationOn() };
 }
 
 function applyToDom(s: ThemeState) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   const def = THEMES[s.theme];
+  const legacy = s.style === "legacy";
   root.dataset.theme = s.theme;
+  root.dataset.style = s.style;
   root.dataset.fx = s.fx ? "1" : "0";
-  root.dataset.scene = s.fx && def.scene && s.theme !== "contrast" ? "1" : "0";
-  root.dataset.layout = s.fx && s.glass ? "tiles" : "flat";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", def.tokens.bg);
+  root.dataset.scene = legacy && s.fx && def.scene && s.theme !== "contrast" ? "1" : "0";
+  root.dataset.layout = legacy && s.fx && s.glass ? "tiles" : "flat";
+  root.dataset.sky = styleSky(s.style);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", legacy ? def.tokens.bg : "#000000");
 }
 
 function commit(next: ThemeState) {
@@ -88,10 +101,26 @@ export function initTheme() {
   commit(snapshot());
 }
 
-export function setTheme(id: ThemeId) {
-  write(THEME_KEY, id);
+/** Selecting one of the six Sky styles. */
+export function setStyle(id: StyleId) {
+  write(STYLE_KEY, id);
   commit(snapshot());
 }
+
+/** Selecting one of the legacy colour themes (forces the legacy structural style). */
+export function setTheme(id: ThemeId) {
+  write(THEME_KEY, id);
+  write(STYLE_KEY, "legacy");
+  commit(snapshot());
+}
+
+/** The style button: tap cycles the six Sky styles. */
+export function cycleStyle() {
+  const current = state.style;
+  const index = isStyleId(current) ? STYLE_IDS.indexOf(current) : -1;
+  setStyle(STYLE_IDS[(index + 1) % STYLE_IDS.length]);
+}
+
 export function setFx(on: boolean) {
   write(FX_KEY, on ? "1" : "0");
   commit(snapshot());
@@ -114,16 +143,17 @@ export function useThemeState(): ThemeState {
   return useSyncExternalStore(subscribe, () => state, () => state);
 }
 
-/** The colour a stored category colour is drawn in under the current theme. Not reactive by itself: the shell
- *  components that render category colours subscribe with useThemeState() so they re-render on a theme change. */
+/** The colour a stored category colour is drawn in under the current style.
+ *  Sky styles paint the design palette as-is; legacy themes re-light for contrast.
+ *  Not reactive by itself: shell components subscribe with useThemeState(). */
 export function catColor(color: string): string {
-  return categoryColorFor(color, state.theme);
+  return categoryColorFor(color, state.theme, state.style === "legacy");
 }
 
 /** Same, as a hook. */
 export function useCategoryColor(): (color: string) => string {
-  const { theme } = useThemeState();
-  return (color: string) => categoryColorFor(color, theme);
+  const { theme, style } = useThemeState();
+  return (color: string) => categoryColorFor(color, theme, style === "legacy");
 }
 
 initTheme();

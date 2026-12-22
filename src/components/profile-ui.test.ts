@@ -54,20 +54,12 @@ describe("profile circles", () => {
 });
 
 describe("switching profiles", () => {
-  it("replays the theme fade and restores keyboard focus to the active circle", async () => {
+  it("keeps the active profile in the shell and passes the switcher through", async () => {
     const s = await shell();
-    const motionImport = /import \{[^}]*\} from "\.\.\/lib\/motion";/.exec(s)?.[0] ?? "";
-    for (const symbol of ["prefersReducedMotion", "useAfterFirstPaint", "usePresence", "useSceneHold"]) {
-      expect(motionImport).toContain(symbol);
-    }
-    expect(s).toContain('const profileFade = prefersReducedMotion() ? "" : "animate-fade";');
-    expect(s).toContain("key={profile}");
-    expect(s).toContain("${profileFade}");
-    expect(s).toContain("const switchProfile = useCallback(");
-    expect(s).toContain("focusProfileCircle.current = true;");
-    expect(s).toContain('[data-profile-circle][aria-pressed="true"]');
-    expect(s).toContain("?.focus();");
-    expect(s.match(/onProfile=\{switchProfile\}/g) ?? []).toHaveLength(2);
+    expect(s).toContain("const [profile, setProfile] = useState<SharedProfile>(() => self);");
+    expect(s).toContain("setProfile(self);");
+    expect(s).toContain("onProfile={setProfile}");
+    expect(s).toContain("profile === other ? (");
   });
 
   it("leaves the day view's shortcuts and route switch intact", async () => {
@@ -201,7 +193,7 @@ describe("round-1 audit guards", () => {
     expect(s).toContain('import { useTodayTick } from "./shared/todayTick";');
     expect(s).toContain("const today = useTodayTick();");
     expect(s).toContain("pushWidgetSnapshot(selfWidgetSnapshot(data, today));");
-    expect(s).toContain("[widgetTasks, data.categories, profile, self, today]");
+    expect(s).toContain("[widgetTasks, data.categories, profile, self, today, ready]");
     expect(s).toContain('import { hasOpenPopup } from "./shared/popup";');
     expect(s).toContain("if (hasOpenPopup()) return;");
   });
@@ -269,15 +261,12 @@ describe("round-2 cross-profile audit", () => {
 
   it("focuses a menu page's Back button and restores the trigger on close", async () => {
     const shellSource = await shell();
-    expect(shellSource).toContain("const backRef = useRef<HTMLButtonElement>(null);");
-    expect(shellSource).toContain("backRef.current?.focus();");
-    expect(shellSource).toContain("ref={backRef}");
-    expect(shellSource).toContain("const menuTrigger = useRef<HTMLElement | null>(null);");
-    expect(shellSource).toContain("menuTrigger.current = active instanceof HTMLElement ? active : null;");
-    expect(shellSource).toContain("trigger.focus();");
-    expect(shellSource).toContain("onOpenPage={openPage}");
-    expect(shellSource).toContain("const manageCategories = useCallback(() => openPage(\"categories\"), [openPage]);");
-    expect(shellSource).toContain("onManageCategories={manageCategories}");
+    expect(shellSource).toContain("<SkyPage");
+    expect(shellSource).toContain("onBack={() => setPage(null)}");
+    const pageSource = await source("./sky/SkyPrimitives.tsx");
+    expect(pageSource).toContain("const backRef = useRef<HTMLButtonElement>(null);");
+    expect(pageSource).toContain("backRef.current?.focus();");
+    expect(pageSource).toContain("ref={backRef}");
   });
 
   it("rolls the day view at midnight without overriding manual navigation", async () => {

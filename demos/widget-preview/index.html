@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Planner Android widget preview</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+    /* A busy "wallpaper" so the translucency actually has to do something. */
+    background:
+      radial-gradient(60% 80% at 15% 10%, #3d5a80 0%, transparent 60%),
+      radial-gradient(50% 70% at 85% 20%, #98c1d9 0%, transparent 55%),
+      radial-gradient(70% 90% at 70% 90%, #ee6c4d 0%, transparent 60%),
+      radial-gradient(55% 60% at 25% 85%, #293241 0%, transparent 60%),
+      #0b0b0a;
+    padding: 28px 20px 60px;
+    color: #e9e6dd;
+  }
+  h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .sub { color: #b9b5a8; font-size: 13px; margin-top: 4px; max-width: 720px; line-height: 1.5; }
+  .toggle { margin: 18px 0 26px; display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  .toggle button {
+    background: rgba(233,230,221,.12); color: #e9e6dd; border: 1px solid rgba(233,230,221,.2);
+    padding: 6px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;
+  }
+  .toggle button[aria-pressed="true"] { background: #6df0a0; color: #06120b; border-color: transparent; font-weight: 600; }
+  .grid {
+    display: grid; gap: 26px 22px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    align-items: start;
+  }
+  .cell h2 { font-size: 12px; font-weight: 600; color: #b9b5a8; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+  .hint { font-size: 11px; color: #8f8c80; margin-top: 6px; line-height: 1.4; }
+
+  /* ── the widget itself ───────────────────────────────────────────────
+     Mirrors PlannerWidget.kt: translucent root bg (~80%), translucent row
+     surfaces (~70%), 10dp corner rows, opaque ink. The slider lets you feel
+     what a more or less transparent card does to legibility. */
+  .widget {
+    --bg: rgba(11,11,10,0.80);        /* 0xCC = 204/255 */
+    --surface: rgba(25,25,22,0.70);   /* 0xB3 = 179/255 */
+    --text: #e9e6dd; --muted: #a5a296; --accent: #6df0a0;
+    --card-alpha: 1;                  /* scales bg + surface only */
+    background: color-mix(in srgb, transparent calc((1 - var(--card-alpha)) * 100%), var(--bg));
+    border-radius: 22px;
+    padding: 13px;
+    display: flex; flex-direction: column; gap: 6px;
+    min-height: 120px;
+  }
+  .widget.light {
+    --bg: rgba(245,248,254,0.80);
+    --surface: rgba(238,243,252,0.70);
+    --text: #0b2a6e; --muted: #3b5b9c; --accent: #1d5fe0;
+  }
+  .whead { display: flex; align-items: center; gap: 8px; padding-bottom: 2px; }
+  .wtitle { font-weight: 700; font-size: 15px; color: var(--text); }
+  .wcap { font-size: 10px; color: var(--muted); }
+  .wdot { margin-left: auto; width: 7px; height: 7px; border-radius: 3px; background: var(--accent); }
+  .whead .wdot.compact, .whead.shared .wdot { display: none; } /* shared never shows the dot; compact drops it */
+
+  .row {
+    background: var(--surface); border-radius: 10px; padding: 6px 8px 9px;
+    position: relative;
+  }
+  /* rows dim by the same slider so the whole card fades together */
+  .widget .row::after { content: ""; position: absolute; inset: 0; border-radius: 10px;
+    background: transparent; pointer-events: none; }
+  .row .line { display: flex; justify-content: space-between; align-items: center; }
+  .row .name { font-size: 12px; font-weight: 500; color: var(--text); }
+  .row .count { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .track { height: 4px; border-radius: 2px; margin-top: 4px; background: color-mix(in srgb, var(--muted) 28%, var(--surface)); overflow: hidden; }
+  .fill { height: 100%; border-radius: 2px; background: var(--accent); }
+  .notehead { font-size: 10px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+  .note { font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+  .small { min-height: 110px; }
+  .small .wtitle { font-size: 13px; } .small .wcap { font-size: 9px; }
+  .small .row { padding: 4px 8px 6px; }
+  .small .row .name { font-size: 11px; }
+
+  /* phone-ish frame around each preview */
+  .frame { border-radius: 26px; padding: 10px; background: rgba(0,0,0,.25); }
+</style>
+</head>
+<body>
+  <h1>Planner · Android home-screen widgets</h1>
+  <p class="sub">Live preview of the new widget visuals: a translucent card that blends with your wallpaper,
+  softer 10&nbsp;dp category rows, no decoration dot on the shared widget, and a "Today" caption on My day.
+  This is an HTML approximation of the Glance layout, not the real Android renderer.</p>
+
+  <div class="toggle">
+    Theme:
+    <button id="darkBtn" aria-pressed="true">Wabi (dark)</button>
+    <button id="lightBtn" aria-pressed="false">Light</button>
+    <button id="wallBtn" aria-pressed="true">Busy wallpaper</button>
+  </div>
+  <div class="toggle">
+    <label for="alpha" style="color:#b9b5a8">Card transparency</label>
+    <input id="alpha" type="range" min="0" max="100" value="100" style="width:220px" />
+    <span id="alphaLabel" style="font-size:12px;color:#b9b5a8;min-width:120px">shipped look (80% / 70%)</span>
+  </div>
+
+  <div class="grid">
+    <div class="cell">
+      <h2>My day · medium</h2>
+      <div class="frame"><div class="widget" id="mydayMedium"></div></div>
+      <p class="hint">Own tasks. Overdue counts as open. Accent dot shown; caption "Today".</p>
+    </div>
+    <div class="cell">
+      <h2>My day · small</h2>
+      <div class="frame"><div class="widget small" id="mydaySmall"></div></div>
+      <p class="hint">Two rows max, no dot, compact paddings — the 2×1 tile.</p>
+    </div>
+    <div class="cell">
+      <h2>Their progress · medium</h2>
+      <div class="frame"><div class="widget shared" id="sharedMedium"></div></div>
+      <p class="hint">Shared day. No accent dot; caption is the date or "Shared with you".</p>
+    </div>
+    <div class="cell">
+      <h2>My day · large, with notes</h2>
+      <div class="frame"><div class="widget" id="mydayLarge" style="min-height:230px"></div></div>
+      <p class="hint">Five rows + notes on the big tile.</p>
+    </div>
+    <div class="cell">
+      <h2>States</h2>
+      <div class="frame" style="display:flex; flex-direction:column; gap:10px">
+        <div class="widget small"><div class="whead"><div><div class="wtitle">My day</div><div class="wcap">Today</div></div></div>
+          <p class="empty">Open Planner to see your day</p></div>
+        <div class="widget small"><div class="whead shared"><div><div class="wtitle">My day</div><div class="wcap">Today</div></div></div>
+          <p class="empty">No tasks for today yet</p></div>
+        <div class="widget small"><div class="whead shared"><div><div class="wtitle">Their progress</div><div class="wcap">Shared with you</div></div></div>
+          <p class="empty">No shared categories yet</p></div>
+      </div>
+      <p class="hint">Loading and empty states, per widget.</p>
+    </div>
+  </div>
+
+<script>
+const DATA_MY = {
+  heading: "My day", cap: "Today",
+  cats: [
+    { name: "Maths", done: 2, total: 4 },
+    { name: "Reading", done: 3, total: 3 },
+    { name: "Daily", done: 1, total: 5 },
+    { name: "Inbox", done: 0, total: 2 },
+  ],
+};
+const DATA_SHARED = {
+  heading: "Their day", cap: "Dec 6",
+  cats: [
+    { name: "Mathematics", done: 3, total: 5 },
+    { name: "Reading", done: 2, total: 2 },
+    { name: "Home", done: 1, total: 3 },
+  ],
+  notes: ["Question 4 is the one to check."],
+};
+
+function widgetHTML(data, opts) {
+  const { rows, notes, compact, shared, empty } = opts;
+  const noteList = Array.isArray(notes) ? notes : [];
+  let html = `<div class="whead${compact ? "" : ""}${shared ? " shared" : ""}">
+    <div><div class="wtitle">${data.heading}</div><div class="wcap">${data.cap}</div></div>
+    ${compact || shared ? "" : '<div class="wdot"></div>'}
+  </div>`;
+  if (empty) return html + `<p class="empty">${empty}</p>`;
+  for (const c of data.cats.slice(0, rows)) {
+    const pct = c.total ? Math.round((c.done / c.total) * 100) : 0;
+    html += `<div class="row"><div class="line"><span class="name">${c.name}</span>
+      <span class="count">${c.done}/${c.total}</span></div>
+      <div class="track"><div class="fill" style="width:${pct}%"></div></div></div>`;
+  }
+  if (noteList.length) {
+    html += `<div class="notehead">Notes</div>` +
+      noteList.map(n => `<div class="note">• ${n}</div>`).join("");
+  }
+  return html;
+}
+
+function render() {
+  document.getElementById("mydayMedium").innerHTML =
+    widgetHTML(DATA_MY, { rows: 3 });
+  document.getElementById("mydaySmall").innerHTML =
+    widgetHTML(DATA_MY, { rows: 2, compact: true });
+  document.getElementById("sharedMedium").innerHTML =
+    widgetHTML(DATA_SHARED, { rows: 3, shared: true, notes: true });
+  document.getElementById("mydayLarge").innerHTML =
+    widgetHTML(DATA_MY, { rows: 5, notes: DATA_SHARED.notes });
+}
+
+const darkBtn = document.getElementById("darkBtn");
+const lightBtn = document.getElementById("lightBtn");
+const wallBtn = document.getElementById("wallBtn");
+const alphaSlider = document.getElementById("alpha");
+const alphaLabel = document.getElementById("alphaLabel");
+let light = false, busy = true;
+
+darkBtn.onclick = () => { light = false; sync(); };
+lightBtn.onclick = () => { light = true; sync(); };
+wallBtn.onclick = () => { busy = !busy; sync(); };
+
+function sync() {
+  darkBtn.setAttribute("aria-pressed", String(!light));
+  lightBtn.setAttribute("aria-pressed", String(light));
+  wallBtn.setAttribute("aria-pressed", String(busy));
+  document.body.style.background = busy ? "" : "#0b0b0a";
+  render();
+  // A re-render rebuilt every tile, so the fade must be painted again.
+  paintAlpha();
+}
+
+/** The transparency fade is applied after render() so it always wins. */
+function paintAlpha() {
+  const v = Number(alphaSlider.value) / 100;
+  document.querySelectorAll(".widget").forEach(w => {
+    w.style.background = `rgba(${light ? "245,248,254" : "11,11,10"},${(0.80 * v).toFixed(3)})`;
+  });
+  const rowColor = light ? "238,243,252" : "25,25,22";
+  document.querySelectorAll(".row").forEach(r => {
+    r.style.background = `rgba(${rowColor},${(0.70 * v).toFixed(3)})`;
+  });
+}
+
+// The slider scales the whole card's transparency: 100 = the shipped Kotlin
+// alphas (root 0xCC, rows 0xB3). Lower fades toward fully glassy.
+function applyAlpha() {
+  const v = Number(alphaSlider.value) / 100;
+  const bgA = Math.round(0.80 * v * 100);
+  const rowA = Math.round(0.70 * v * 100);
+  alphaLabel.textContent = v === 1 ? "shipped look (80% / 70%)"
+    : `card ${bgA}% · rows ${rowA}%`;
+  sync(); // paintAlpha runs inside sync, after the fresh tiles exist
+}
+alphaSlider.oninput = applyAlpha;
+applyAlpha();
+</script>
+</body>
+</html>

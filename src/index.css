@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @import "./theme.css";
+@import "./theme/styles.css";
+@import "./design/sky.css";
 @import "./motion/index.css";
 
 :root {

@@ -11,36 +11,36 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { X } from "lucide-react";
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/mantine";
-import "@blocknote/core/fonts/inter.css";
 import "@blocknote/mantine/style.css";
 import "katex/dist/katex.min.css";
 import "./task-page.css";
-import { TASK_KINDS, type Task } from "../../domain/model";
-import { parseDays, REPEAT_OPTIONS } from "../../domain/recurrence";
-import { activeCategories } from "../../domain/tasks";
+import { type Task } from "../../domain/model";
+import { todayISO } from "../../domain/dates";
 import { useKeyboardInset } from "../../lib/keyboard";
 import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, usePresenceEntered, useSceneHold } from "../../lib/motion";
 import { addPhoto, resolveFileUrl, scheduleUploads, setFileHubClient } from "../../lib/note-files";
 import { useStore } from "../../state/store";
 import { useSync } from "../../state/sync";
 import { useToast } from "../../state/toast";
-import { catColor } from "../../theme/store";
-import { TaskCheck } from "../TaskMark";
+import { catColor, useThemeState } from "../../theme/store";
 import { formatTaskDate } from "./format";
 import { KeyboardBar } from "./KeyboardBar";
 import { blocksToMarkdown } from "./markdown";
 import { matchInlineMath, mathifyParsedBlocks } from "./math";
-import { goBack } from "./route";
+import { goBack, taskHref } from "./route";
 import { schema, type PlannerEditor } from "./schema";
 import { barSpaceForKeyboard, blockSnapshotById, keyboardBarHeight, pastedTaskConversions, quickAddReferenceId, quickAddTaskBlock } from "./quick-add";
 import { TASK_SLASH_TITLE, taskBlockProps, taskSlashAliases } from "./slash";
 import { canStartSwipeBack, shouldCommitSwipe, swipeBackProgress } from "./swipe";
 import { behindAt } from "../pageSwipe";
 import { PLACEHOLDER_TITLE, planSync, type BlockState, type Snapshot, type SubtaskState } from "./sync";
+import { SkyCheck, SkyRound, SkyLayer, BackIcon, CalendarIcon, DotsIcon, PixelIcon, PlusIcon, subjectIcon } from "../sky/SkyPrimitives";
+import { SkyMoveSheet } from "../sky/SkyMoveSheet";
+import { SkyTaskProperties } from "../sky/SkyTaskProperties";
 
 type AnyBlock = { id: string; type: string; props?: Record<string, unknown>; content?: unknown; children?: AnyBlock[] };
 
@@ -239,10 +239,17 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
   // it transitions the push in. Reversing mid-flight continues from where it is.
   const entered = usePresenceEntered(true);
 
+  const category = task ? data.categories.find((c) => c.id === task.categoryId && !c.deletedAt) : undefined;
+  const tone = category ? catColor(category.color) : "var(--ui-sub)";
+  const icon = subjectIcon(
+    category ?? null,
+    data.categories.filter((c) => !c.deletedAt).findIndex((c) => c.id === category?.id),
+  );
+
   return (
     <div
       ref={pageRef}
-      className={`task-page fixed inset-0 z-50 max-w-[100vw] overflow-x-hidden overflow-y-auto overscroll-contain bg-canvas${closing ? " task-page--closing" : entered ? "" : " is-pre"}${swipeClass}`}
+      className={`task-page sky-task-page fixed inset-0 z-50 max-w-[100vw] overflow-hidden overscroll-contain bg-canvas${closing ? " task-page--closing" : entered ? "" : " is-pre"}${swipeClass}`}
       style={pageStyle}
       onPointerDown={onSwipeDown}
       onPointerMove={onSwipeMove}
@@ -251,23 +258,37 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
       // Keep the day page's single-key shortcuts (n, t, arrows) from firing underneath.
       onKeyDown={(e) => e.key !== "Escape" && e.nativeEvent.stopPropagation()}
     >
-      <div className="sticky top-0 z-10 bg-canvas pt-[var(--safe-top)]">
-        <div className="mx-auto flex h-14 w-full max-w-[720px] items-center px-4 md:px-0">
+      <div className="sky-task-bar">
+        <SkyRound label="Back to day" onClick={goBack}>
+          <BackIcon />
+        </SkyRound>
+        {category ? (
           <button
-            onClick={goBack}
-            aria-label="Back to day"
-            title="Back (Esc)"
-            className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full text-muted transition-[color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-ink active:scale-90 active:duration-0"
+            type="button"
+            className="sky-task-subject"
+            onClick={() => {
+              goBack();
+              window.dispatchEvent(new CustomEvent("planner:open-subject", { detail: category.id }));
+            }}
           >
-            <ArrowLeft size={20} />
+            <span className="sky-subject-icon" style={{ width: 30, height: 30, color: tone }}>
+              <PixelIcon path={icon} size={17} />
+            </span>
+            <span className="sky-type">{category.name}</span>
           </button>
-        </div>
+        ) : (
+          <span className="sky-type sky-muted">Inbox</span>
+        )}
       </div>
-      {!bodyReady ? null : task ? (
-        <TaskDocument key={task.id} task={task} keyboard={keyboard} pageRef={pageRef} closing={closing} />
-      ) : (
-        <div className="mx-auto max-w-[720px] px-4 pt-16 text-muted">This task no longer exists.</div>
-      )}
+      <div className="sky-task-body">
+        {!bodyReady ? null : task ? (
+          <TaskDocument key={task.id} task={task} keyboard={keyboard} pageRef={pageRef} closing={closing} />
+        ) : (
+          <div className="sky-type sky-muted" style={{ padding: 24 }}>
+            This task no longer exists.
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -301,9 +322,17 @@ const TaskDocument = memo(function TaskDocument({
   const commitTitleRef = useRef<() => void>(() => {});
   const editorRef = useRef<PlannerEditor | null>(null);
   const subs = useMemo(
-    () => data.tasks.filter((t) => t.parentId === task.id && !t.archivedAt),
+    () => data.tasks.filter((t) => t.parentId === task.id && !t.archivedAt && !t.deletedAt),
     [data.tasks, task.id],
   );
+  const [propsOpen, setPropsOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [subDraft, setSubDraft] = useState("");
+  const { style } = useThemeState();
+  const category = data.categories.find((c) => c.id === task.categoryId && !c.deletedAt);
+  const linked = !!category?.linkedSubjectId;
+  const handoff = task.note?.handoff;
+  const wordCount = (task.note?.content ?? "").trim().split(/\s+/).filter(Boolean).length;
 
   // Always-fresh views for async callbacks.
   const subsRef = useRef(subs);
@@ -492,7 +521,7 @@ const TaskDocument = memo(function TaskDocument({
         return { props: { url: ref, name } };
       },
       resolveFileUrl: (url) => resolveFileUrl(url, clientRef.current),
-      placeholders: { default: "Write something, or type '/' for commands" },
+      placeholders: { default: "Start writing" },
       // Plain Markdown pastes become real blocks, even alongside HTML (the
       // desktop path, reused here). Bullet/checklist blocks the paste just
       // inserted become tasks, so a pasted "- [ ]" list is tickable subtasks;
@@ -528,7 +557,7 @@ const TaskDocument = memo(function TaskDocument({
     } catch {
       // No live cursor (never focused): "+ Task" appends at the bottom.
     }
-    const page = pageRef.current;
+    const page = pageRef.current?.querySelector<HTMLElement>(".sky-task-scroll") ?? pageRef.current;
     if (!page) return;
     let coords: { top: number; bottom: number };
     try {
@@ -778,28 +807,42 @@ const TaskDocument = memo(function TaskDocument({
     };
   }, []);
 
-  const category = data.categories.find((c) => c.id === task.categoryId);
-  const color = category ? catColor(category.color) : "var(--color-accent)";
-  const cats = activeCategories(data.categories);
-  const repeatValue = task.rrule?.startsWith("days:") ? "custom" : (task.rrule ?? "");
-  const repeatLabel = !repeatValue
-    ? "Repeat"
-    : repeatValue === "custom"
-      ? `Days: ${parseDays(task.rrule ?? "").join(",")}`
-      : (REPEAT_OPTIONS.find((o) => o.value === repeatValue)?.label ?? repeatValue);
+  function addSubtaskLine() {
+    const value = subDraft.trim();
+    if (!value) return;
+    actions.addSubtask(task.id, value);
+    setSubDraft("");
+  }
+
+  function removeSubtask(id: string) {
+    const snapshot = actions.snapshotTaskChange();
+    actions.deleteTask(id);
+    notify("To-do removed", "success", { label: "Undo", run: () => actions.undoTaskChange(snapshot ?? undefined) });
+  }
+
+  function markReady() {
+    actions.markNoteDone(task.id);
+    notify("Note ready for LearnHarness", "success");
+  }
+
+  async function sendNote() {
+    const result = await actions.sendToLearnHarness(task.id);
+    notify(result.message, result.ok ? "success" : "error");
+  }
+
+  const statusLabel =
+    handoff?.status === "sent"
+      ? "Sent to LearnHarness"
+      : handoff?.status === "ready"
+        ? "Ready for LearnHarness"
+        : handoff?.status === "failed"
+          ? "Handoff failed"
+          : "Not prepared yet";
 
   return (
     <>
-      <article className="mx-auto w-full max-w-[720px] px-4 pt-6 md:px-0 md:pt-10">
-        <div className="flex items-start gap-3">
-          <div className="-ml-2 -mt-[5px]">
-            <TaskCheck
-              checked={task.done}
-              color="var(--color-ink)"
-              onToggle={() => actions.toggleTask(task.id)}
-              size={28}
-            />
-          </div>
+      <div className="sky-task-doc">
+        <div className="sky-task-head">
           <textarea
             ref={titleInputRef}
             value={title}
@@ -815,156 +858,179 @@ const TaskDocument = memo(function TaskDocument({
               }
             }}
             aria-label="Task title"
-            style={{ fontSize: 23, lineHeight: 1.25, fontWeight: 700, letterSpacing: "-0.02em" }}
-            className={`min-w-0 flex-1 resize-none bg-transparent font-bold tracking-[-0.025em] outline-none [field-sizing:content] placeholder:text-ink/25 ${
-              task.done ? "text-ink/40 line-through decoration-ink/25" : ""
-            }`}
+            data-done={task.done}
+            className="sky-task-title-input"
           />
-        </div>
-
-        <div className="properties mt-3 flex flex-wrap items-center gap-x-5 gap-y-0 pl-0 md:pl-[36px]">
-          <label className="property-control">
-            <span className="property-dot" style={{ background: color }} />
-            <span className="max-w-[130px] truncate">{category?.name ?? "No category"}</span>
-            <select
-              aria-label="Category"
-              value={task.categoryId ?? ""}
-              onChange={(e) => actions.updateTask(task.id, { categoryId: e.target.value || null })}
-              className="property-input"
-            >
-              <option value="">No category</option>
-              {cats.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="property-control">
-            <span>{task.date ? formatTaskDate(task.date) : "Add date"}</span>
-            <input
-              type="date"
-              aria-label="Date"
-              value={task.date}
-              onChange={(e) => e.target.value && actions.updateTask(task.id, { date: e.target.value })}
-              className="property-input"
+          <div className="sky-task-meta-row">
+            <SkyCheck
+              done={task.done}
+              onToggle={() => actions.toggleTask(task.id)}
+              label={task.done ? "Mark task not done" : "Mark task done"}
+              size="large"
             />
-          </label>
-          <label className="property-control">
-            <span>{task.time || "Add time"}</span>
-            <input
-              type="time"
-              aria-label="Time"
-              value={task.time ?? ""}
-              onChange={(e) => actions.updateTask(task.id, { time: e.target.value || undefined })}
-              className="property-input"
-            />
-          </label>
-          <label className="property-control">
-            <span>{repeatLabel}</span>
-            <select
-              aria-label="Repeat"
-              value={repeatValue}
-              onChange={(e) =>
-                actions.updateTask(task.id, {
-                  rrule: e.target.value === "custom" ? "days:1,3,5" : e.target.value || undefined,
-                })
-              }
-              className="property-input"
-            >
-              {REPEAT_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-              <option value="custom">
-                {task.rrule?.startsWith("days:") ? `Days: ${parseDays(task.rrule).join(",")}` : "Custom days"}
-              </option>
-            </select>
-          </label>
-          <label className="property-control capitalize">
-            <span>{task.kind}</span>
-            <select
-              aria-label="Kind"
-              value={task.kind}
-              onChange={(e) => actions.updateTask(task.id, { kind: e.target.value as Task["kind"] })}
-              className="property-input"
-            >
-              {TASK_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {k}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="mt-5 border-t border-line pt-4">
-          <div
-            className="note-editor"
-            onFocusCapture={() => (wrote.current = true)}
-            onPointerDownCapture={(event) => {
-              // Tapping a photo previews it; BlockNote keeps its own UI elsewhere.
-              if ((event.target as Element).closest?.('[data-content-type="image"] img')) event.preventDefault();
-            }}
-            onClickCapture={(event) => {
-              if ((event.target as Element).closest?.('[data-content-type="image"] img')) {
-                event.preventDefault();
-                event.stopPropagation();
-                openViewer(event.target);
-              }
-            }}
-          >
-            <BlockNoteView
-              editor={editor}
-              theme="dark"
-              slashMenu={false}
-              formattingToolbar={false}
-              sideMenu={false}
-              emojiPicker={false}
-              filePanel={false}
-              tableHandles={false}
-              className="planner-editor"
-              onChange={handleChange}
-            >
-              <SuggestionMenuController
-                triggerCharacter="/"
-                getItems={async (query) =>
-                  filterSuggestionItems(
-                    withAfterBasic(getDefaultReactSlashMenuItems(editor), {
-                      title: TASK_SLASH_TITLE,
-                      aliases: taskSlashAliases,
-                      group: "Basic blocks",
-                      subtext: "A real subtask you can tick off",
-                      icon: <span className="text-[13px]">&#9744;</span>,
-                      onItemClick: () => {
-                        const id = actionsRef.current.addSubtask(task.id, PLACEHOLDER_TITLE);
-                        if (!id) return;
-                        optimistic.current.set(id, { id, title: PLACEHOLDER_TITLE, done: false });
-                        lastRef.current.set(id, { title: PLACEHOLDER_TITLE, done: false });
-                        insertOrUpdateBlockForSlashMenu(editor, taskBlockProps(id) as never);
-                      },
-                    }),
-                    query,
-                  )
-                }
-              />
-            </BlockNoteView>
-          </div>
-          <div className="quick-add-row">
-            <button
-              type="button"
-              className="quick-add-task"
-              onPointerDown={keepFocusOnQuickAdd}
-              onMouseDown={keepFocusOnQuickAdd}
-              onClick={addTaskLine}
-              aria-label="Add task"
-            >
-              + Task
+            <button type="button" className="sky-date-pill" onClick={() => setMoveOpen(true)}>
+              <CalendarIcon />
+              {formatTaskDate(task.date)}
             </button>
+            {task.time ? <span className="sky-type sky-muted">{task.time}</span> : null}
+            <span style={{ flex: 1 }} />
+            <SkyRound label="Task properties" onClick={() => setPropsOpen(true)}>
+              <DotsIcon />
+            </SkyRound>
           </div>
         </div>
-      </article>
+        <div className="sky-window sky-task-window">
+          <SkyLayer />
+          <div className="sky-task-scroll">
+            <section className="sky-panel">
+              <div className="sky-panel-head">
+                <span className="sky-type" style={{ flex: 1 }}>To-dos</span>
+                <span className="sky-type sky-muted">
+                  {subs.filter((s) => s.done).length}/{subs.length}
+                </span>
+              </div>
+              {subs.map((sub) => (
+                <div key={sub.id} className="sky-row">
+                  <SkyCheck
+                    done={sub.done}
+                    onToggle={() => actions.toggleTask(sub.id)}
+                    label={`Mark ${sub.title} ${sub.done ? "not done" : "done"}`}
+                  />
+                  <button
+                    type="button"
+                    className="sky-title sky-task-title"
+                    data-done={sub.done}
+                    onClick={() => {
+                      window.location.hash = taskHref(sub.id);
+                    }}
+                  >
+                    {sub.title}
+                  </button>
+                  {sub.note ? <span className="sky-type sky-muted">note</span> : null}
+                  <button type="button" className="sky-ic sky-soft" aria-label={`Remove ${sub.title}`} onClick={() => removeSubtask(sub.id)}>
+                    <X size={16} />
+                  </button>
+                </div>
+              ))}
+              <div className="sky-row sky-goal-add">
+                <input
+                  className="sky-field"
+                  placeholder="Add a to-do"
+                  aria-label="Add a to-do"
+                  value={subDraft}
+                  onChange={(e) => setSubDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") addSubtaskLine();
+                    if (e.key === "Escape") setSubDraft("");
+                  }}
+                />
+                <button type="button" className="sky-ic" aria-label="Add a to-do: add" onClick={addSubtaskLine}>
+                  <PlusIcon />
+                </button>
+              </div>
+            </section>
+
+            <section className="sky-panel sky-writing-panel">
+              <div
+                className="note-editor sky-note-editor"
+                onFocusCapture={() => (wrote.current = true)}
+                onPointerDownCapture={(event) => {
+                  if ((event.target as Element).closest?.('[data-content-type="image"] img')) event.preventDefault();
+                }}
+                onClickCapture={(event) => {
+                  if ((event.target as Element).closest?.('[data-content-type="image"] img')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openViewer(event.target);
+                  }
+                }}
+              >
+                <BlockNoteView
+                  editor={editor}
+                  theme={style === "paper" ? "light" : "dark"}
+                  slashMenu={false}
+                  formattingToolbar={false}
+                  sideMenu={false}
+                  emojiPicker={false}
+                  filePanel={false}
+                  tableHandles={false}
+                  className="planner-editor"
+                  onChange={handleChange}
+                >
+                  <SuggestionMenuController
+                    triggerCharacter="/"
+                    getItems={async (query) =>
+                      filterSuggestionItems(
+                        withAfterBasic(getDefaultReactSlashMenuItems(editor), {
+                          title: TASK_SLASH_TITLE,
+                          aliases: taskSlashAliases,
+                          group: "Basic blocks",
+                          subtext: "A real subtask you can tick off",
+                          icon: <span className="text-[13px]">&#9744;</span>,
+                          onItemClick: () => {
+                            const id = actionsRef.current.addSubtask(task.id, PLACEHOLDER_TITLE);
+                            if (!id) return;
+                            optimistic.current.set(id, { id, title: PLACEHOLDER_TITLE, done: false });
+                            lastRef.current.set(id, { title: PLACEHOLDER_TITLE, done: false });
+                            insertOrUpdateBlockForSlashMenu(editor, taskBlockProps(id) as never);
+                          },
+                        }),
+                        query,
+                      )
+                    }
+                  />
+                </BlockNoteView>
+              </div>
+              <div className="quick-add-row">
+                <button
+                  type="button"
+                  className="quick-add-task"
+                  onPointerDown={keepFocusOnQuickAdd}
+                  onMouseDown={keepFocusOnQuickAdd}
+                  onClick={addTaskLine}
+                  aria-label="Add task"
+                >
+                  + Task
+                </button>
+              </div>
+              <button type="button" className="sky-photo-slot sky-type" onClick={() => openPicker(photosInput)}>
+                Photo
+              </button>
+            </section>
+
+            <section className="sky-panel sky-handoff-panel">
+              <div className="sky-panel-head">
+                <span className="sky-type" style={{ flex: 1 }}>LearnHarness</span>
+                <span className="sky-type sky-muted">{wordCount} words</span>
+              </div>
+              <div className="sky-type sky-handoff-status">{statusLabel}</div>
+              <div className="sky-handoff-actions">
+                <button type="button" className="sky-chip" onClick={markReady} disabled={!linked}>
+                  Mark done & prepare
+                </button>
+                <button
+                  type="button"
+                  className="sky-chip"
+                  onClick={() => void sendNote()}
+                  disabled={!linked || !(task.note?.content ?? "").trim()}
+                >
+                  Send to LearnHarness
+                </button>
+              </div>
+              {handoff?.fileName ? <div className="sky-type sky-muted sky-handoff-file">{handoff.fileName}</div> : null}
+              {handoff?.error ? <div className="sky-type sky-danger sky-handoff-file">{handoff.error}</div> : null}
+              {!linked ? (
+                <div className="sky-type sky-muted sky-handoff-file">
+                  Link a LearnHarness subject in the subject settings to send this note.
+                </div>
+              ) : null}
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <SkyTaskProperties task={task} open={propsOpen} onClose={() => setPropsOpen(false)} />
+      <SkyMoveSheet taskId={moveOpen ? task.id : null} today={todayISO()} onClose={() => setMoveOpen(false)} />
 
       <input
         ref={cameraInput}

@@ -179,7 +179,8 @@
 }
 .planner-editor .bn-inline-content:has(> .ProseMirror-trailingBreak:only-child)::before,
 .planner-editor [data-is-empty-and-focused] .bn-inline-content::before {
-  color: var(--color-faint);
+  color: var(--ui-sub, var(--color-faint));
+  font-style: normal;
 }
 
 /* Properties: one wrapping line of muted text, no boxes and no icons. */

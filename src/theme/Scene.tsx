@@ -7,9 +7,9 @@ import { THEMES } from "./themes";
 
 /** The fixed canvas behind the app for scene themes. Renders nothing for the others (and for high contrast). */
 export function Scene() {
-  const { theme, animation, fx } = useThemeState();
+  const { theme, style, animation, fx } = useThemeState();
   const reduced = useReducedMotion();
-  const kind = !fx || theme === "contrast" ? undefined : THEMES[theme].scene;
+  const kind = style !== "legacy" || !fx || theme === "contrast" ? undefined : THEMES[theme].scene;
   const ref = useRef<HTMLCanvasElement>(null);
   const handleRef = useRef<SceneHandle | null>(null);
   useEffect(() => {

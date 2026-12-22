@@ -162,7 +162,7 @@ describe("GQ pass 4: an older subject Undo keeps records revived since", () => {
 describe("GQ pass 4: heading order can be changed", () => {
   it("renumbers the moved headings, never regresses a stamp and keeps the rest", () => {
     const a = { ...group("a", "c1", 0), updatedAt: FUTURE };
-    const b = { ...group("b", "c1", 1) };
+    const b = { ...group("b", "c1", 1), updatedAt: "2026-12-15T09:00:00.000Z" };
     const other = group("x", "c2", 5);
     const next = applyGoalGroupOrder([a, b, other], ["b", "a"], NOW);
     expect(next.find((g) => g.id === "b")).toMatchObject({ order: 0, updatedAt: NOW });
