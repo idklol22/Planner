@@ -1,63 +1,25 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { useSync } from "./sync";
-import { useToast } from "./toast";
-import { profileLabel } from "../shared/model";
 
-const CHANGED = "planner:activity-preference";
-function subscribe(listener: () => void) {
-  window.addEventListener(CHANGED, listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    window.removeEventListener(CHANGED, listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-function useActivityPreference() {
-  const { config, currentProfile, client } = useSync();
-  const owner = currentProfile();
-  const key = `planner.activity.v1.${owner}.${config.url}`;
-  const enabled = useSyncExternalStore(subscribe, () => {
-    try { return localStorage.getItem(key) === "yes"; } catch { return false; }
-  });
-  return { enabled, key, client, owner };
-}
-
-export function ActivitySetting() {
-  const { enabled, key, client, owner } = useActivityPreference();
-  const notify = useToast();
-  return (
-    <label className="mt-4 flex min-h-12 items-center gap-4">
-      <span className="min-w-0 flex-1 text-sm font-semibold">
-        Record app opens
-        <span className="mt-1 block text-xs font-normal leading-relaxed text-muted">
-          Save {profileLabel(owner)}’s profile, platform and time to the planner database when this device
-          opens the app or returns after 30 seconds away. Visible to database administrators.
-          Turning this off stops future records.
-        </span>
-      </span>
-      <input aria-label="Record app opens" className="h-6 w-6 shrink-0" type="checkbox"
-        checked={enabled} disabled={!client && !enabled}
-        onChange={event => {
-          try {
-            if (event.target.checked) localStorage.setItem(key, "yes");
-            else localStorage.removeItem(key);
-            window.dispatchEvent(new Event(CHANGED));
-          } catch { notify("Couldn’t save activity preference", "error"); }
-        }} />
-    </label>
-  );
+// Older iOS WebViews support random values but have no randomUUID method.
+function eventId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, n => n.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
 // Use one source of foreground changes per platform. Polling and widget refreshes
 // must never count as launches. A failed write cannot block app startup.
 export function ActivityRunner() {
-  const { enabled, client, key, owner } = useActivityPreference();
-  const seen = useRef<string | null>(null);
+  const { client } = useSync();
+  const seen = useRef<typeof client>(null);
   useEffect(() => {
-    if (!enabled || !client) {
+    if (!client) {
       seen.current = null;
       return;
     }
@@ -65,9 +27,8 @@ export function ActivityRunner() {
     let away: number | undefined;
     const record = async () => {
       try {
-        const device = await client.me();
-        if (!live || device.profile !== owner || device.role !== "user") return;
-        await client.recordAppOpen(crypto.randomUUID(), Capacitor.getPlatform());
+        // Only the hub resolves the owner, even while the local profile is loading.
+        await client.recordAppOpen(eventId(), Capacitor.getPlatform());
       } catch { /* Offline launches are skipped instead of giving them a later timestamp. */ }
     };
     const change = (active: boolean) => {
@@ -76,8 +37,8 @@ export function ActivityRunner() {
         away ??= Date.now();
         return;
       }
-      if (seen.current !== key || (away !== undefined && Date.now() - away >= 30_000)) {
-        seen.current = key;
+      if (seen.current !== client || (away !== undefined && Date.now() - away >= 30_000)) {
+        seen.current = client;
         void record();
       }
       away = undefined;
@@ -94,6 +55,6 @@ export function ActivityRunner() {
       document.removeEventListener("visibilitychange", visible);
       void listener?.then(handle => handle.remove()).catch(() => {});
     };
-  }, [enabled, key, client, owner]);
+  }, [client]);
   return null;
 }

@@ -52,7 +52,7 @@ for each row when (old.done = 1 and (new.done = 0 or new.deleted_at is not null
   or new.completed_at is distinct from old.completed_at))
 execute function public.clear_task_heart();
 
--- Opt-in only. No location, device identifiers or task content.
+-- Connected foreground sessions. No location, device identifiers or task content.
 create table public.app_open (
   id uuid primary key,
   profile text not null check (profile in ('me','her')),

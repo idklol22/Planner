@@ -20,7 +20,6 @@ import { HealthSettings } from "./HealthSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { ThemePicker } from "./ThemePicker";
 import { isAndroid } from "../native/planner-native";
-import { ActivitySetting } from "../state/appActivity";
 import { WidgetSettings } from "./WidgetSettings";
 import { Button, Input, Panel } from "./ui";
 
@@ -270,6 +269,8 @@ export function SettingsView() {
             <p className="mt-1 text-xs leading-relaxed text-muted">
               Sync tasks, categories and meals through your hub, mirror LearnHarness subjects and deadlines, and hand
               notes off through the hub. The token stays on this device. Leave both fields empty to stay offline.
+              When connected, Planner records your profile, platform and open time in the hub database
+              on launch and when you return after 30 seconds away. Database administrators can see these records.
               Photos in notes stay on this phone. They are sent to your computer only with the task that contains them.
             </p>
           </div>
@@ -332,7 +333,6 @@ export function SettingsView() {
           </p>
         )}
 
-        <ActivitySetting />
         <label htmlFor="letcode-category" className="mb-2 mt-5 block text-[11px] font-medium text-muted">
           LetCode category
         </label>
