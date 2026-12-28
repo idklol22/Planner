@@ -269,8 +269,6 @@ export function SettingsView() {
             <p className="mt-1 text-xs leading-relaxed text-muted">
               Sync tasks, categories and meals through your hub, mirror LearnHarness subjects and deadlines, and hand
               notes off through the hub. The token stays on this device. Leave both fields empty to stay offline.
-              When connected, Planner records your profile, platform and open time in the hub database
-              on launch and when you return after 30 seconds away. Database administrators can see these records.
               Photos in notes stay on this phone. They are sent to your computer only with the task that contains them.
             </p>
           </div>
