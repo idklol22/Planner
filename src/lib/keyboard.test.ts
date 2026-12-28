@@ -7,7 +7,20 @@ import {
   keyboardOpenFromHeight,
   keyboardOverlap,
   measureKeyboardInset,
+  taskKeyboardGeometry,
 } from "./keyboard";
+
+describe("task composer keyboard geometry", () => {
+  it("keeps the iOS composer clear of the visual keyboard, including after a pan", () => {
+    expect(taskKeyboardGeometry(800, 450, 0)).toEqual({ open: true, overlap: 350 });
+    expect(taskKeyboardGeometry(800, 450, 330)).toEqual({ open: true, overlap: 20 });
+  });
+
+  it("compacts for a resized Android layout without adding the keyboard height again", () => {
+    expect(taskKeyboardGeometry(450, 450, 0, 800)).toEqual({ open: true, overlap: 0 });
+    expect(taskKeyboardGeometry(800, 800, 0, 800)).toEqual({ open: false, overlap: 0 });
+  });
+});
 
 describe("keyboardInset", () => {
   it("is zero when the visual viewport has not shrunk", () => {

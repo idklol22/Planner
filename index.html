@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#FAF4E9" />
     <meta name="description" content="A calm daily planner with colourful categories and notes." />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Planner" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/favicon.png" />
@@ -21,14 +21,15 @@
         var SCENES = ["midnight", "smoke", "nimbus", "uzumaki"];
         var GLASS = ["midnight", "smoke", "ember", "nimbus", "uzumaki"];
         var BG = { wabi: "#0b0b0a", midnight: "#060606", smoke: "#0a0a0b", graphite: "#1c1d20", contrast: "#000000", red: "#0b0707", orange: "#0b0805", ember: "#140a07", emerald: "#04110c", ocean: "#041218", sapphire: "#070b1a", citrus: "#0e1206", blue: "#f5f8fe", nimbus: "#05060f", uzumaki: "#0b0b0a" };
-        var STYLES = ["morning", "noon", "dusk", "night", "paper", "glyph", "legacy"];
+        var STYLES = ["morning", "noon", "dusk", "night", "paper", "glyph", "sprout", "rooftop", "legacy"];
         var SKY = ["morning", "noon", "dusk", "night"];
-        var t = "wabi", st = "morning", g = null, fx = false;
+        var FRAME = { morning: "#233F47", noon: "#21466B", dusk: "#473454", night: "#162442", paper: "#F2F2EF", glyph: "#282733", sprout: "#FCF8F0", rooftop: "#FAF4E9" };
+        var t = "wabi", st = "rooftop", g = null, fx = false;
         try {
           var v = localStorage.getItem("planner.theme");
           if (ALL.indexOf(v) >= 0) t = v;
           var sv = localStorage.getItem("planner.style");
-          if (sv && STYLES.indexOf(sv) >= 0) st = sv;
+          if (sv && sv !== "legacy" && STYLES.indexOf(sv) >= 0) st = sv;
           g = localStorage.getItem("planner.glass." + t);
           fx = localStorage.getItem("planner.fx") === "1";
         } catch (e) {}
@@ -42,7 +43,7 @@
         r.setAttribute("data-layout", legacy && fx && glass ? "tiles" : "flat");
         r.setAttribute("data-sky", SKY.indexOf(st) >= 0 ? st : "none");
         var m = document.querySelector('meta[name="theme-color"]');
-        if (m) m.setAttribute("content", legacy ? BG[t] : "#000000");
+        if (m) m.setAttribute("content", legacy ? BG[t] : FRAME[st]);
       })();
     </script>
   </head>

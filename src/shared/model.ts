@@ -2,8 +2,7 @@
  *
  *  These shapes mirror the hub's `/shared` response. They live in the web app
  *  instead of importing server code so the same UI builds for desktop, iOS and
- *  Android. Nothing here mutates the other person's data: notes are the only
- *  write the shared view allows. */
+ *  Android. Nothing here mutates the other person's data: notes and hearts are stored separately. */
 
 export const SHARED_PROFILES = ["me", "her"] as const;
 export type SharedProfile = (typeof SHARED_PROFILES)[number];
@@ -25,6 +24,8 @@ export interface SharedTask {
   parentId?: string | null;
   order?: number;
   done?: boolean;
+  heartedBy?: SharedProfile;
+  completedAt?: string | null;
   time?: string | null;
   deletedAt?: string | null;
   archivedAt?: string | null;

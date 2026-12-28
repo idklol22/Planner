@@ -4,6 +4,8 @@ import {
   noteAuthorLabel,
   normalizeSharedView,
   notesForMe,
+  otherProfile,
+  type SharedProfile,
   type SharedNote,
 } from "../shared/model";
 import { useSync } from "../state/sync";
@@ -54,7 +56,9 @@ export function NotesList({ notes }: { notes: SharedNote[] }) {
   );
 }
 
-export function NotesForYou() {
+export type ReceivedHearts = Map<string, { author: SharedProfile; completedAt?: string | null }>;
+
+export function NotesForYou({ onHearts }: { onHearts?: (hearts: ReceivedHearts) => void }) {
   const { client, configured, currentProfile, status } = useSync();
   const own = currentProfile();
   const [notes, setNotes] = useState<SharedNote[]>(() => readCachedNotes());
@@ -73,13 +77,25 @@ export function NotesForYou() {
   }, []);
 
   useEffect(() => {
+    onHearts?.(new Map());
+  }, [client, own, onHearts]);
+
+  useEffect(() => {
     if (!client || !configured) return;
     let live = true;
     client
       .sharedView(own)
       .then((view) => {
         if (!live) return;
-        const mine = notesForMe(normalizeSharedView(view).notes, own);
+        const snapshot = normalizeSharedView(view);
+        const hearts: ReceivedHearts = new Map();
+        for (const task of snapshot.tasks) {
+          if (task.done && task.heartedBy === otherProfile(own)) {
+            hearts.set(task.id, { author: task.heartedBy, completedAt: task.completedAt });
+          }
+        }
+        onHearts?.(hearts);
+        const mine = notesForMe(snapshot.notes, own);
         setNotes(mine);
         try {
           localStorage.setItem(NOTES_FOR_ME_KEY, JSON.stringify(mine));
@@ -93,7 +109,7 @@ export function NotesForYou() {
     return () => {
       live = false;
     };
-  }, [client, configured, own, tick, status.lastSyncedAt]);
+  }, [client, configured, own, tick, status.lastSyncedAt, onHearts]);
 
   const shown = useMemo(() => (configured ? notesForMe(notes, own) : []), [configured, notes, own]);
   if (!shown.length) return null;

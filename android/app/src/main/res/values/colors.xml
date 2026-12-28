@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Wabi palette, matching src/theme/themes.ts. -->
+    <!-- Rooftop launch frame, matching src/theme/styles.ts. -->
     <color name="colorPrimary">#121210</color>
-    <color name="colorPrimaryDark">#0B0B0A</color>
+    <color name="colorPrimaryDark">#FAF4E9</color>
     <color name="colorAccent">#6DF0A0</color>
 </resources>

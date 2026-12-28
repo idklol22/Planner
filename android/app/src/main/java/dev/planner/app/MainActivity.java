@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
         // Must run before super.onCreate: the bridge exports plugin headers to JS
         // while it is built. Registered later, JS silently uses the web no-op.
         registerPlugin(PlannerWidgetPlugin.class);
+        registerPlugin(PlannerChromePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

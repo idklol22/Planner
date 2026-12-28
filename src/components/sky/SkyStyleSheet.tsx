@@ -1,8 +1,9 @@
+import { DayIllustration } from "./DayIllustration";
 import { setStyle, useThemeState } from "../../theme/store";
 import { STYLE_LIST } from "../../theme/styles";
 import { SkySheet } from "./SkyPrimitives";
 
-/** The style sheet: the six Sky styles. */
+/** The style sheet: all Sky styles. */
 export function SkyStyleSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { style } = useThemeState();
   return (
@@ -17,6 +18,7 @@ export function SkyStyleSheet({ open, onClose }: { open: boolean; onClose: () =>
             onClick={() => setStyle(s.id)}
           >
             <span className="sky-style-preview" style={{ background: s.preview }}>
+              <DayIllustration style={s.id} />
             </span>
             <span className="sky-type">{s.name}</span>
           </button>

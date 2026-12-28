@@ -636,6 +636,25 @@ export async function handle(
             const target = url.searchParams.get("profile");
             if (!isProfile(target)) throw new HttpError("profile must be 'me' or 'her'", 400);
             response = json(await store.sharedView(target));
+          } else if (request.method === "POST" && path === "/shared/heart") {
+            if (role !== "user") throw new HttpError("user role required", 403);
+            const body = await readJson(request);
+            if (!isRecord(body) || typeof body.taskId !== "string" || !body.taskId.trim() ||
+                typeof body.active !== "boolean") throw new HttpError("taskId and active required", 400);
+            if (!await store.setTaskHeart(body.taskId, profile, body.active)) {
+              throw new HttpError("Completed shared task unavailable", 404);
+            }
+            response = json({ heartedBy: body.active ? profile : null });
+          } else if (request.method === "POST" && path === "/activity/open") {
+            if (role !== "user") throw new HttpError("user role required", 403);
+            const body = await readJson(request);
+            if (!isRecord(body) || typeof body.id !== "string" ||
+                !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(body.id) ||
+                typeof body.platform !== "string" || !["android", "ios", "web"].includes(body.platform)) {
+              throw new HttpError("Open id and platform required", 400);
+            }
+            await store.recordOpen(body.id, profile, body.platform);
+            response = json({ ok: true });
           } else if (request.method === "POST" && path === "/shared/notes") {
             if (role !== "user") throw new HttpError("user role required", 403);
             const raw = await readJson(request);

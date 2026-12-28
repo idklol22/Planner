@@ -42,7 +42,7 @@ export function HabitsView({ date }: { date: ISODate }) {
   return (
     <div className="pb-6">
       <p className="page-block mb-4 px-1 text-[13px] leading-relaxed text-muted">
-        Habits are daily suggestions. Set their schedule and category here — they appear as faded rows on your day.
+        Choose a schedule and subject for each habit. Tap a faded habit on your planner to add it as a task.
       </p>
 
       <div className="page-block mb-5 flex">

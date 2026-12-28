@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isComposingKey } from "./inlineSave";
 import { createPortal } from "react-dom";
 import type { ISODate } from "../domain/dates";
 import type { Habit } from "../domain/model";
 import { activeCategories } from "../domain/tasks";
+import { useEditorViewport } from "../lib/keyboard";
 import { usePresenceEntered, useSheetDrag } from "../lib/motion";
 import { useStore } from "../state/store";
 import { Collapse } from "./Collapse";
@@ -39,6 +41,7 @@ export function HabitEditor({
   onClose: () => void;
 }) {
   const { data, actions } = useStore();
+  const viewport = useEditorViewport();
   const [title, setTitle] = useState(habit?.title ?? "");
   const [cat, setCat] = useState<string>(habit?.categoryId ?? categoryId ?? "");
   const [start, setStart] = useState(habit?.startDate ?? date);
@@ -92,6 +95,7 @@ export function HabitEditor({
   // A fixed child of the blurred sheet would be anchored to the sheet on iOS.
   return createPortal(
     <div
+      style={{ top: viewport.top, bottom: viewport.overlap }}
       className={`fixed inset-0 z-[70] flex items-end justify-center md:items-center ${
         closing ? "pointer-events-none" : ""
       }`}
@@ -109,7 +113,7 @@ export function HabitEditor({
         aria-modal="true"
         aria-label={habit ? "Edit habit" : "New habit"}
         tabIndex={-1}
-        className={`panel-sheet habit-sheet relative flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden bg-canvas ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
+        className={`panel-sheet habit-sheet relative flex w-full max-w-[460px] flex-col overflow-hidden bg-canvas ${closing ? "is-closing" : entered ? "" : "is-pre"}`}
       >
         {/* Draggable grabber: stays pinned to the sheet's top edge while the form
             scrolls, so a scrolled sheet can still be dragged down to dismiss. */}
@@ -119,112 +123,117 @@ export function HabitEditor({
         <h2 className="shrink-0 px-5 pb-4 pt-[calc(12px+var(--safe-top))] text-[15px] font-semibold tracking-tight">
           {habit ? "Edit habit" : "New habit"}
         </h2>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(20px+var(--safe-bottom))] md:pb-5">
-
-        <label className={LABEL}>Habit</label>
-        <input
-          ref={titleRef}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && save()}
-          placeholder="e.g. Stretch for 10 minutes"
-          className={`${FIELD} mb-4`}
-        />
-
-        <label className={LABEL}>Category</label>
-        <select value={cat} onChange={(e) => setCat(e.target.value)} className={`${FIELD} mb-4`}>
-          <option value="">Inbox</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-
-        <label className={LABEL}>Repeats</label>
-        <div className="mb-2 flex justify-between gap-1.5">
-          {DAYS.map(([label, value], i) => {
-            const on = days.includes(value);
-            return (
-              <button
-                key={i}
-                type="button"
-                aria-pressed={on}
-                aria-label={DAY_NAMES[i]}
-                onClick={() => setDays((d) => (on ? d.filter((x) => x !== value) : [...d, value]))}
-                className={`ui-press habit-day flex h-11 flex-1 items-center justify-center text-[13px] font-semibold ${
-                  on ? "is-on text-accent" : "text-muted"
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="mb-4 text-[11.5px] text-faint">
-          {days.length === 0 || days.length === 7 ? "Every day" : "Only on the days selected"}
-        </p>
-
-        <div className="mb-4 grid grid-cols-2 gap-3">
-          <div>
-            <label className={LABEL}>Starts</label>
-            <input type="date" value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={FIELD} />
-          </div>
-          <div>
-            <label className={LABEL}>Ends</label>
-            <div className="flex h-11 items-center gap-3">
-              {([true, false] as const).map((f) => (
-                <button
-                  key={String(f)}
-                  type="button"
-                  onClick={() => setForever(f)}
-                  className={`ui-press min-h-11 text-[12px] font-semibold ${
-                    forever === f ? "text-accent underline underline-offset-4" : "text-muted"
-                  }`}
-                >
-                  {f ? "Never" : "On date"}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        <Collapse open={!forever}>
+        <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-5 pb-2">
+          <label className={LABEL} htmlFor="habit-title">Habit</label>
           <input
-            type="date"
-            value={end}
-            min={start}
-            onChange={(e) => e.target.value && setEnd(e.target.value)}
+            id="habit-title"
+            ref={titleRef}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            enterKeyHint="done"
+            onKeyDown={(e) => !isComposingKey(e) && e.key === "Enter" && save()}
+            placeholder="e.g. Stretch for 10 minutes"
             className={`${FIELD} mb-4`}
           />
-        </Collapse>
 
-        <div className="mt-2 flex items-center gap-4">
-          {habit && (
-            <button
-              onClick={() => {
-                if (closed.current) return;
-                closed.current = true;
-                actions.archiveHabit(habit.id, true);
-                onClose();
-              }}
-              aria-label="Archive habit"
-              className="ui-press min-h-11 text-[13px] text-rose"
-            >
-              Archive
-            </button>
-          )}
-          <span className="flex-1" />
-          <button onClick={onClose} className="ui-press min-h-11 px-2 text-[13px] text-muted">
-            Cancel
-          </button>
-          <button
-            onClick={save}
-            disabled={!valid}
-            className="ui-press min-h-11 px-2 text-[13px] font-semibold text-accent disabled:opacity-40"
-          >
-            {habit ? "Save" : "Add habit"}
-          </button>
+          <label className={LABEL} htmlFor="habit-subject">Subject</label>
+          <select id="habit-subject" value={cat} onChange={(e) => setCat(e.target.value)} className={`${FIELD} mb-4`}>
+            <option value="">Inbox</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <label className={LABEL}>Repeats</label>
+          <div className="mb-2 flex justify-between gap-1.5">
+            {DAYS.map(([label, value], i) => {
+              const on = days.includes(value);
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={DAY_NAMES[i]}
+                  onClick={() => setDays((d) => (on ? d.filter((x) => x !== value) : [...d, value]))}
+                  className={`ui-press habit-day flex h-11 flex-1 items-center justify-center text-[13px] font-semibold ${
+                    on ? "is-on text-accent" : "text-muted"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mb-4 text-[11.5px] text-faint">
+            {days.length === 0 || days.length === 7 ? "Every day" : "Only on the days selected"}
+          </p>
+
+          <div className="mb-2 grid grid-cols-2 gap-3 max-[374px]:grid-cols-1">
+            <div>
+              <label className={LABEL} htmlFor="habit-start">Starts</label>
+              <input id="habit-start" type="date" value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={FIELD} />
+            </div>
+            <div>
+              <label className={LABEL}>Ends</label>
+              <div className="flex h-11 items-center gap-3" role="group" aria-label="Ends">
+                {([true, false] as const).map((f) => (
+                  <button
+                    key={String(f)}
+                    type="button"
+                    aria-pressed={forever === f}
+                    onClick={() => setForever(f)}
+                    className={`ui-press min-h-11 text-[12px] font-semibold ${
+                      forever === f ? "text-accent underline underline-offset-4" : "text-muted"
+                    }`}
+                  >
+                    {f ? "Never" : "On date"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <Collapse open={!forever}>
+            <input
+              type="date"
+              aria-label="End date"
+              value={end}
+              min={start}
+              onChange={(e) => e.target.value && setEnd(e.target.value)}
+              className={`${FIELD} mb-4`}
+            />
+          </Collapse>
         </div>
+        <div className="shrink-0 border-t border-line px-4 pt-1 pb-[max(6px,var(--safe-bottom))]">
+          {!forever && end < start && <p role="alert" className="text-[13px] text-rose">End date must be on or after the start date.</p>}
+          <div className="flex items-center gap-2">
+            {habit && (
+              <button
+                onClick={() => {
+                  if (closed.current) return;
+                  closed.current = true;
+                  actions.archiveHabit(habit.id, true);
+                  onClose();
+                }}
+                aria-label="Archive habit"
+                className="ui-press min-h-11 text-[13px] text-rose"
+              >
+                Archive
+              </button>
+            )}
+            <span className="flex-1" />
+            <button onClick={onClose} className="ui-press min-h-11 px-2 text-[13px] text-muted">
+              Cancel
+            </button>
+            <button
+              onClick={save}
+              disabled={!valid}
+              className="ui-press min-h-11 px-2 text-[13px] font-semibold text-accent disabled:opacity-40"
+            >
+              {habit ? "Save" : "Add habit"}
+            </button>
+          </div>
         </div>
       </div>
     </div>,

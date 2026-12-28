@@ -74,7 +74,7 @@ export function NoteComposer({
       <label htmlFor={inputId} className="sky-type sky-muted">
         Note for {who}
       </label>
-      <div className="sky-composer-row">
+      <div className="sky-composer-row" data-sky-entry="">
         <input
           id={inputId}
           value={value}

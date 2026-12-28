@@ -3,6 +3,7 @@
 @import "./theme.css";
 @import "./theme/styles.css";
 @import "./design/sky.css";
+@import "./design/illustrated.css";
 @import "./motion/index.css";
 
 :root {
@@ -19,9 +20,11 @@
   height: 100dvh;
 }
 .habit-sheet {
-  max-height: 92vh;
-  max-height: 92dvh;
+  max-height: 94%;
 }
+.habit-sheet .habit-field { min-width: 0; }
+.habit-sheet input[type="date"] { padding-inline: 8px; }
+
 .goal-sheet {
   max-height: 92vh;
   max-height: 92dvh;

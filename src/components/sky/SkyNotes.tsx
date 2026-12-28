@@ -15,6 +15,7 @@ import {
   type NoteItem,
   type NoteWhen,
 } from "../../domain/notes";
+import { useKeyboardOverlap } from "../../lib/keyboard";
 import { useStore } from "../../state/store";
 import { useSync } from "../../state/sync";
 import { useCategoryColor } from "../../theme/store";
@@ -80,6 +81,7 @@ export function SkyNotes({
   onOpenTask: (id: string) => void;
 }) {
   const { data } = useStore();
+  const keyboardOverlap = useKeyboardOverlap(open);
   const sync = useSync();
   const color = useCategoryColor();
   const presence = usePresence(open, MOTION_MS.sheet);
@@ -119,7 +121,23 @@ export function SkyNotes({
     setFilterOpen(false);
   }, [open]);
 
+  useEffect(() => {
+    if (!open || (!reading && !filterOpen)) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector(".sky-sheet-layer, .sky-task-page")) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (reading) setReading(null);
+      else setFilterOpen(false);
+    };
+    window.addEventListener("keydown", dismiss, true);
+    return () => window.removeEventListener("keydown", dismiss, true);
+  }, [open, reading, filterOpen]);
+
   if (!presence.mounted) return null;
+  const syncLabel = !sync.configured ? "Local" : syncing || sync.status.syncing ? "Syncing"
+    : sync.status.error ? "Sync failed" : sync.status.pending ? "Pending"
+    : sync.status.lastSyncedAt ? "Synced" : "Waiting";
 
   const active = reading ? all.find((i) => i.task.id === reading) : undefined;
   const list = !board || !!query.trim();
@@ -142,14 +160,15 @@ export function SkyNotes({
   return (
     <section
       className={`sky-notes ${presence.closing ? "is-closing" : entered ? "is-open" : "is-pre"}`}
+      style={keyboardOverlap ? { bottom: keyboardOverlap } : undefined}
       aria-label="Notes"
       aria-hidden={presence.closing}
     >
       <div className="sky-notes-header">
         <div className="sky-notes-titlebar">
           <h1 className="sky-dots sky-notes-title">NOTES</h1>
-          <span className="sky-type sky-muted">{syncing ? "Syncing" : sync.configured ? "Synced" : "Local"}</span>
-          <button type="button" className="sky-round" aria-label="Sync notes" onClick={() => void syncNow()}>
+          <span className="sky-type sky-muted">{syncLabel}</span>
+          <button type="button" className="sky-round" aria-label="Sync notes" disabled={!sync.configured || syncing || sync.status.syncing} onClick={() => void syncNow()}>
             <span className={syncing ? "sky-spin" : ""}>
               <SyncIcon />
             </span>
@@ -246,7 +265,14 @@ export function SkyNotes({
           <div className="sky-notes-scroll">
             {!filtered.length ? (
               <div className="sky-panel" style={{ padding: "18px 16px" }}>
-                Nothing matches. Try another word or reset the filter.
+                {all.length ? (
+                  <>
+                    No matching notes.
+                    <button type="button" className="sky-chip" style={{ marginTop: 12 }} onClick={() => {
+                      setQuery(""); setSubjects([]); setWhen("any"); setSort("newest");
+                    }}>Clear search and filters</button>
+                  </>
+                ) : "Open a task and start writing. Your notes will appear here."}
               </div>
             ) : !list ? (
               <div className="sky-board">

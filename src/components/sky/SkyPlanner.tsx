@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Archive, Trash2, ArrowLeftRight, ChartColumn, Flame, Inbox, CalendarClock, Ellipsis, Palette } from "lucide-react";
+import { otherProfile, profileLabel } from "../../shared/model";
+import { flushSync } from "react-dom";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { isComposingKey } from "../inlineSave";
 import { addDays, fromISODate, startOfWeek, type ISODate } from "../../domain/dates";
 import { dayKcal, dayProtein, entriesForDay } from "../../domain/calories";
 import { ghostsFor } from "../../domain/habits";
@@ -12,9 +16,13 @@ import { useStore } from "../../state/store";
 import { useSync } from "../../state/sync";
 import { useToast } from "../../state/toast";
 import { cycleStyle, useThemeState, useCategoryColor } from "../../theme/store";
-import { NotesForYou } from "../NotesForYou";
+import { isIllustratedStyle } from "../../theme/styles";
+import { ReceivedHeart } from "../shared/TaskHeart";
+import { NotesForYou, type ReceivedHearts } from "../NotesForYou";
 import { SkyCalendar, useCalendarGesture } from "./SkyCalendar";
 import { SkyDock } from "./SkyDock";
+import { SkyTaskComposer } from "./SkyTaskComposer";
+import { useTaskComposerViewport } from "./useTaskComposerViewport";
 import {
   CalendarIcon,
   DotsIcon,
@@ -23,26 +31,36 @@ import {
   PlusIcon,
   SkyCheck,
   SkyLayer,
+  SkySubjectIcon,
   SkyRound,
   styleIcon,
   subjectIcon,
 } from "./SkyPrimitives";
 
 const LONG_PRESS_MS = 450;
+const SWIPE_COMMIT_PX = 96;
+function canCommitSwipe(dx: number, dy: number) {
+  return Math.abs(dx) >= SWIPE_COMMIT_PX && Math.abs(dx) > 1.4 * Math.abs(dy);
+}
 
 function SkyPlannerHeader({
+  onSwitchProfile,
   selected,
   onStyle,
   onMore,
 }: {
+  onSwitchProfile: () => void;
   selected: ISODate;
   onStyle: () => void;
   onMore: () => void;
 }) {
   const { style } = useThemeState();
+  const illustrated = isIllustratedStyle(style);
+  const target = profileLabel(otherProfile(useSync().currentProfile()));
   const date = fromISODate(selected);
   const weekday = date.toLocaleDateString(undefined, { weekday: "long" });
-  const month = date.toLocaleDateString(undefined, { month: "long" }).toUpperCase();
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const month = date.toLocaleDateString(undefined, sameYear ? { month: "long" } : { month: "short", year: "numeric" }).toUpperCase();
   const held = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const styleDown = () => {
@@ -54,18 +72,24 @@ function SkyPlannerHeader({
     }, LONG_PRESS_MS);
   };
   const styleUp = () => window.clearTimeout(timer.current);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <header className="sky-planner-header">
       <div className="sky-date-block">
         <div className="sky-date-row">
-          <span className="sky-dots sky-day-number">{date.getDate()}</span>
+          {!illustrated && <span className="sky-dots sky-day-number">{date.getDate()}</span>}
           <span className="sky-date-labels">
             <span className="sky-weekday">{weekday}</span>
-            <span className="sky-type sky-muted">{month}</span>
+            <span className="sky-type sky-muted">
+              {illustrated ? date.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }) : month}
+            </span>
           </span>
         </div>
       </div>
       <div className="sky-header-actions">
+        <SkyRound className="sky-switch-day" label={`View ${target}'s day`} onClick={onSwitchProfile}>
+          <ArrowLeftRight size={14} aria-hidden="true" />{target}
+        </SkyRound>
         <SkyRound
           label={`Style: ${style}. Tap for the next one, hold to see all`}
           onClick={() => {
@@ -80,71 +104,20 @@ function SkyPlannerHeader({
           onPointerLeave={styleUp}
           onPointerCancel={styleUp}
         >
-          <PixelIcon path={styleIcon(style)} />
+          {/* Only replace the artwork. Focus and the long-press target stay on the same button. */}
+          <span key={style} className="sky-style-mark" aria-hidden="true">
+            {illustrated ? <Palette size={22} strokeWidth={1.75} /> : <PixelIcon path={styleIcon(style)} />}
+          </span>
         </SkyRound>
         <SkyRound label="More" onClick={onMore}>
-          <MoreIcon />
+          {illustrated ? <Ellipsis size={24} aria-hidden="true" /> : <MoreIcon />}
         </SkyRound>
       </div>
     </header>
   );
 }
 
-function SkyInlineAdd({
-  date,
-  categoryId,
-  onDone,
-}: {
-  date: ISODate;
-  categoryId: string | null;
-  onDone: () => void;
-}) {
-  const { actions } = useStore();
-  const [text, setText] = useState("");
-  const latest = useRef(text);
-  latest.current = text;
-  const commit = useCallback(
-    (keep: boolean) => {
-      const value = latest.current.trim();
-      latest.current = "";
-      if (value) actions.addTask(date, value, categoryId);
-      setText("");
-      if (!keep) onDone();
-    },
-    [actions, date, categoryId, onDone],
-  );
-  useEffect(() => () => {
-    const value = latest.current.trim();
-    if (value) actions.addTask(date, value, categoryId);
-  }, [actions, date, categoryId]);
-  return (
-    <div className="sky-row sky-inline-add">
-      <span className="sky-check is-ghost" aria-hidden="true" />
-      <input
-        autoFocus
-        className="sky-field"
-        placeholder="New task"
-        aria-label="New task"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit(true);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            setText("");
-            onDone();
-          }
-        }}
-        onBlur={() => commit(false)}
-      />
-      <button type="button" className="sky-ic" aria-label="Add task" onMouseDown={(e) => e.preventDefault()} onClick={() => commit(true)}>
-        <PlusIcon />
-      </button>
-    </div>
-  );
-}
+const HeartsContext = createContext<ReceivedHearts>(new Map());
 
 function SkyTaskRow({
   task,
@@ -157,52 +130,59 @@ function SkyTaskRow({
 }) {
   const { data, actions } = useStore();
   const toast = useToast();
+  const heart = useContext(HeartsContext).get(task.id);
   const [dx, setDx] = useState(0);
-  const [dragging, setDragging] = useState(false);
+  const [ready, setReady] = useState(false);
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const moved = useRef(false);
   const held = useRef(false);
   const timer = useRef<number | undefined>(undefined);
 
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const progress = subtaskProgress(data.tasks ?? [], task.id);
 
   function commitAction(dir: "left" | "right") {
-    const snapshot = actions.snapshotTaskChange();
-    if (dir === "left") {
-      actions.deleteTask(task.id);
-      toast("Task deleted", "success", { label: "Undo", run: () => actions.undoTaskChange(snapshot ?? undefined) });
-    } else {
-      actions.archiveTask(task.id);
-      toast("Task archived", "success", { label: "Undo", run: () => actions.undoTaskChange(snapshot ?? undefined) });
-    }
+    const remove = dir === "left";
+    const undo = actions.runTaskChange(() => remove ? actions.deleteTask(task.id) : actions.archiveTask(task.id));
+    if (undo) toast(remove ? "Task deleted" : "Task archived", "success", { label: "Undo", run: undo });
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0) return;
     const target = e.target as Element | null;
     if (target?.closest("button.sky-check, button[data-no-swipe], input, select")) return;
+    held.current = false;
     start.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
     moved.current = false;
   }
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const s = start.current;
-    if (!s) return;
+    if (!s || s.id !== e.pointerId || held.current) return;
     const deltaX = e.clientX - s.x;
     const deltaY = e.clientY - s.y;
+    if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) > 8) window.clearTimeout(timer.current);
     if (!moved.current && Math.abs(deltaX) > 10 && Math.abs(deltaX) > Math.abs(deltaY)) {
       moved.current = true;
-      setDragging(true);
       // Capture only once a horizontal swipe is under way, so plain taps still reach the title/button.
       (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     }
-    if (moved.current) setDx(deltaX);
+    if (moved.current) {
+      setDx(deltaX);
+      setReady(canCommitSwipe(deltaX, deltaY));
+    }
   }
 
-  function onPointerUp() {
+  function onPointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    const s = start.current;
+    if (!s || s.id !== e.pointerId) return;
+    window.clearTimeout(timer.current);
     start.current = null;
-    setDragging(false);
-    if (Math.abs(dx) >= 96) commitAction(dx < 0 ? "left" : "right");
+    setReady(false);
+    const distance = e.clientX - s.x;
+    if (moved.current && !held.current && canCommitSwipe(distance, e.clientY - s.y)) {
+      commitAction(distance < 0 ? "left" : "right");
+    }
     setDx(0);
   }
 
@@ -219,17 +199,25 @@ function SkyTaskRow({
   return (
     <div
       className="sky-row sky-task-row"
-      data-dragging={dragging}
+      data-dragging={dx !== 0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => {
+        window.clearTimeout(timer.current);
         start.current = null;
-        setDragging(false);
+        setReady(false);
         setDx(0);
       }}
-      style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dragging ? "none" : undefined }}
+      style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? "none" : undefined }}
     >
+      {dx !== 0 && (
+        <span className="sky-swipe-hint" data-ready={ready} data-delete={dx < 0} aria-hidden="true"
+          style={{ width: Math.abs(dx), [dx < 0 ? "left" : "right"]: "100%" }}>
+          {dx < 0 ? <Trash2 size={18} /> : <Archive size={18} />}
+          {Math.abs(dx) > 56 && (dx < 0 ? "Delete" : "Archive")}
+        </span>
+      )}
       <SkyCheck
         done={task.done}
         onToggle={() => actions.toggleTask(task.id)}
@@ -255,8 +243,11 @@ function SkyTaskRow({
         onPointerLeave={up}
         onPointerCancel={up}
       >
-        {task.title}
+        <span>{task.title}</span>
       </button>
+      {task.done && heart && (task.completedAt ?? null) === (heart.completedAt ?? null) && (
+        <ReceivedHeart author={heart.author} />
+      )}
       {progress.total > 0 ? (
         <span className="sky-type sky-muted sky-task-meta">
           {progress.done}/{progress.total}
@@ -298,6 +289,7 @@ function SubjectPanel({
   onEditHabit,
   open,
   onToggleAdd,
+  onCloseAdd,
 }: {
   category: Category;
   tasks: Task[];
@@ -310,6 +302,7 @@ function SubjectPanel({
   onEditHabit: (habit: Habit) => void;
   open: boolean;
   onToggleAdd: () => void;
+  onCloseAdd: () => void;
 }) {
   const { actions } = useStore();
   const colorOf = useCategoryColor();
@@ -320,21 +313,18 @@ function SubjectPanel({
     <section className="sky-panel sky-subject-panel" aria-label={category.name}>
       <div className="sky-panel-head">
         <button type="button" className="sky-subject-open" onClick={onOpenSubject}>
-          <span className="sky-subject-icon" style={{ color: tone }}>
-            <PixelIcon path={icon} size={17} />
-          </span>
+          <SkySubjectIcon path={icon} color={tone} />
           <span className="sky-subject-name">{category.name}</span>
         </button>
-        <span className="sky-pips" aria-hidden="true">
-          {tasks.map((t) => (
-            <span key={t.id} style={{ background: t.done ? tone : "var(--ui-line)" }} />
-          ))}
-        </span>
         <span className="sky-type sky-muted sky-left">{openCount ? `${openCount} left` : ""}</span>
-        <button type="button" className="sky-ic" aria-label={`Add task to ${category.name}`} onClick={onToggleAdd}>
+        <button type="button" className="sky-ic" aria-label={`Add task to ${category.name}`} aria-expanded={open} onClick={onToggleAdd}>
           <PlusIcon />
         </button>
       </div>
+      {open && (
+        <SkyTaskComposer className="sky-inline-add"
+          onAdd={(text) => actions.addTask(date, text, category.id)} onDismiss={onCloseAdd} />
+      )}
       {tasks.map((task) => (
         <SkyTaskRow
           key={task.id}
@@ -351,7 +341,6 @@ function SubjectPanel({
           onEdit={() => onEditHabit(habit)}
         />
       ))}
-      {open ? <SkyInlineAdd date={date} categoryId={category.id} onDone={onToggleAdd} /> : null}
     </section>
   );
 }
@@ -366,6 +355,14 @@ function SkyCalories({ date, openSignal }: { date: ISODate; openSignal: number }
   const [k, setK] = useState("");
   const [p, setP] = useState("");
   const kcalInput = useRef<HTMLInputElement>(null);
+  const proteinInput = useRef<HTMLInputElement>(null);
+  const openInput = (protein: boolean) => {
+    flushSync(() => setOpen(true));
+    (protein ? proteinInput : kcalInput).current?.focus();
+  };
+  const value = Number(k.trim());
+  const grams = Number(p.trim().replace(",", "."));
+  const valid = Number.isFinite(value) && Number.isFinite(grams) && value >= 0 && grams >= 0 && (value > 0 || grams > 0);
   const entries = entriesForDay(data.calories, date);
   const kcal = dayKcal(data.calories, date);
   const protein = dayProtein(data.calories, date);
@@ -373,11 +370,8 @@ function SkyCalories({ date, openSignal }: { date: ISODate; openSignal: number }
   const proteinGoal = data.settings.dailyProteinGoal ?? 0;
   const line = health.day(date) ? healthLine(health.day(date)) : "";
   const save = () => {
-    const value = Number(k);
-    const grams = p.trim() ? Number(p) : undefined;
-    if ((Number.isFinite(value) && value > 0) || (grams !== undefined && grams > 0)) {
-      actions.addCalorie(date, Number.isFinite(value) ? value : 0, grams);
-    }
+    if (!valid) return;
+    actions.addCalorie(date, value, p.trim() ? grams : undefined);
     setK("");
     setP("");
     kcalInput.current?.focus();
@@ -385,6 +379,7 @@ function SkyCalories({ date, openSignal }: { date: ISODate; openSignal: number }
   return (
     <section className="sky-panel" aria-label="Calories">
       <div className="sky-panel-head">
+        <Flame className="sky-section-symbol" size={19} aria-hidden="true" />
         <span className="sky-type" style={{ flex: 1 }}>
           Calories & protein
         </span>
@@ -394,10 +389,7 @@ function SkyCalories({ date, openSignal }: { date: ISODate; openSignal: number }
         <button
           type="button"
           className="sky-meter-button"
-          onClick={() => {
-            setOpen(true);
-            requestAnimationFrame(() => kcalInput.current?.focus());
-          }}
+          onClick={() => openInput(false)}
         >
           <span>
             <strong>{kcal.toLocaleString()}</strong>
@@ -407,7 +399,7 @@ function SkyCalories({ date, openSignal }: { date: ISODate; openSignal: number }
             <i style={{ width: `${Math.min(100, kcalGoal ? (kcal / kcalGoal) * 100 : 0)}%`, background: kcal > kcalGoal ? "var(--warning)" : "var(--ui-ink)" }} />
           </span>
         </button>
-        <button type="button" className="sky-meter-button" onClick={() => setOpen(true)}>
+        <button type="button" className="sky-meter-button" onClick={() => openInput(true)}>
           <span>
             <strong>{Math.round(protein)}</strong>
             <span className="sky-type sky-muted"> / {proteinGoal || "—"} g protein</span>
@@ -418,7 +410,7 @@ function SkyCalories({ date, openSignal }: { date: ISODate; openSignal: number }
         </button>
       </div>
       {open ? (
-        <div className="sky-row sky-calorie-input">
+        <div className="sky-row sky-calorie-input" data-sky-entry="">
           <input
             ref={kcalInput}
             className="sky-field"
@@ -434,6 +426,7 @@ function SkyCalories({ date, openSignal }: { date: ISODate; openSignal: number }
           />
           <input
             className="sky-field"
+            ref={proteinInput}
             inputMode="decimal"
             placeholder="protein g"
             aria-label="Protein grams"
@@ -444,9 +437,11 @@ function SkyCalories({ date, openSignal }: { date: ISODate; openSignal: number }
               if (e.key === "Escape") setOpen(false);
             }}
           />
-          <button type="button" className="sky-type" onClick={() => setOpen(false)}>
+          <button type="button" className="sky-type" onClick={() => { setK(""); setP(""); setOpen(false); }}>
             Cancel
           </button>
+          <button type="button" className="sky-task-composer-action" data-primary="" disabled={!valid} onClick={save}
+            aria-label="Add nutrition entry" onMouseDown={(e) => e.preventDefault()}>Add</button>
         </div>
       ) : null}
       {open && entries.length ? (
@@ -491,6 +486,7 @@ function SkyDeadlines({ date }: { date: ISODate }) {
   return (
     <section className="sky-panel" aria-label="Deadlines">
       <div className="sky-panel-head">
+        <CalendarClock className="sky-section-symbol" size={19} aria-hidden="true" />
         <span className="sky-type" style={{ flex: 1 }}>
           Deadlines · next 14 days
         </span>
@@ -514,6 +510,7 @@ function SkyWeekSummary({ date }: { date: ISODate }) {
   return (
     <section className="sky-panel" aria-label="Week summary">
       <div className="sky-panel-head">
+        <ChartColumn className="sky-section-symbol" size={19} aria-hidden="true" />
         <span className="sky-type" style={{ flex: 1 }}>
           Week summary
         </span>
@@ -554,19 +551,21 @@ function SkyNewSubject({ nextIndex }: { nextIndex: number }) {
     setName("");
   };
   return (
-    <div className="sky-panel sky-new-subject">
+    <div className="sky-panel sky-new-subject" data-sky-entry="">
       <input
         className="sky-field"
         placeholder="New subject"
         aria-label="New subject"
+        enterKeyHint="done"
         value={name}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
+          if (isComposingKey(e)) return;
           if (e.key === "Enter") add();
           if (e.key === "Escape") setName("");
         }}
       />
-      <button type="button" className="sky-ic" aria-label="Add subject" onClick={add}>
+      <button type="button" className="sky-ic" aria-label="Add subject" disabled={!name.trim()} onMouseDown={(e) => e.preventDefault()} onClick={add}>
         <PlusIcon />
       </button>
     </div>
@@ -574,6 +573,7 @@ function SkyNewSubject({ nextIndex }: { nextIndex: number }) {
 }
 
 export function SkyPlanner({
+  onSwitchProfile,
   selected,
   today,
   onSelect,
@@ -589,6 +589,7 @@ export function SkyPlanner({
   calorieSignal,
 }: {
   selected: ISODate;
+  onSwitchProfile: () => void;
   today: ISODate;
   onSelect: (date: ISODate) => void;
   onOpenSubject: (id: string) => void;
@@ -603,10 +604,14 @@ export function SkyPlanner({
   calorieSignal: number;
 }) {
   const { data, actions } = useStore();
+  const { style } = useThemeState();
   const [folded, setFolded] = useState(true);
   const gesture = useCalendarGesture({ selected, folded, onSelect, onFolded: setFolded });
-  const [adding, setAdding] = useState<string | null>(null);
+  const [adding, setAdding] = useState<{ key: string; date: ISODate } | null>(null);
+  const openAddKey = adding?.date === selected ? adding.key : null;
+  const composerViewport = useTaskComposerViewport(selected);
   const lastSignal = useRef(addSignal);
+  const [hearts, setHearts] = useState<ReceivedHearts>(() => new Map());
 
   const sections = useMemo(
     () => sectionsForDay(data.tasks, data.categories, selected, { showCompleted, hideEmpty: false }),
@@ -622,20 +627,27 @@ export function SkyPlanner({
   useEffect(() => {
     if (addSignal === lastSignal.current) return;
     lastSignal.current = addSignal;
-    setAdding(sections.find((s) => s.category)?.category?.id ?? "__inbox");
-  }, [addSignal, sections]);
+    setAdding({ key: sections.find((s) => s.category)?.category?.id ?? "__inbox", date: selected });
+  }, [addSignal, sections, selected]);
+
+  const toggleAdd = (key: string) => {
+    // WKWebView needs the focus call to occur during the original tap.
+    flushSync(() => setAdding(openAddKey === key ? null : { key, date: selected }));
+  };
+  const closeAdd = (key: string) => {
+    setAdding((current) => current?.key === key && current.date === selected ? null : current);
+  };
 
   const ghostsForCategory = (id: string | null) => ghosts.filter((h) => (h.categoryId ?? null) === id);
 
   return (
-    <div className="sky-frame sky-planner">
+    <div className="sky-frame sky-planner" data-illustrated={isIllustratedStyle(style)} data-task-keyboard={composerViewport.open} style={composerViewport.style}>
       <div className="sky-swipe-zone" {...gesture.handlers}>
-        <SkyPlannerHeader selected={selected} onStyle={onOpenStyle} onMore={onOpenMore} />
+        <SkyPlannerHeader onSwitchProfile={onSwitchProfile} selected={selected} onStyle={onOpenStyle} onMore={onOpenMore} />
         <SkyCalendar
           selected={selected}
           today={today}
           tasks={data.tasks}
-          categories={data.categories}
           folded={folded}
           onFolded={setFolded}
           onSelect={onSelect}
@@ -644,7 +656,8 @@ export function SkyPlanner({
       </div>
       <div className="sky-window">
         <SkyLayer />
-        <div className="sky-scroll">
+        <div className="sky-scroll" ref={composerViewport.setScroller}>
+          <HeartsContext.Provider value={hearts}>
           {sections.map((section, index) => {
             const category = section.category;
             if (!category) return null;
@@ -660,21 +673,21 @@ export function SkyPlanner({
                 onOpenTask={onOpenTask}
                 onMove={onOpenMove}
                 onEditHabit={onEditHabit}
-                open={adding === category.id}
-                onToggleAdd={() => setAdding((current) => (current === category.id ? null : category.id))}
+                open={openAddKey === category.id}
+                onToggleAdd={() => toggleAdd(category.id)}
+                onCloseAdd={() => closeAdd(category.id)}
               />
             );
           })}
           {(() => {
             const inbox = sections.find((s) => !s.category);
             const inboxGhosts = ghostsForCategory(null);
-            if (!inbox && !inboxGhosts.length) return null;
             const tasks = inbox?.tasks ?? [];
             return (
-              <section className="sky-panel" aria-label="Inbox">
+              <section className="sky-panel sky-subject-panel" aria-label="Inbox">
                 <div className="sky-panel-head">
-                  <span className="sky-subject-icon" style={{ color: "var(--ui-sub)" }}>
-                    <PixelIcon path={subjectIcon(null, 2)} size={17} />
+                  <span className="sky-subject-icon sky-inbox-icon">
+                    <Inbox size={18} aria-hidden="true" />
                   </span>
                   <span className="sky-subject-name" style={{ flex: 1 }}>
                     Inbox
@@ -686,11 +699,16 @@ export function SkyPlanner({
                     type="button"
                     className="sky-ic"
                     aria-label="Add task to Inbox"
-                    onClick={() => setAdding((current) => (current === "__inbox" ? null : "__inbox"))}
+                    aria-expanded={openAddKey === "__inbox"}
+                    onClick={() => toggleAdd("__inbox")}
                   >
                     <PlusIcon />
                   </button>
                 </div>
+                {openAddKey === "__inbox" && (
+                  <SkyTaskComposer className="sky-inline-add"
+                    onAdd={(text) => actions.addTask(selected, text)} onDismiss={() => closeAdd("__inbox")} />
+                )}
                 {tasks.map((task) => (
                   <SkyTaskRow
                     key={task.id}
@@ -707,19 +725,22 @@ export function SkyPlanner({
                     onEdit={() => onEditHabit(habit)}
                   />
                 ))}
-                {adding === "__inbox" ? <SkyInlineAdd date={selected} categoryId={null} onDone={() => setAdding(null)} /> : null}
               </section>
             );
           })()}
+          </HeartsContext.Provider>
           <SkyNewSubject nextIndex={cats.length} />
-          <SkyCalories date={selected} openSignal={calorieSignal} />
+          <SkyCalories key={selected} date={selected} openSignal={calorieSignal} />
           <SkyDeadlines date={selected} />
           <SkyWeekSummary date={selected} />
-          <NotesForYou />
+          <NotesForYou onHearts={setHearts} />
           <div style={{ height: 8 }} />
         </div>
       </div>
-      <SkyDock active="planner" onToggle={onOpenNotes} />
+      <SkyDock active="planner" onToggle={onOpenNotes}
+        onToday={() => { onSelect(today); setFolded(true); composerViewport.scrollToTop(); }}
+        onAdd={() => { setFolded(true); toggleAdd("__inbox"); }}
+      />
     </div>
   );
 }

@@ -6,14 +6,14 @@ const config: CapacitorConfig = {
   appName: "Planner",
   webDir: "dist",
   android: {
-    // Keep the WebView behind the status bar in sync with the dark app theme,
+    // Start in Rooftop until PlannerChrome applies the saved style,
     // and let Capacitor reserve system-bar insets on Android 15+.
-    backgroundColor: "#0b0b0a",
+    backgroundColor: "#FAF4E9",
     adjustMarginsForEdgeToEdge: "force",
   },
   ios: {
     contentInset: "never",
-    backgroundColor: "#000000",
+    backgroundColor: "#FAF4E9",
   },
   plugins: {
     // Partner-activity check while the app is closed. iOS runs it when the

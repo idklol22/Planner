@@ -58,10 +58,11 @@ declare module "@supabase/supabase-js" {
     from(table: string): {
       select(columns?: string): FilterBuilder<SupabaseRow>;
       insert(row: SupabaseRow | SupabaseRow[]): Promise<QueryResult<null>>;
-      upsert(row: SupabaseRow | SupabaseRow[]): Promise<QueryResult<null>>;
+      upsert(row: SupabaseRow | SupabaseRow[], options?: { onConflict: string; ignoreDuplicates: boolean }): Promise<QueryResult<null>>;
       update(row: SupabaseRow): MutationBuilder;
       delete(): MutationBuilder;
     };
+    rpc(name: "set_task_heart", args: Record<string, unknown>): Promise<QueryResult<boolean>>;
     rpc(
       name: string,
       args: Record<string, unknown>,

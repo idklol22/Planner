@@ -73,6 +73,51 @@ interface SharedView {
   notes: Array<{ id: string; author: string; target: string; text: string }>;
 }
 
+describe("partner hearts and foreground activity", () => {
+  const react = (token: string, taskId: string, active = true) => call(ctx, "/shared/heart", {
+    method: "POST", token, body: { taskId, active, author: "her" },
+  });
+  it("accepts only a partner's visible completed tasks and is retry-safe", async () => {
+    const local = newContext();
+    await seedDevice(local, ME, { profile: "me" });
+    await seedDevice(local, HER, { profile: "her" });
+    local.store.insertRow("task", task("done", "her", null, { done: true }));
+    const write = (active: boolean) => call(local, "/shared/heart", {
+      method: "POST", token: ME, body: { taskId: "done", active, author: "her" },
+    });
+    const read = async (token: string) =>
+      (await (await call(local, "/shared?profile=her", { token })).json()).tasks[0];
+    for (const active of [true, true, false, false]) {
+      expect((await write(active)).status).toBe(200);
+      for (const token of [ME, HER]) {
+        const row = await read(token);
+        expect(row.heartedBy).toBe(active ? "me" : undefined);
+        expect(row.updatedAt).toBe(NOW);
+      }
+    }
+    await write(true);
+    await local.store.upsertRows([{ table: "task", row: task("done", "her", null) }], "her");
+    await local.store.upsertRows([{ table: "task", row: task("done", "her", null, { done: true }) }], "her");
+    expect((await read(HER)).heartedBy).toBeUndefined();
+  });
+  it("rejects hidden, self, unfinished and non-user reactions", async () => {
+    for (const id of ["her-shared-task", "her-private-task", "me-shared-task", "missing"])
+      expect((await react(ME, id)).status).toBe(404);
+    for (const token of [WIDGET, HARNESS]) expect((await react(token, "x")).status).toBe(403);
+  });
+  it("uses the authenticated profile and deduplicates opens", async () => {
+    const id = crypto.randomUUID();
+    const send = (token: string, platform: string) => call(ctx, "/activity/open", {
+      method: "POST", token, body: { id, platform, profile: "me" },
+    });
+    expect((await send(HER, "unknown")).status).toBe(400);
+    expect((await send(WIDGET, "ios")).status).toBe(403);
+    expect((await send(HER, "android")).status).toBe(200);
+    expect((await send(HER, "ios")).status).toBe(200);
+    expect(ctx.store.opens.get(id)).toEqual({ profile: "her", platform: "android" });
+  });
+});
+
 const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id).sort();
 
 beforeAll(async () => {

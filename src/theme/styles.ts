@@ -1,11 +1,15 @@
 import type { ThemeTokens } from "./themes";
 
-/** The six structural styles from the Sky design. Kept separate from the 15 colour themes:
+/** The structural styles from the Sky design. Kept separate from the 15 colour themes:
  *  `data-theme` still carries a colour theme, `data-style` carries these (or "legacy"). */
-export const STYLE_IDS = ["morning", "noon", "dusk", "night", "paper", "glyph"] as const;
+export const STYLE_IDS = ["morning", "noon", "dusk", "night", "paper", "glyph", "sprout", "rooftop"] as const;
 export type StyleId = (typeof STYLE_IDS)[number];
 export type StyleKind = StyleId | "legacy";
-export const DEFAULT_STYLE: StyleId = "morning";
+export function isIllustratedStyle(style: StyleKind): style is "sprout" | "rooftop" {
+  return style === "sprout" || style === "rooftop";
+}
+
+export const DEFAULT_STYLE: StyleId = "rooftop";
 
 /** Layout roles used only by the new planner surfaces. Colour roles stay in ThemeTokens. */
 export interface UiTokens {
@@ -29,8 +33,8 @@ export interface StyleDef {
   id: StyleId;
   name: string;
   dark: boolean;
-  /** Sky image key, or null for the two patterned styles. */
-  sky: Exclude<StyleId, "paper" | "glyph"> | null;
+  /** Sky image key, or null for illustrated and patterned styles. */
+  sky: "morning" | "noon" | "dusk" | "night" | null;
   /** Picker preview (matches the prototype's cards). */
   preview: string;
   tokens: ThemeTokens;
@@ -38,7 +42,7 @@ export interface StyleDef {
 }
 
 const DARK_UI: Omit<UiTokens, "window" | "sky"> = {
-  frame: "#000000",
+  frame: "#233F47",
   panel: "rgba(18,26,32,.68)",
   panelBorder: "transparent",
   ink: "#F6F4EE",
@@ -125,15 +129,28 @@ const GLYPH_TOKENS: ThemeTokens = {
   flower: "#2C2C31",
 };
 
-function darkStyle(id: StyleId, name: string, window: string, sky: UiTokens["sky"], preview: string): StyleDef {
+function darkStyle(id: NonNullable<StyleDef["sky"]>, name: string, window: string, frame: string, preview: string): StyleDef {
   return {
     id,
     name,
     dark: true,
-    sky: id === "paper" || id === "glyph" ? null : (id as "morning" | "noon" | "dusk" | "night"),
+    sky: id,
     preview,
     tokens: DARK_TOKENS,
-    ui: { ...DARK_UI, window, sky },
+    ui: { ...DARK_UI, window, frame, sky: id },
+  };
+}
+
+function illustratedStyle(id: "sprout" | "rooftop", name: string, tokens: ThemeTokens): StyleDef {
+  return {
+    id, name, dark: false, sky: null,
+    preview: tokens.bg,
+    tokens,
+    ui: {
+      ...DARK_UI, frame: tokens.bg, panel: tokens.surface, panelBorder: tokens.border,
+      ink: tokens.text, sub: tokens.textMuted, line: tokens.border, on: tokens.accentContrast,
+      reader: tokens.surface, window: tokens.bg, sky: "none",
+    },
   };
 }
 
@@ -142,28 +159,28 @@ export const STYLES: Record<StyleId, StyleDef> = {
     "morning",
     "Morning",
     "linear-gradient(160deg,#7E969E,#B0BEBC 55%,#F0DCB0)",
-    "morning",
+    "#233F47",
     "linear-gradient(160deg,#7E969E,#B0BEBC 55%,#F0DCB0)",
   ),
   noon: darkStyle(
     "noon",
     "Noon",
     "linear-gradient(160deg,#568AB8,#A0C4D6 55%,#F6F4EA)",
-    "noon",
+    "#21466B",
     "linear-gradient(160deg,#568AB8,#A0C4D6 55%,#F6F4EA)",
   ),
   dusk: darkStyle(
     "dusk",
     "Dusk",
     "linear-gradient(160deg,#484670,#D68E78 60%,#F8BC80)",
-    "dusk",
+    "#473454",
     "linear-gradient(160deg,#484670,#D68E78 60%,#F8BC80)",
   ),
   night: darkStyle(
     "night",
     "Night",
     "linear-gradient(160deg,#0A0E1E,#222E48 60%,#687690)",
-    "night",
+    "#162442",
     "linear-gradient(160deg,#0A0E1E,#222E48 60%,#687690)",
   ),
   paper: {
@@ -174,7 +191,7 @@ export const STYLES: Record<StyleId, StyleDef> = {
     preview: "radial-gradient(circle,#8A8A8E 1px,transparent 1.5px) 0 0/8px 8px #E4E4E2",
     tokens: PAPER_TOKENS,
     ui: {
-      frame: "#000000",
+      frame: "#F2F2EF",
       panel: "#FFFFFF",
       panelBorder: "transparent",
       ink: "#0B0B0C",
@@ -198,7 +215,7 @@ export const STYLES: Record<StyleId, StyleDef> = {
     preview: "radial-gradient(circle,#66666C 1px,transparent 1.5px) 0 0/8px 8px #0B0B0C",
     tokens: GLYPH_TOKENS,
     ui: {
-      frame: "#000000",
+      frame: "#282733",
       panel: "#111113",
       panelBorder: "transparent",
       ink: "#F2F2F0",
@@ -214,6 +231,22 @@ export const STYLES: Record<StyleId, StyleDef> = {
       sky: "none",
     },
   },
+  sprout: illustratedStyle("sprout", "Sprout", {
+    ...PAPER_TOKENS,
+    bg: "#FCF8F0", surface: "#FFFDF8", surface2: "#EDF1E5", surfaceRaised: "#FFFDF7",
+    border: "#E6E4D7", borderStrong: "#778575", text: "#24493F", textMuted: "#59695F",
+    textFaint: "#728076", accent: "#385F50", accentContrast: "#FFFDF7", focus: "#25745C",
+    danger: "#AB4438", success: "#376941", warning: "#86501D", sat: "#406587", sun: "#A44942",
+    flower: "#F0C5B6", selection: "rgba(87,132,97,.22)", scrim: "rgba(34,51,42,.38)",
+  }),
+  rooftop: illustratedStyle("rooftop", "Rooftop", {
+    ...PAPER_TOKENS,
+    bg: "#FAF4E9", surface: "#FFFCF7", surface2: "#F1E7D9", surfaceRaised: "#FFFAF2",
+    border: "#E9DFD1", borderStrong: "#957A64", text: "#4B3930", textMuted: "#705F52",
+    textFaint: "#89715F", accent: "#915733", accentContrast: "#FFFDF8", focus: "#874B2C",
+    danger: "#963D2E", success: "#4B6446", warning: "#815122", sat: "#555E63", sun: "#894833",
+    flower: "#E1CEB1", selection: "rgba(189,96,56,.2)", scrim: "rgba(104,65,67,.36)",
+  }),
 };
 
 export const STYLE_LIST: StyleDef[] = STYLE_IDS.map((id) => STYLES[id]);
@@ -286,7 +319,7 @@ export function styleCss(): string {
   return `/* GENERATED by scripts/gen-style-css.ts from src/theme/styles.ts. Do not edit by hand. */
 ${blocks.join("\n")}
 html[data-style="legacy"] {
-  --ui-frame: #000000;
+  --ui-frame: var(--bg);
   --ui-panel: color-mix(in srgb, var(--surface) 68%, transparent);
   --ui-panel-border: color-mix(in srgb, var(--text) 18%, transparent);
   --ui-ink: var(--text);
@@ -302,7 +335,7 @@ html[data-style="legacy"] {
   --ui-sky: none;
 }
 html[data-style]:not([data-style="legacy"])::before {
-  background: #000000;
+  background: var(--ui-frame);
 }
 html[data-style]:not([data-style="legacy"]) body::before {
   display: none;

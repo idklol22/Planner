@@ -1,0 +1,416 @@
+/* Shared mobile controls. The initials always indicate the destination. */
+.sky-header-actions .sky-round {
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+}
+.sky-header-actions .sky-switch-day {
+  width: 60px;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--ui-ink);
+  color: var(--ui-on);
+}
+.sky-date-labels > span { overflow: hidden; text-overflow: ellipsis; }
+.sky-section-symbol { color: var(--warning); flex: none; }
+.sky-more-row:nth-child(4n+1) .sky-more-icon { color: var(--sat); }
+.sky-more-row:nth-child(4n+2) .sky-more-icon { color: var(--success); }
+.sky-more-row:nth-child(4n+3) .sky-more-icon { color: var(--warning); }
+.sky-more-row:nth-child(4n+4) .sky-more-icon { color: var(--sun); }
+.sky-more-icon { background: color-mix(in srgb, currentColor 12%, var(--surface)); }
+.sky-more-row[aria-pressed] .sky-more-icon { color: var(--ui-ink); }
+.sky-header-actions .sky-round:focus-visible,
+.sky-style-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.sky-style-preview .day-art, .theme-preview .day-art { width: 100%; height: 100%; }
+.sky-style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 480px), (max-height: 620px) {
+  .sky-style-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+html[data-style="sprout"] {
+  --font-display: "Lora Variable", Georgia, serif;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+}
+html[data-style="rooftop"] {
+  --font-display: "Space Grotesk Variable", system-ui, sans-serif;
+  --ui-panel-radius: 13px;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+}
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-window { border-radius: 0; }
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-scroll { padding-top: 2px; }
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-panel {
+  background: var(--ui-panel);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  margin: 0 15px 12px;
+}
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-row { border-top-style: solid; }
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-round:not(.sky-switch-day) {
+  background: var(--surface);
+  border-color: var(--ui-line);
+}
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-dots { font-weight: 700; }
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-subject-name,
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-weekday,
+[data-style="sprout"] .sky-legacy-content h3 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+}
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-subject-icon {
+  background: var(--surface-2);
+  color: var(--ui-ink);
+  border: none;
+}
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-check:not([data-on="true"]) { border-color: var(--border-strong); }
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-day { font-weight: 600; }
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-panel-head > button.sky-ic {
+  background: var(--surface-2);
+  color: var(--accent);
+  width: 32px;
+  height: 32px;
+  position: relative;
+  margin-right: 3px;
+}
+.sky-panel-head > button.sky-ic::after { content: ""; position: absolute; inset: -6px; }
+.sky-panel-head > button.sky-ic { position: relative; }
+button.sky-check { position: relative; }
+button.sky-check::before { content: ""; position: absolute; inset: -12px -10px -12px -14px; }
+.sky-task-title { min-width: 0; }
+.sky-subject-open { overflow: hidden; }
+.sky-header-actions .sky-round:active { transform: scale(.94); }
+.sky-header-actions { gap: 6px; }
+[data-style="sprout"] .sky-type {
+  font-family: var(--font-sans);
+  font-weight: 550;
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+[data-style="sprout"] .sky-date-labels .sky-type { text-transform: lowercase; }
+[data-style="sprout"] .sky-date-labels .sky-type::first-letter { text-transform: uppercase; }
+[data-style="sprout"] .sky-day { font-family: var(--font-sans); }
+[data-style="sprout"] .sky-subject-icon {
+  background: color-mix(in srgb, var(--subject-tone) 35%, var(--ui-frame));
+  color: color-mix(in srgb, var(--subject-tone) 24%, #183325);
+}
+[data-style="sprout"] .sky-inbox-icon { background: #f9ebc8; color: #896229; }
+[data-style="paper"] .sky-subject-icon {
+  color: var(--ui-ink);
+  background: color-mix(in srgb, var(--subject-tone, var(--ui-sub)) 45%, var(--ui-frame));
+}
+[data-style="sprout"] .sky-check[data-on="true"] { background: var(--accent); }
+[data-style="rooftop"] .sky-type { font-size: 10px; letter-spacing: .09em; }
+[data-style="rooftop"] .sky-more-row .sky-more-icon { color: var(--ui-ink); }
+@media (max-width: 374px) {
+  .sky-planner-header { padding-inline: 10px; }
+  .calendar-control { width: 42px; }
+  .calendar-progress { font-size: 12px; }
+  .calendar-mode { gap: 0; font-size: 11px; }
+  .sky-header-actions { gap: 3px; }
+  .sky-header-actions .sky-switch-day { width: 54px; }
+  .sky-day-number { font-size: 40px; }
+  .sky-date-row { gap: 5px; }
+  .sky-date-labels .sky-weekday { font-size: 15px; }
+  .sky-panel-head, .sky-subject-open { gap: 6px; }
+}
+
+
+/* Keep the sky and the landscape on the same flat surface. */
+.sky-style-mark { display: grid; place-items: center; position: relative; pointer-events: none; }
+.day-art { display: grid; align-items: end; overflow: hidden; }
+.day-art svg { width: 100%; height: auto; max-height: 100%; }
+[data-style="rooftop"] .sky-panel .sky-subject-icon {
+  color: #894833;
+  background: color-mix(in srgb, var(--subject-tone, #edb995) 32%, var(--ui-frame));
+}
+:is([data-style="sprout"],[data-style="rooftop"]) .sky-task-title-input {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+[data-style="rooftop"] .sky-check[data-on="true"] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: var(--accent);
+}
+
+.sky-frame[data-illustrated="true"] .sky-planner-header { padding: calc(18px + var(--safe-top)) 12px 13px 22px; }
+.sky-frame[data-illustrated="true"] .sky-weekday { font-size: 28px; letter-spacing: -.04em; }
+.sky-frame[data-illustrated="true"] .sky-date-labels { gap: 4px; }
+.sky-frame[data-illustrated="true"] .sky-date-labels .sky-type {
+  font: 500 13px var(--font-sans);
+  letter-spacing: -.01em;
+  text-transform: none;
+}
+.sky-frame[data-illustrated="true"] .sky-header-actions { gap: 1px; }
+.sky-frame[data-illustrated="true"] .sky-header-actions .sky-round { border: 0; background: none; color: var(--ui-ink); }
+.sky-frame[data-illustrated="true"] .sky-header-actions .sky-switch-day {
+  font-size: 13px;
+  position: relative;
+  margin-right: 6px;
+  isolation: isolate;
+}
+.sky-frame[data-illustrated="true"] .sky-switch-day::before {
+  content: "";
+  position: absolute;
+  inset: 5px -1px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 18px;
+  z-index: -1;
+}
+
+.sky-frame[data-illustrated="true"] .sky-cal { --gutter: 14px; }
+.sky-frame[data-illustrated="true"] .sky-week-labels { padding: 5px 0 3px; font-weight: 500; }
+.sky-frame[data-illustrated="true"] .sky-cal .sky-day {
+  position: relative;
+  font: 600 15px var(--font-sans);
+  isolation: isolate;
+  background: transparent;
+  box-shadow: none;
+  padding-top: 4px;
+}
+.sky-frame[data-illustrated="true"] .sky-day::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 36px;
+  height: 44px;
+  border-radius: 20px;
+  z-index: -1;
+}
+.sky-frame[data-illustrated="true"] .sky-day[data-sel="true"]::before { background: var(--accent); }
+.sky-frame[data-illustrated="true"] .sky-day[data-today="true"]:not([data-sel="true"])::before { border: 1px solid var(--accent); }
+.sky-frame[data-illustrated="true"] .sky-marks { height: 13px; }
+.sky-frame[data-illustrated="true"] .sky-marks svg { width: 18px; height: 8px; stroke-width: 3.6; }
+.sky-frame[data-illustrated="true"] .sky-day:not([data-sel="true"]) .sky-marks { color: var(--accent); }
+
+/* The move sheet uses the same controls without a scene. */
+.calendar-nav[data-illustrated="true"] {
+  margin: 0;
+  padding: 0 0 0 9px;
+  height: clamp(72px, 23vw, 92px);
+  border-radius: 0;
+  background: none;
+  position: relative;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+.calendar-nav[data-illustrated="true"] .calendar-fold {
+  position: static;
+  flex: none;
+  justify-content: center;
+  min-width: 84px;
+  gap: 4px;
+}
+.calendar-nav .calendar-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.calendar-nav[data-illustrated="true"] .calendar-progress {
+  gap: 8px;
+  font: 600 14px var(--font-sans);
+  color: var(--ui-ink);
+}
+.calendar-nav[data-illustrated="true"] .calendar-control { z-index: 1; width: 44px; height: 46px; align-self: center; }
+.calendar-nav[data-illustrated="true"] .calendar-control svg { width: 18px; }
+.calendar-nav[data-illustrated="true"] .calendar-mode { color: var(--ui-sub); }
+
+/* One sheet of tasks, separated by a single rule per subject. */
+.sky-frame[data-illustrated="true"] .sky-window, .sky-frame[data-illustrated="true"] .sky-dock { background: var(--ui-panel); }
+.sky-frame[data-illustrated="true"] .sky-scroll { padding: 4px 0 24px; }
+.sky-frame[data-illustrated="true"] .sky-scroll > .sky-panel {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  margin: 0 22px;
+  padding: 6px 0 8px;
+  overflow: visible;
+}
+.sky-frame[data-illustrated="true"] .sky-scroll > .sky-panel + .sky-panel { border-top: 1px solid var(--ui-line); }
+.sky-frame[data-illustrated="true"] .sky-scroll > .sky-panel.sky-new-subject { border: 0; margin-block: 12px; padding: 0; }
+.sky-frame[data-illustrated="true"] .sky-panel-head { padding: 0; gap: 10px; min-height: 44px; }
+.sky-frame[data-illustrated="true"] .sky-subject-open { gap: 10px; min-height: 46px; }
+.sky-frame[data-illustrated="true"] .sky-subject-name { font-size: 19px; letter-spacing: -.028em; }
+.sky-frame[data-illustrated="true"] .sky-panel .sky-subject-icon {
+  --subject-icon-size: 23px;
+  background: none;
+  width: 23px;
+  height: 23px;
+  color: var(--accent);
+}
+.sky-frame[data-illustrated="true"] .sky-subject-icon svg { width: 21px; height: 21px; }
+.sky-frame[data-illustrated="true"] .sky-panel-head button.sky-ic { width: 44px; height: 44px; background: none; color: var(--accent); margin-right: -10px; }
+.sky-frame[data-illustrated="true"] .sky-panel-head .sky-ic svg { width: 21px; height: 21px; }
+.sky-frame[data-illustrated="true"] .sky-panel-head .sky-ic::after { content: none; }
+.sky-frame[data-illustrated="true"] .sky-left { display: none; }
+.sky-frame[data-illustrated="true"] .sky-task-row { padding: 0; gap: 12px; min-height: 44px; border: 0; }
+.sky-frame[data-illustrated="true"] .sky-task-row .sky-title { min-height: 44px; letter-spacing: -.012em; }
+.sky-frame[data-illustrated="true"] .sky-check { width: 21px; height: 21px; }
+.sky-frame[data-illustrated="true"] .sky-task-row .sky-ic { margin: 0 -10px 0 -5px; color: var(--ui-sub); opacity: .7; }
+.sky-frame[data-illustrated="true"] .sky-check[data-on="true"] { background: var(--accent); border-color: var(--accent); }
+.sky-frame[data-illustrated="true"] .sky-task-title[data-done="true"] { opacity: .78; text-decoration-thickness: 1px; }
+.sky-frame[data-illustrated="true"] .sky-task-meta { font: 500 12px var(--font-sans); letter-spacing: 0; }
+.sky-frame[data-illustrated="true"] .sky-dock {
+  border-color: var(--ui-line);
+  gap: 6px;
+  justify-content: space-between;
+  padding: 10px 21px max(12px, var(--safe-bottom));
+}
+.sky-frame[data-illustrated="true"] .sky-dock button { flex: none; width: 90px; color: var(--ui-sub); font-size: 13px; font-weight: 550; }
+.sky-frame[data-illustrated="true"] .sky-dock .dock-add {
+  height: 50px;
+  width: 50px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+@media (max-height: 600px) {
+  .sky-frame[data-illustrated="true"] .sky-planner-header { padding-block: calc(6px + var(--safe-top)) 4px; }
+  .sky-frame[data-illustrated="true"] .sky-weekday { font-size: 21px; }
+  .sky-frame[data-illustrated="true"] .calendar-nav { height: 46px; }
+  .sky-frame[data-illustrated="true"] .sky-dock { padding-block: 2px max(2px, var(--safe-bottom)); }
+}
+@media (max-width: 360px) {
+  .sky-frame[data-illustrated="true"] .sky-planner-header { padding-inline: 15px 6px; }
+  .sky-frame[data-illustrated="true"] .sky-weekday { font-size: 23px; }
+  .sky-frame[data-illustrated="true"] .sky-date-labels > .sky-type { font-size: 12px; }
+  .sky-frame[data-illustrated="true"] .sky-header-actions { gap: 0; }
+  .sky-frame[data-illustrated="true"] .calendar-nav { padding: 0; }
+  .sky-frame[data-illustrated="true"] .calendar-fold { min-width: 72px; }
+  .sky-frame[data-illustrated="true"] .calendar-progress { gap: 5px; font-size: 13px; }
+  .sky-frame[data-illustrated="true"] .calendar-progress svg { width: 16px; }
+}
+
+/* Change ink and paper together when switching from a dark theme.
+   Otherwise the old dark panels briefly linger behind the new dark text. */
+.sky-frame[data-illustrated="true"] :is(.sky-panel,.sky-title) { transition: none; }
+.sky-frame[data-illustrated="true"] :is(.sky-check,.sky-round) { transition: transform var(--motion-fast); }
+
+/* The global reduced duration would otherwise start transitions on every SVG child. */
+@media (prefers-reduced-motion: reduce) {
+  .sky-frame[data-illustrated="true"] :is(.sky-round,.sky-check),
+  .sky-style-mark, .sky-style-mark *,
+  .calendar-nav, .calendar-nav * { transition-property: none; }
+}
+
+/* Entering a theme replaces the icon and scene, never the focused button.
+   Keep continuous motion scoped to the live calendar, away from picker thumbnails. */
+@media (prefers-reduced-motion: no-preference) {
+  .sky-style-mark { animation: palette-turn var(--motion-sheet) var(--ease-spring); }
+  .sky-frame[data-illustrated="true"] .sky-style-mark::before {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    opacity: 0;
+    animation: palette-ring calc(var(--motion-sheet) + var(--motion-fast)) var(--ease-out);
+  }
+  .sky-style-card[aria-pressed="true"] .day-art { animation: scene-rise var(--motion-sheet) var(--ease-out); }
+  .calendar-nav .scene-sun { animation: scene-rise calc(2 * var(--motion-sheet)) var(--ease-out); }
+  .calendar-nav .cat-arrival { animation: roof-land calc(2 * var(--motion)) var(--ease-out); }
+  .calendar-nav .sprout-arrival { animation: sprout-grow calc(2 * var(--motion)) var(--ease-spring); }
+  .calendar-nav :is(.cat-tail,.cat-eyes,.sprout-leaves,.sprout-heart) { transform-box: fill-box; }
+  .calendar-nav .cat-tail { transform-origin: right center; animation: tail-flick 3.6s ease-in-out infinite; }
+  .calendar-nav .cat-eyes { transform-origin: center; animation: cat-blink 4s ease-in-out infinite; }
+  .calendar-nav .sprout-leaves { transform-origin: bottom center; animation: leaves-sway 4s ease-in-out infinite; }
+  .calendar-nav .sprout-arrival .sprout-friend .sprout-leaves { animation-delay: -.7s; }
+  .calendar-nav .sprout-heart { transform-origin: center; animation: heart-pulse 3.6s ease-in-out infinite; }
+}
+/* Interactive companions stay inside the SVG so the hit target follows the
+   traveller between platforms, including the last roof on a completed day. */
+.calendar-nav .companion-hit {
+  fill: transparent;
+  outline: none;
+  pointer-events: all;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.companion-hit:focus-visible {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+}
+.cat-smile, [data-hello="pet"] .cat-eyes { visibility: hidden; }
+[data-hello="pet"] .cat-smile { visibility: visible; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .companion-pose[data-hello="back"] { --step-in: 18px; --lean: -7deg; }
+  .cat-arrival [data-hello="forward"], .cat-arrival [data-hello="back"] {
+    animation: cat-greet-day .58s ease-in-out;
+  }
+  .cat-arrival [data-hello="pet"] { animation: cat-nuzzle .74s ease-in-out; }
+  [data-hello="pet"] .cat-wave { animation: wave-paw .75s ease-in-out; }
+  .calendar-nav [data-hello] .cat-tail { animation: hello-tail .36s ease-in-out 2; }
+  .sprout-arrival [data-hello="forward"], .sprout-arrival [data-hello="back"] {
+    animation: sprout-welcome .72s ease-in-out;
+  }
+  .calendar-nav [data-hello] .sprout-leaves { animation: leaf-flutter .38s ease-in-out 2; }
+  [data-hello="pet"] .sprout-left { animation: hug-left .8s ease-in-out; }
+  [data-hello="pet"] .sprout-right { animation: hug-right .8s ease-in-out; }
+  .calendar-nav [data-hello="pet"] .sprout-heart { animation: hug-heart .8s ease-in-out; }
+  .scene-greeting > g > g { animation: greeting-rise .7s ease-out both; }
+  .scene-greeting > g > .hello-left { animation-delay: .12s; }
+}
+@keyframes cat-nuzzle {
+  23%, 70% { transform: translateX(3px) rotate(5deg) scale(1.06,.89); }
+  44% { transform: translateX(-2px) rotate(-4deg) scale(.98,1.04); }
+}
+@keyframes wave-paw {
+  23%, 65% { transform: rotate(-108deg); }
+  43% { transform: rotate(-65deg); }
+}
+@keyframes hello-tail { 50% { transform: rotate(43deg); } }
+@keyframes cat-greet-day {
+  0% { transform: translateX(var(--step-in,-18px)) scale(1.05,.78); }
+  40% { transform: translateY(-15px) rotate(var(--lean,7deg)) scale(.94,1.05); }
+  70% { transform: scale(1.08,.83); }
+  86% { transform: scale(.98,1.03); }
+}
+@keyframes sprout-welcome {
+  0% { transform: translateX(var(--step-in,-18px)) scale(1.12,.59); }
+  36% { transform: rotate(var(--lean,7deg)) scale(.95,1.13); }
+  64% { transform: rotate(-4deg) scale(1.04,.95); }
+  82% { transform: scale(.99,1.02); }
+}
+@keyframes leaf-flutter { 30% { transform: rotate(-22deg); } 70% { transform: rotate(21deg); } }
+@keyframes hug-left { 35%, 66% { transform: translateY(4px) rotate(8deg) scaleY(.93); } }
+@keyframes hug-right { 35%, 66% { transform: translateY(4px) rotate(-9deg) scaleY(1.04); } }
+@keyframes hug-heart {
+  24%, 60% { transform: translateY(-4px) scale(1.27); }
+  43% { transform: translateY(-2px) scale(1.07); }
+}
+@keyframes greeting-rise {
+  0% { transform: translateY(8px) scale(.1); opacity: 0; }
+  30% { transform: translateY(0) scale(1.13); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translateY(-15px) scale(.65); opacity: 0; }
+}
+
+@keyframes palette-turn {
+  from { transform: rotate(-105deg) scale(.55); opacity: .3; }
+  to { transform: rotate(0) scale(1); opacity: 1; }
+}
+@keyframes palette-ring {
+  0% { transform: scale(.5); opacity: 0; }
+  30% { opacity: .48; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+@keyframes scene-rise { from { transform: translateY(14px); opacity: 0; } }
+@keyframes roof-land {
+  0% { transform: translate(24px,-10px) rotate(6deg); opacity: 0; }
+  45% { transform: translate(3px,-6px); opacity: 1; }
+  72% { transform: scale(1.04,.93); }
+  100% { transform: none; }
+}
+@keyframes sprout-grow { from { transform: scale(.66,.32); opacity: 0; } }
+@keyframes tail-flick { 0%,45%,100% { transform: rotate(0); } 23% { transform: rotate(-16deg); } 76% { transform: rotate(4deg); } }
+@keyframes cat-blink { 0%,41%,45%,100% { transform: scaleY(1); } 43% { transform: scaleY(.05); } }
+@keyframes leaves-sway { 0%,100% { transform: rotate(-7deg); } 50% { transform: rotate(9deg); } }
+@keyframes heart-pulse { 0%,28%,100% { transform: scale(1); } 12% { transform: scale(1.08); } }

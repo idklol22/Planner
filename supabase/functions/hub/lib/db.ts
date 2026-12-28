@@ -242,7 +242,7 @@ export interface SharedNote {
 }
 
 export interface SharedView {
-  tasks: TaskRow[];
+  tasks: (TaskRow & { heartedBy?: string })[];
   goals: GoalRow[];
   categories: CategoryRow[];
   notes: SharedNote[];
@@ -325,6 +325,8 @@ export interface HubStore {
   upsertRows(ops: HubOp[], profile?: string): Promise<UpsertResult>;
   /** Read-only snapshot of another profile's tasks/goals plus notes left for them. */
   sharedView(profile: string): Promise<SharedView>;
+  setTaskHeart(taskId: string, author: string, active: boolean): Promise<boolean>;
+  recordOpen(id: string, profile: string, platform: string): Promise<void>;
   addSharedNote(note: SharedNote): Promise<void>;
   changesSince(seq: number, limit: number, profile?: string): Promise<SyncResult>;
   insertEvent(event: EventInput): Promise<EventResult>;

@@ -39,6 +39,17 @@ export function keyboardOverlap(innerHeight: number, height: number, offsetTop =
   return keyboardInset(innerHeight, height, offsetTop);
 }
 
+/** WKWebView can shrink only the visual viewport. Android can resize the whole layout. */
+export function taskKeyboardGeometry(
+  layoutHeight: number,
+  visualHeight: number,
+  visualTop: number,
+  restingHeight = layoutHeight,
+): { open: boolean; overlap: number } {
+  const open = keyboardOpenFromHeight(Math.max(restingHeight, layoutHeight), visualHeight);
+  return { open, overlap: open ? Math.max(0, Math.round(layoutHeight - visualHeight - visualTop)) : 0 };
+}
+
 /**
  * Pure keyboard-dismissal decision.
  *
@@ -57,6 +68,40 @@ export function keyboardDismissed(
   focused: boolean,
 ): boolean {
   return focused && wasOpen && !keyboardOpenFromHeight(innerHeight, height);
+}
+
+/** Visible bounds for an editor with a fixed toolbar. On Android a resized
+ * WebView needs the formatting row but no additional bottom offset. */
+export function useEditorViewport() {
+  const [bounds, setBounds] = useState({ open: false, overlap: 0, top: 0 });
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const coarse = window.matchMedia("(pointer: coarse)");
+    let width = window.innerWidth;
+    let resting = window.innerHeight;
+    const measure = () => {
+      const height = window.innerHeight;
+      const editing = document.activeElement?.matches("input, textarea, [contenteditable=true]");
+      if (width !== window.innerWidth || !coarse.matches || !editing) resting = height;
+      width = window.innerWidth;
+      const top = Math.max(0, Math.round(viewport?.offsetTop ?? 0));
+      const size = taskKeyboardGeometry(height, viewport?.height ?? height, top, resting);
+      const next = size.open && (viewport?.scale ?? 1) === 1
+        ? { ...size, top }
+        : { open: false, top: 0, overlap: 0 };
+      setBounds(prev => prev.open === next.open && prev.overlap === next.overlap && prev.top === next.top ? prev : next);
+    };
+    window.addEventListener("resize", measure);
+    viewport?.addEventListener("resize", measure);
+    viewport?.addEventListener("scroll", measure);
+    measure();
+    return () => {
+      window.removeEventListener("resize", measure);
+      viewport?.removeEventListener("resize", measure);
+      viewport?.removeEventListener("scroll", measure);
+    };
+  }, []);
+  return bounds;
 }
 
 /** Height of the on-screen keyboard, so a docked bar can sit just above it. */

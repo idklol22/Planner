@@ -15,12 +15,19 @@ describe("theme + style switch", () => {
     vi.resetModules();
   });
 
-  it("defaults to wabi + morning with fx off, flat layout and no scene", async () => {
+  it("defaults to wabi + rooftop with fx off, flat layout and no scene", async () => {
     const s = await import("./store");
     s.initTheme();
     expect(s.loadTheme()).toBe("wabi");
+    expect(s.loadStyle()).toBe("rooftop");
+    expect(root.dataset).toMatchObject({ theme: "wabi", style: "rooftop", fx: "0", scene: "0", layout: "flat", sky: "none" });
+  });
+
+  it("preserves an explicit Morning selection", async () => {
+    mem.set("planner.style", "morning");
+    const s = await import("./store");
     expect(s.loadStyle()).toBe("morning");
-    expect(root.dataset).toMatchObject({ theme: "wabi", style: "morning", fx: "0", scene: "0", layout: "flat", sky: "morning" });
+    expect(root.dataset.style).toBe("morning");
   });
 
   it("Sky styles ignore fx and scenes, and carry their sky key", async () => {
@@ -32,13 +39,13 @@ describe("theme + style switch", () => {
     expect(root.dataset).toMatchObject({ style: "paper", sky: "none" });
   });
 
-  it("cycles the six Sky styles, then wraps", async () => {
+  it("cycles all Sky styles, then wraps", async () => {
     const s = await import("./store");
     const seen: string[] = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 9; i++) {
       s.cycleStyle();
       seen.push(root.dataset.style);
     }
-    expect(seen).toEqual(["noon", "dusk", "night", "paper", "glyph", "morning", "noon"]);
+    expect(seen).toEqual(["morning", "noon", "dusk", "night", "paper", "glyph", "sprout", "rooftop", "morning"]);
   });
 });

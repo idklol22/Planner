@@ -11,6 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import { isComposingKey } from "../inlineSave";
 import { X } from "lucide-react";
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
@@ -20,12 +21,13 @@ import "katex/dist/katex.min.css";
 import "./task-page.css";
 import { type Task } from "../../domain/model";
 import { todayISO } from "../../domain/dates";
-import { useKeyboardInset } from "../../lib/keyboard";
+import { useEditorViewport } from "../../lib/keyboard";
 import { flagMoving, MOTION_MS, prefersReducedMotion, useAfterFirstPaint, usePresence, usePresenceEntered, useSceneHold } from "../../lib/motion";
 import { addPhoto, resolveFileUrl, scheduleUploads, setFileHubClient } from "../../lib/note-files";
 import { useStore } from "../../state/store";
 import { useSync } from "../../state/sync";
 import { useToast } from "../../state/toast";
+import { STYLES } from "../../theme/styles";
 import { catColor, useThemeState } from "../../theme/store";
 import { formatTaskDate } from "./format";
 import { KeyboardBar } from "./KeyboardBar";
@@ -33,12 +35,12 @@ import { blocksToMarkdown } from "./markdown";
 import { matchInlineMath, mathifyParsedBlocks } from "./math";
 import { goBack, taskHref } from "./route";
 import { schema, type PlannerEditor } from "./schema";
-import { barSpaceForKeyboard, blockSnapshotById, keyboardBarHeight, pastedTaskConversions, quickAddReferenceId, quickAddTaskBlock } from "./quick-add";
+import { barSpaceForKeyboard, blockSnapshotById, pastedTaskConversions, quickAddReferenceId, quickAddTaskBlock } from "./quick-add";
 import { TASK_SLASH_TITLE, taskBlockProps, taskSlashAliases } from "./slash";
 import { canStartSwipeBack, shouldCommitSwipe, swipeBackProgress } from "./swipe";
 import { behindAt } from "../pageSwipe";
 import { PLACEHOLDER_TITLE, planSync, type BlockState, type Snapshot, type SubtaskState } from "./sync";
-import { SkyCheck, SkyRound, SkyLayer, BackIcon, CalendarIcon, DotsIcon, PixelIcon, PlusIcon, subjectIcon } from "../sky/SkyPrimitives";
+import { SkyCheck, SkyRound, SkyLayer, BackIcon, CalendarIcon, DotsIcon, SkySubjectIcon, PlusIcon, subjectIcon } from "../sky/SkyPrimitives";
 import { SkyMoveSheet } from "../sky/SkyMoveSheet";
 import { SkyTaskProperties } from "../sky/SkyTaskProperties";
 
@@ -56,7 +58,7 @@ function plainText(content: unknown): string {
 export function TaskPage({ taskId, closing = false }: { taskId: string; closing?: boolean }) {
   const { data } = useStore();
   const task = data.tasks.find((t) => t.id === taskId && !t.deletedAt && !t.archivedAt);
-  const keyboard = useKeyboardInset();
+  const keyboard = useEditorViewport();
   const pageRef = useRef<HTMLDivElement>(null);
 
   // The editor mounts one frame after the page starts to slide: the commit that begins the push stays small
@@ -115,7 +117,7 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
       if (e.key !== "Escape") return;
       // Let BlockNote's own menus and the maths input consume Escape first.
       if (document.querySelector(".bn-suggestion-menu, .mantine-Menu-dropdown")) return;
-      if ((e.target as HTMLElement | null)?.classList?.contains("math-input")) return;
+      if (e.defaultPrevented || (e.target as HTMLElement | null)?.classList?.contains("math-input")) return;
       e.preventDefault();
       goBack();
     }
@@ -224,9 +226,10 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
   // Reserve exactly the docked bar height rendered in this keyboard state
   // (one 44px row with the keyboard down, two rows above it when up), plus
   // breathing room; the bar adds the safe area itself while down.
-  const barSpace = barSpaceForKeyboard(keyboard);
+  const barSpace = barSpaceForKeyboard(keyboard.open);
   const pageStyle = {
-    paddingBottom: keyboard ? barSpace + keyboard : `calc(${barSpace}px + var(--safe-bottom))`,
+    top: keyboard.top,
+    paddingBottom: keyboard.open ? barSpace + keyboard.overlap : `calc(${barSpace}px + var(--safe-bottom))`,
   } as CSSProperties;
   const swipeClass = closing
     ? ""
@@ -271,9 +274,7 @@ export function TaskPage({ taskId, closing = false }: { taskId: string; closing?
               window.dispatchEvent(new CustomEvent("planner:open-subject", { detail: category.id }));
             }}
           >
-            <span className="sky-subject-icon" style={{ width: 30, height: 30, color: tone }}>
-              <PixelIcon path={icon} size={17} />
-            </span>
+            <SkySubjectIcon path={icon} color={tone} />
             <span className="sky-type">{category.name}</span>
           </button>
         ) : (
@@ -310,7 +311,7 @@ const TaskDocument = memo(function TaskDocument({
   closing,
 }: {
   task: Task;
-  keyboard: number;
+  keyboard: ReturnType<typeof useEditorViewport>;
   pageRef: RefObject<HTMLDivElement | null>;
   closing: boolean;
 }) {
@@ -396,8 +397,6 @@ const TaskDocument = memo(function TaskDocument({
   const wrote = useRef(false);
   /** Last block the cursor was in, captured on press before any blur. */
   const cursorBlockId = useRef<string | undefined>(undefined);
-  const keyboardRef = useRef(keyboard);
-  keyboardRef.current = keyboard;
 
   useEffect(() => {
     actionsRef.current.ensureNote(task.id);
@@ -550,31 +549,66 @@ const TaskDocument = memo(function TaskDocument({
   );
   editorRef.current = editor;
 
-  /** Keep the cursor above the bar when it moves, when typing, or when the keyboard opens. */
+  /** Keep the active field or note caret inside the visible part of the task pane. */
   const revealCursor = useCallback(() => {
-    try {
-      cursorBlockId.current = editor.getTextCursorPosition().block.id;
-    } catch {
-      // No live cursor (never focused): "+ Task" appends at the bottom.
-    }
-    const page = pageRef.current?.querySelector<HTMLElement>(".sky-task-scroll") ?? pageRef.current;
+    const page = pageRef.current?.querySelector<HTMLElement>(".sky-task-scroll");
     if (!page) return;
-    let coords: { top: number; bottom: number };
-    try {
-      const view = editor.prosemirrorView;
-      coords = view.coordsAtPos(view.state.selection.from);
-    } catch {
-      return;
+    const active = document.activeElement;
+    if (!page.contains(active)) return;
+
+    let target: { top: number; bottom: number };
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      target = active.getBoundingClientRect();
+    } else {
+      try {
+        const view = editor.prosemirrorView;
+        if (!view.hasFocus()) return;
+        cursorBlockId.current = editor.getTextCursorPosition().block.id;
+        target = view.coordsAtPos(view.state.selection.head);
+      } catch {
+        return;
+      }
     }
-    const bottom = window.innerHeight - keyboardRef.current - keyboardBarHeight(keyboardRef.current) - 8;
-    if (coords.bottom > bottom) page.scrollTop += coords.bottom - bottom + 12;
-    else if (coords.top < 64) page.scrollTop -= 64 - coords.top + 8;
+
+    const bounds = page.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const viewportTop = viewport?.offsetTop ?? 0;
+    const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+    const top = Math.max(bounds.top, viewportTop) + 8;
+    const bottom = Math.min(bounds.bottom, viewportBottom) - 8;
+    if (bottom <= top) return;
+    if (target.top < top) page.scrollTop += target.top - top;
+    else if (target.bottom > bottom) page.scrollTop += target.bottom - bottom;
   }, [editor, pageRef]);
 
+  useLayoutEffect(() => {
+    if (document.activeElement?.matches("[data-subtask-input]")) revealCursor();
+  }, [subs.length, revealCursor]);
   useEffect(() => editor.onSelectionChange(revealCursor), [editor, revealCursor]);
   useEffect(() => {
-    if (keyboard) revealCursor();
-  }, [keyboard, revealCursor]);
+    const page = pageRef.current?.querySelector<HTMLElement>(".sky-task-scroll");
+    if (!page) return;
+    let frame = 0;
+    const scheduleReveal = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(revealCursor);
+    };
+    const viewport = window.visualViewport;
+    // The pane keeps shrinking during the keyboard transition. A single
+    // measurement on keyboard-open can leave the focused line clipped.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleReveal);
+    observer?.observe(page);
+    page.addEventListener("focusin", scheduleReveal);
+    viewport?.addEventListener("resize", scheduleReveal);
+    viewport?.addEventListener("scroll", scheduleReveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      page.removeEventListener("focusin", scheduleReveal);
+      viewport?.removeEventListener("resize", scheduleReveal);
+      viewport?.removeEventListener("scroll", scheduleReveal);
+    };
+  }, [pageRef, revealCursor]);
 
   // Seed the sync snapshot from the document as loaded, then adopt store values.
   const seeded = useRef(false);
@@ -815,8 +849,8 @@ const TaskDocument = memo(function TaskDocument({
   }
 
   function removeSubtask(id: string) {
-    const snapshot = actions.snapshotTaskChange();
     actions.deleteTask(id);
+    const snapshot = actions.snapshotTaskChange();
     notify("To-do removed", "success", { label: "Undo", run: () => actions.undoTaskChange(snapshot ?? undefined) });
   }
 
@@ -842,46 +876,46 @@ const TaskDocument = memo(function TaskDocument({
   return (
     <>
       <div className="sky-task-doc">
-        <div className="sky-task-head">
-          <textarea
-            ref={titleInputRef}
-            value={title}
-            rows={1}
-            placeholder="Untitled"
-            onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
-            onBlur={commitTitle}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitTitle();
-                editor.focus();
-              }
-            }}
-            aria-label="Task title"
-            data-done={task.done}
-            className="sky-task-title-input"
-          />
-          <div className="sky-task-meta-row">
-            <SkyCheck
-              done={task.done}
-              onToggle={() => actions.toggleTask(task.id)}
-              label={task.done ? "Mark task not done" : "Mark task done"}
-              size="large"
-            />
-            <button type="button" className="sky-date-pill" onClick={() => setMoveOpen(true)}>
-              <CalendarIcon />
-              {formatTaskDate(task.date)}
-            </button>
-            {task.time ? <span className="sky-type sky-muted">{task.time}</span> : null}
-            <span style={{ flex: 1 }} />
-            <SkyRound label="Task properties" onClick={() => setPropsOpen(true)}>
-              <DotsIcon />
-            </SkyRound>
-          </div>
-        </div>
         <div className="sky-window sky-task-window">
           <SkyLayer />
           <div className="sky-task-scroll">
+            <div className="sky-task-head">
+              <textarea
+                ref={titleInputRef}
+                value={title}
+                rows={1}
+                placeholder="Untitled"
+                onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+                onBlur={commitTitle}
+                onKeyDown={(e) => {
+                  if (!isComposingKey(e) && e.key === "Enter") {
+                    e.preventDefault();
+                    commitTitle();
+                    editor.focus();
+                  }
+                }}
+                aria-label="Task title"
+                data-done={task.done}
+                className="sky-task-title-input"
+              />
+              <div className="sky-task-meta-row">
+                <SkyCheck
+                  done={task.done}
+                  onToggle={() => actions.toggleTask(task.id)}
+                  label={task.done ? "Mark task not done" : "Mark task done"}
+                  size="large"
+                />
+                <button type="button" className="sky-date-pill" onClick={() => setMoveOpen(true)}>
+                  <CalendarIcon />
+                  {formatTaskDate(task.date)}
+                </button>
+                {task.time ? <span className="sky-type sky-muted">{task.time}</span> : null}
+                <span style={{ flex: 1 }} />
+                <SkyRound label="Task properties" onClick={() => setPropsOpen(true)}>
+                  <DotsIcon />
+                </SkyRound>
+              </div>
+            </div>
             <section className="sky-panel">
               <div className="sky-panel-head">
                 <span className="sky-type" style={{ flex: 1 }}>To-dos</span>
@@ -915,16 +949,26 @@ const TaskDocument = memo(function TaskDocument({
               <div className="sky-row sky-goal-add">
                 <input
                   className="sky-field"
+                  data-subtask-input=""
+                  enterKeyHint="next"
                   placeholder="Add a to-do"
                   aria-label="Add a to-do"
                   value={subDraft}
                   onChange={(e) => setSubDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") addSubtaskLine();
-                    if (e.key === "Escape") setSubDraft("");
+                    if (isComposingKey(e)) return;
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addSubtaskLine();
+                    }
+                    if (e.key === "Escape" && subDraft) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSubDraft("");
+                    }
                   }}
                 />
-                <button type="button" className="sky-ic" aria-label="Add a to-do: add" onClick={addSubtaskLine}>
+                <button type="button" className="sky-ic" aria-label="Add a to-do: add" disabled={!subDraft.trim()} onMouseDown={(e) => e.preventDefault()} onClick={addSubtaskLine}>
                   <PlusIcon />
                 </button>
               </div>
@@ -947,7 +991,7 @@ const TaskDocument = memo(function TaskDocument({
               >
                 <BlockNoteView
                   editor={editor}
-                  theme={style === "paper" ? "light" : "dark"}
+                  theme={style !== "legacy" && !STYLES[style].dark ? "light" : "dark"}
                   slashMenu={false}
                   formattingToolbar={false}
                   sideMenu={false}
@@ -1057,7 +1101,8 @@ const TaskDocument = memo(function TaskDocument({
       />
       <KeyboardBar
         editor={editor}
-        keyboard={keyboard}
+        keyboard={keyboard.overlap}
+        expanded={keyboard.open}
         busy={busy}
         onCamera={() => openPicker(cameraInput)}
         onPhotos={() => openPicker(photosInput)}

@@ -1,4 +1,7 @@
+import { SkyTaskComposer } from "./SkyTaskComposer";
+import { useTaskComposerViewport } from "./useTaskComposerViewport";
 import { useEffect, useRef, useState } from "react";
+import { isComposingKey } from "../inlineSave";
 import { formatDayTitle, todayISO, type ISODate } from "../../domain/dates";
 import { CATEGORY_COLORS } from "../../domain/palette";
 import type { CategoryGoal, GoalGroup, Task } from "../../domain/model";
@@ -28,7 +31,8 @@ import {
   CheckIcon,
   CloseIcon,
   DotsIcon,
-  PixelIcon,
+  SkySubjectIcon,
+  SubjectGlyph,
   PlusIcon,
   SkyCheck,
   SkyRound,
@@ -84,7 +88,7 @@ function GoalRow({
     setEditing(false);
   };
   return (
-    <div className="sky-row sky-goal-row">
+    <div className="sky-row sky-goal-row" data-sky-entry="">
       <SkyCheck done={!!goal.achievedAt} onToggle={onToggle} label={`Toggle goal ${goal.title}`} />
       {editing ? (
         <input
@@ -95,8 +99,11 @@ function GoalRow({
           onChange={(e) => setText(e.target.value)}
           onBlur={save}
           onKeyDown={(e) => {
+            if (isComposingKey(e)) return;
             if (e.key === "Enter") save();
             if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
               setText(goal.title);
               setEditing(false);
             }
@@ -197,29 +204,35 @@ function GoalAdd({
     setText("");
   };
   return (
-    <div className="sky-row sky-goal-add">
+    <div className="sky-row sky-goal-add" data-sky-task-composer="">
       <input
         className="sky-field"
         placeholder={placeholder}
         aria-label={placeholder}
+        enterKeyHint="done"
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") add();
-          if (e.key === "Escape") setText("");
+          if (isComposingKey(e)) return;
+          if (e.key === "Enter") { e.preventDefault(); add(); }
+          if (e.key === "Escape" && text) {
+            e.preventDefault();
+            e.stopPropagation();
+            setText("");
+          }
         }}
       />
       {allowTask ? (
         <div className="sky-kind-toggle" role="group" aria-label="Add as">
-          <button type="button" className="sky-type" data-on={kind === "goal"} onClick={() => setKind("goal")}>
+          <button type="button" className="sky-type" aria-pressed={kind === "goal"} data-on={kind === "goal"} onMouseDown={(event) => event.preventDefault()} onClick={() => setKind("goal")}>
             Goal
           </button>
-          <button type="button" className="sky-type" data-on={kind === "task"} onClick={() => setKind("task")}>
+          <button type="button" className="sky-type" aria-pressed={kind === "task"} data-on={kind === "task"} onMouseDown={(event) => event.preventDefault()} onClick={() => setKind("task")}>
             Task
           </button>
         </div>
       ) : null}
-      <button type="button" className="sky-ic" aria-label={`${placeholder}: add`} onClick={add}>
+      <button type="button" className="sky-ic" aria-label={`${placeholder}: add`} onMouseDown={(event) => event.preventDefault()} onClick={add}>
         <PlusIcon />
       </button>
     </div>
@@ -281,7 +294,7 @@ export function SkySubjectPage({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [groupSheet, setGroupSheet] = useState<GroupSheetState>(null);
   const [showAchieved, setShowAchieved] = useState<Record<string, boolean>>({});
-  const [taskDraft, setTaskDraft] = useState("");
+  const composerViewport = useTaskComposerViewport();
   const [renameGroup, setRenameGroup] = useState("");
   const [confirmGroupDelete, setConfirmGroupDelete] = useState<"keep" | "delete" | null>(null);
   const [goalOptions, setGoalOptions] = useState<CategoryGoal | null>(null);
@@ -320,8 +333,8 @@ export function SkySubjectPage({
   }));
 
   function removeGoal(goal: CategoryGoal) {
-    const snapshot = actions.snapshotGoalChange();
     actions.deleteGoal(goal.id);
+    const snapshot = actions.snapshotGoalChange();
     toast("Goal removed", "success", { label: "Undo", run: () => actions.undoGoalChange(snapshot ?? undefined) });
   }
 
@@ -360,15 +373,13 @@ export function SkySubjectPage({
   const currentGroup = groupSheet ? groups.find((g) => g.id === groupSheet) : undefined;
 
   return (
-    <section className={`sky-page sky-subject-page ${closing ? "is-closing" : ""}`} aria-label={category.name}>
+    <section className={`sky-page sky-subject-page ${closing ? "is-closing" : ""}`} data-task-keyboard={composerViewport.open} style={composerViewport.style} aria-label={category.name}>
       <header className="sky-subject-header">
         <div className="sky-subject-headrow">
           <SkyRound label="Back" onClick={onBack}>
             <BackIcon />
           </SkyRound>
-          <span className="sky-subject-icon" style={{ width: 38, height: 38, borderRadius: 12, color: tone }}>
-            <PixelIcon path={icon} size={21} />
-          </span>
+          <SkySubjectIcon path={icon} color={tone} size={38} />
           <h1 className="sky-page-title sky-dots" style={{ flex: 1 }}>{category.name}</h1>
           <SkyRound label="Subject settings" onClick={() => setSettingsOpen(true)}>
             <DotsIcon />
@@ -391,7 +402,7 @@ export function SkySubjectPage({
       </header>
       <div className="sky-page-window">
         <SkyLayer />
-        <div className="sky-page-scroll">
+        <div className="sky-page-scroll" ref={composerViewport.setScroller}>
           <section className="sky-panel sky-goals-panel">
             <div className="sky-panel-head">
               <span className="sky-type" style={{ flex: 1 }}>Goals</span>
@@ -478,9 +489,9 @@ export function SkySubjectPage({
                           onOpen={() => onOpenTask(task.id)}
                           onMove={() => onOpenMove(task.id)}
                           onOut={() => {
-                            const snapshot = actions.snapshotTaskChange();
+                            const snapshot = [task];
                             actions.moveTaskToGoalGroup(task.id, null);
-                            toast("Removed from heading", "success", { label: "Undo", run: () => actions.undoTaskChange(snapshot ?? undefined) });
+                            toast("Removed from heading", "success", { label: "Undo", run: () => actions.undoTaskChange(snapshot) });
                           }}
                         />
                       ))}
@@ -509,6 +520,7 @@ export function SkySubjectPage({
             <div className="sky-type" style={{ lineHeight: 3 }}>About this subject</div>
             <textarea
               className="sky-subject-about"
+              data-sky-entry=""
               aria-label="Subject notes"
               placeholder="Write anything about this subject"
               value={about}
@@ -537,35 +549,8 @@ export function SkySubjectPage({
             </section>
           ))}
 
-          <div className="sky-panel sky-new-subject">
-            <input
-              className="sky-field"
-              placeholder={`Add task for ${formatDayTitle(selected)}`}
-              aria-label="New task"
-              value={taskDraft}
-              onChange={(e) => setTaskDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  const value = taskDraft.trim();
-                  if (value) actions.addTask(selected, value, category.id);
-                  setTaskDraft("");
-                }
-                if (e.key === "Escape") setTaskDraft("");
-              }}
-            />
-            <button
-              type="button"
-              className="sky-ic"
-              aria-label="Add task"
-              onClick={() => {
-                const value = taskDraft.trim();
-                if (value) actions.addTask(selected, value, category.id);
-                setTaskDraft("");
-              }}
-            >
-              <PlusIcon />
-            </button>
-          </div>
+          <SkyTaskComposer className="sky-panel sky-inline-add"
+            placeholder={`Add task for ${formatDayTitle(selected)}`} onAdd={(text) => actions.addTask(selected, text, category.id)} />
         </div>
       </div>
 
@@ -593,10 +578,11 @@ export function SkySubjectPage({
                 key={i}
                 type="button"
                 className="sky-icon-choice"
+                aria-label={`Subject icon ${i + 1}`}
                 aria-pressed={category.icon === String(i)}
                 onClick={() => actions.updateCategory(category.id, { icon: String(i) })}
               >
-                <PixelIcon path={subjectIcon(null, i)} size={18} />
+                <SubjectGlyph path={subjectIcon(null, i)} size={18} />
               </button>
             ))}
           </div>

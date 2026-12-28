@@ -199,6 +199,9 @@ export function AppShell() {
     function onKey(e: KeyboardEvent) {
       if (hasOpenPopup()) return;
       if (e.key !== "Escape") return;
+      // Android Back also dispatches Escape. Let the task close first and
+      // leave the subject or notes page that opened it in place.
+      if (onTask || e.defaultPrevented) return;
       if (document.querySelector('[role="dialog"]')) return;
       if (notesOpen) {
         e.preventDefault();
@@ -217,7 +220,7 @@ export function AppShell() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [notesOpen, subjectId, page]);
+  }, [notesOpen, subjectId, page, onTask]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -291,6 +294,7 @@ export function AppShell() {
         <SharedView self={self} draft={noteDraft} onDraft={setNoteDraft} onProfile={setProfile} />
       ) : (
         <SkyPlanner
+          onSwitchProfile={() => setProfile(other)}
           selected={selected}
           today={today}
           onSelect={setSelected}
@@ -344,6 +348,7 @@ export function AppShell() {
         self={self}
         onPage={openPage}
         onShared={setProfile}
+        onStyles={() => setStyleOpen(true)}
         showCompleted={showCompleted}
         onShowCompleted={setShowCompleted}
         selected={selected}

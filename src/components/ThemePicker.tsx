@@ -1,8 +1,10 @@
+import { DayIllustration } from "./sky/DayIllustration";
 import { CATEGORY_COLORS } from "../domain/palette";
 import { setStyle, useThemeState } from "../theme/store";
 import { STYLE_LIST, type StyleDef } from "../theme/styles";
 
 function StylePreview({ s }: { s: StyleDef }) {
+  if (s.id === "sprout" || s.id === "rooftop") return <div className="theme-preview" style={{ background: s.preview }}><DayIllustration style={s.id} /></div>;
   return (
     <div className="theme-preview" style={{ background: s.preview }} aria-hidden="true">
       <div
@@ -22,7 +24,7 @@ function StylePreview({ s }: { s: StyleDef }) {
   );
 }
 
-/** Settings: the six Sky styles. */
+/** Settings: all Sky styles. */
 export function ThemePicker() {
   const { style } = useThemeState();
   return (

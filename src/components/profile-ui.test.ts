@@ -111,8 +111,11 @@ describe("shared view states", () => {
     expect(s).toContain("sky-note-text");
   });
 
-  it("stays read only and uses contrast-safe row dividers", async () => {
-    const s = await shared();
+  it("keeps tasks and goals read only while allowing a heart on a completed task", async () => {
+    const row = await source("./shared/TaskHeart.tsx");
+    expect(row).toContain("client.setTaskHeart(task.id, !active)");
+    expect(row).toContain("!task.done");
+    const s = (await shared()) + row;
     expect(s).toContain("Read only");
     expect(s.match(/className="sky-check"/g) ?? []).toHaveLength(2); // tasks and goals
     for (const forbidden of ['type="checkbox"', "draggable", "onDrag", "useStore", "actions."]) {

@@ -347,6 +347,14 @@ export class HubClient {
     return this.request<SharedViewData>(`/shared?profile=${encodeURIComponent(profile)}`, { signal });
   }
 
+  setTaskHeart(taskId: string, active: boolean): Promise<{ heartedBy: SharedProfile | null }> {
+    return this.request("/shared/heart", { method: "POST", body: JSON.stringify({ taskId, active }) });
+  }
+
+  recordAppOpen(id: string, platform: string): Promise<{ ok: boolean }> {
+    return this.request("/activity/open", { method: "POST", body: JSON.stringify({ id, platform }) });
+  }
+
   /** Leave a note on another person's shared view. The hub takes the author
    *  from the authenticated device, so only target and text are sent. */
   addSharedNote(target: SharedProfile, text: string): Promise<{ id?: string }> {

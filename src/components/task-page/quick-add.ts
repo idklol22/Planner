@@ -16,12 +16,12 @@ export const KEYBOARD_BAR_EXPANDED_HEIGHT = KEYBOARD_BAR_ROW_HEIGHT * 2;
 export const QUICK_BAR_HEIGHT = KEYBOARD_BAR_EXPANDED_HEIGHT;
 
 /** Height the docked bar actually renders for this keyboard state. */
-export function keyboardBarHeight(keyboard: number): number {
-  return keyboard > 0 ? KEYBOARD_BAR_EXPANDED_HEIGHT : KEYBOARD_BAR_COLLAPSED_HEIGHT;
+export function keyboardBarHeight(keyboard: number | boolean): number {
+  return keyboard ? KEYBOARD_BAR_EXPANDED_HEIGHT : KEYBOARD_BAR_COLLAPSED_HEIGHT;
 }
 
 /** Breathing room reserved below the board for the bar in this keyboard state. */
-export function barSpaceForKeyboard(keyboard: number): number {
+export function barSpaceForKeyboard(keyboard: number | boolean): number {
   return keyboardBarHeight(keyboard) + 8;
 }
 

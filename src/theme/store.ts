@@ -1,6 +1,7 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { useSyncExternalStore } from "react";
 import { categoryColorFor } from "../domain/palette";
-import { DEFAULT_STYLE, STYLE_IDS, isStyleId, styleSky, type StyleId, type StyleKind } from "./styles";
+import { DEFAULT_STYLE, STYLE_IDS, STYLES, isStyleId, styleSky, type StyleId, type StyleKind } from "./styles";
 import { DEFAULT_THEME, THEMES, isThemeId, type ThemeId } from "./themes";
 
 /** Theme/style preferences, stored per device. Keys match the inline script in index.html. */
@@ -77,6 +78,8 @@ function snapshot(): ThemeState {
   return { theme, style: loadStyle(), fx: fxOn(), glass: glassFor(theme), animation: animationOn() };
 }
 
+const nativeChrome = Capacitor.isNativePlatform() ? registerPlugin<{ apply(options: { color: string; dark: boolean }): Promise<void> }>("PlannerChrome") : null;
+
 function applyToDom(s: ThemeState) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -88,7 +91,12 @@ function applyToDom(s: ThemeState) {
   root.dataset.scene = legacy && s.fx && def.scene && s.theme !== "contrast" ? "1" : "0";
   root.dataset.layout = legacy && s.fx && s.glass ? "tiles" : "flat";
   root.dataset.sky = styleSky(s.style);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", legacy ? def.tokens.bg : "#000000");
+  const color = s.style === "legacy" ? def.tokens.bg : STYLES[s.style].ui.frame;
+  const dark = s.style === "legacy" ? def.dark : STYLES[s.style].dark;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+  if (nativeChrome) {
+    void nativeChrome.apply({ color, dark }).catch(() => { /* Older native shells only support web colours. */ });
+  }
 }
 
 function commit(next: ThemeState) {
@@ -101,7 +109,7 @@ export function initTheme() {
   commit(snapshot());
 }
 
-/** Selecting one of the six Sky styles. */
+/** Selecting one of the Sky styles. */
 export function setStyle(id: StyleId) {
   write(STYLE_KEY, id);
   commit(snapshot());
@@ -114,7 +122,7 @@ export function setTheme(id: ThemeId) {
   commit(snapshot());
 }
 
-/** The style button: tap cycles the six Sky styles. */
+/** The style button: tap cycles the Sky styles. */
 export function cycleStyle() {
   const current = state.style;
   const index = isStyleId(current) ? STYLE_IDS.indexOf(current) : -1;

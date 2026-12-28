@@ -1,7 +1,11 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { MOTION_MS, usePresence, usePresenceEntered, useSheetDrag } from "../../lib/motion";
+import { useTaskComposerViewport } from "./useTaskComposerViewport";
+import { useKeyboardOverlap } from "../../lib/keyboard";
 import { useDialogFocus } from "../shared/dialogFocus";
+import { BookOpen, Heart, LayoutGrid, Star, Sunrise, Sun, Sunset, Moon } from "lucide-react";
+import { useThemeState } from "../../theme/store";
 import { STYLES } from "../../theme/styles";
 
 /* ── Pixel icon set (7×7 dot-matrix paths from the design prototype) ─────────────────────────── */
@@ -41,6 +45,16 @@ export function PixelIcon({ path, size = 18, className }: { path: string; size?:
       <path d={path} />
     </svg>
   );
+}
+
+const SUBJECT_GLYPHS = [BookOpen, Heart, LayoutGrid, Star, Sunrise, Sun, Sunset, Moon];
+
+export function SubjectGlyph({ path, size }: { path: string; size: number }) {
+  const { style } = useThemeState();
+  const Glyph = SUBJECT_GLYPHS[PIXEL_PATHS.indexOf(path as typeof PIXEL_PATHS[number])];
+  return (style === "sprout" || style === "rooftop") && Glyph
+    ? <Glyph size={size + 2} strokeWidth={1.8} aria-hidden="true" />
+    : <PixelIcon path={path} size={size} />;
 }
 
 export function subjectIcon(category: { id: string; icon?: string } | null, index: number): string {
@@ -173,10 +187,10 @@ export function SkySubjectIcon({ path, color, size = 30 }: { path: string; color
   return (
     <span
       className="sky-subject-icon"
-      style={{ width: size, height: size, color, borderRadius: size >= 38 ? 12 : 10 }}
+      style={{ width: `var(--subject-icon-size, ${size}px)`, height: `var(--subject-icon-size, ${size}px)`, "--subject-tone": color } as CSSProperties}
       aria-hidden="true"
     >
-      <PixelIcon path={path} size={size >= 38 ? 21 : 17} />
+      <SubjectGlyph path={path} size={size >= 38 ? 21 : 17} />
     </span>
   );
 }
@@ -227,6 +241,7 @@ export function SkySheet({
   const presence = usePresence(open, MOTION_MS.sheet);
   const entered = usePresenceEntered(presence.mounted);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const keyboardOverlap = useKeyboardOverlap(presence.mounted);
   const drag = useSheetDrag(sheetRef, { onClose });
   useDialogFocus(open, sheetRef);
   useEffect(() => {
@@ -243,7 +258,13 @@ export function SkySheet({
   }, [open, onClose]);
   if (!presence.mounted) return null;
   return createPortal(
-    <div className={`sky-sheet-layer ${presence.closing ? "is-closing" : entered ? "" : "is-pre"}`} role="dialog" aria-modal="true" aria-label={label}>
+    <div
+      className={`sky-sheet-layer ${presence.closing ? "is-closing" : entered ? "" : "is-pre"}`}
+      style={keyboardOverlap ? { bottom: keyboardOverlap } : undefined}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+    >
       <button type="button" className="sky-sheet-scrim" aria-label="Close" onClick={onClose} />
       <div ref={sheetRef} className={`sky-sheet ${className}`}>
         <div {...drag} className="sky-sheet-head" style={{ touchAction: "none" }}>
@@ -271,12 +292,13 @@ export function SkyPage({
   children: ReactNode;
   closing?: boolean;
 }) {
+  const composerViewport = useTaskComposerViewport();
   const backRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     backRef.current?.focus();
   }, []);
   return (
-    <section className={`sky-page ${closing ? "is-closing" : ""}`} aria-label={typeof title === "string" ? title : "Page"}>
+    <section className={`sky-page ${closing ? "is-closing" : ""}`} aria-label={typeof title === "string" ? title : "Page"} data-task-keyboard={composerViewport.open} style={composerViewport.style}>
       <header className="sky-page-header">
         <button ref={backRef} type="button" aria-label="Back" className="sky-round" onClick={onBack}>
           <BackIcon />
@@ -285,7 +307,7 @@ export function SkyPage({
       </header>
       <div className="sky-page-window">
         <SkyLayer />
-        <div className="sky-page-scroll">{children}</div>
+        <div className="sky-page-scroll" ref={composerViewport.setScroller}>{children}</div>
       </div>
     </section>
   );

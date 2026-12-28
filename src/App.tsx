@@ -10,6 +10,7 @@ import { useNotifications } from "./notify/useNotifications";
 import { StoreProvider, useStore } from "./state/store";
 import { SyncProvider } from "./state/sync";
 import { ToastProvider } from "./state/toast";
+import { ActivityRunner } from "./state/appActivity";
 import { WidgetRunner } from "./state/widgets";
 import { Scene } from "./theme/Scene";
 import { useThemeState } from "./theme/store";
@@ -65,6 +66,7 @@ export function App() {
               <Scene />
               <HandoffRunner />
               <WidgetRunner />
+              <ActivityRunner />
               <NotifyRunner />
               <Routes />
             </DeeplinkProvider>

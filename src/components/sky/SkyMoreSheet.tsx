@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { otherProfile, profileLabel, type SharedProfile } from "../../shared/model";
-import { CheckIcon, SkySheet, MoreIcon, PixelIcon, subjectIcon } from "./SkyPrimitives";
+import { Archive, CalendarArrowUp, Layers, ListFilter, Palette, Repeat2, Settings, UsersRound } from "lucide-react";
+import { CheckIcon, SkySheet } from "./SkyPrimitives";
 
 export type SkyMenuPage = "subjects" | "habits" | "archive" | "settings";
 
@@ -19,7 +20,7 @@ function Row({
 }) {
   return (
     <button type="button" className="sky-more-row" onClick={onClick}>
-      <span className="sky-more-icon">{icon ?? <MoreIcon size={16} />}</span>
+      <span className="sky-more-icon" aria-hidden="true">{icon ?? <CalendarArrowUp size={17} />}</span>
       <span className="sky-more-text">
         <span>{label}</span>
         {hint ? <span className="sky-type sky-muted">{hint}</span> : null}
@@ -36,6 +37,7 @@ export function SkyMoreSheet({
   self,
   onPage,
   onShared,
+  onStyles,
   showCompleted,
   onShowCompleted,
   selected,
@@ -48,6 +50,7 @@ export function SkyMoreSheet({
   profile: SharedProfile;
   self: SharedProfile;
   onPage: (page: SkyMenuPage) => void;
+  onStyles: () => void;
   onShared: (profile: SharedProfile) => void;
   showCompleted: boolean;
   onShowCompleted: (value: boolean) => void;
@@ -64,14 +67,15 @@ export function SkyMoreSheet({
   return (
     <SkySheet open={open} onClose={onClose} label="More" title="MORE" className="sky-more-sheet">
       <div className="sky-more-list">
-        <Row label="Subjects" hint="Rename, colour, privacy, archive" icon={<PixelIcon path={subjectIcon(null, 1)} size={17} />} onClick={() => page("subjects")} />
-        <Row label="Habits" hint="Daily suggestions and schedules" icon={<PixelIcon path={subjectIcon(null, 5)} size={17} />} onClick={() => page("habits")} />
-        <Row label="Archive" hint="Restore or delete archived tasks" icon={<PixelIcon path={subjectIcon(null, 2)} size={17} />} onClick={() => page("archive")} />
-        <Row label="Settings" hint="Sync, health, notifications, widgets" icon={<MoreIcon size={16} />} onClick={() => page("settings")} />
+        <Row label="Subjects" hint="Rename, colour, privacy, archive" icon={<Layers size={17} />} onClick={() => page("subjects")} />
+        <Row label="Habits" hint="Daily suggestions and schedules" icon={<Repeat2 size={17} />} onClick={() => page("habits")} />
+        <Row label="Archive" hint="Restore or delete archived tasks" icon={<Archive size={17} />} onClick={() => page("archive")} />
+        <Row label="Themes" hint="Choose a look for this device" icon={<Palette size={17} />} onClick={() => { onClose(); onStyles(); }} />
+        <Row label="Settings" hint="Sync, health, notifications, widgets" icon={<Settings size={17} />} onClick={() => page("settings")} />
         <Row
           label={`View ${profileLabel(other)}’s day`}
           hint="Read-only shared planner"
-          icon={<PixelIcon path={subjectIcon(null, 3)} size={17} />}
+          icon={<UsersRound size={17} />}
           onClick={() => {
             onClose();
             onShared(other);
@@ -98,16 +102,16 @@ export function SkyMoreSheet({
             <span className="sky-type sky-muted">Completed rows stay in their subject</span>
           </span>
         </button>
-        {selected !== today ? (
+        {selected < today ? (
           <Row
             label="Move unfinished to today"
-            hint="Only from an earlier day"
+            hint="From the selected day"
             onClick={() => {
               onClose();
               onMoveUnfinished("today");
             }}
           />
-        ) : (
+        ) : selected === today ? (
           <Row
             label="Move unfinished to tomorrow"
             hint="Today’s open tasks move one day forward"
@@ -116,9 +120,9 @@ export function SkyMoreSheet({
               onMoveUnfinished("tomorrow");
             }}
           />
-        )}
+        ) : null}
         <Row
-          label="Reorder subjects"
+          label="Reorder subjects" icon={<ListFilter size={17} />}
           hint="Drag or use the arrows in Subjects"
           onClick={() => {
             onClose();

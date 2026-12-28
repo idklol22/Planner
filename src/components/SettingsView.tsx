@@ -20,6 +20,7 @@ import { HealthSettings } from "./HealthSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { ThemePicker } from "./ThemePicker";
 import { isAndroid } from "../native/planner-native";
+import { ActivitySetting } from "../state/appActivity";
 import { WidgetSettings } from "./WidgetSettings";
 import { Button, Input, Panel } from "./ui";
 
@@ -331,6 +332,7 @@ export function SettingsView() {
           </p>
         )}
 
+        <ActivitySetting />
         <label htmlFor="letcode-category" className="mb-2 mt-5 block text-[11px] font-medium text-muted">
           LetCode category
         </label>

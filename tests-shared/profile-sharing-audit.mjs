@@ -294,10 +294,11 @@ export function auditRoutes(logic) {
   const routeRe = /request\.method\s*===\s*"([A-Z]+)"\s*&&\s*path\s*===\s*"([^"]+)"/g;
   const routes = [...logic.matchAll(routeRe)].map((m) => ({ method: m[1], path: m[2] }));
   const sharedRoutes = routes.filter((r) => r.path === "/shared" || r.path.startsWith("/shared/"));
-  // Only GET /shared and POST /shared/notes exist; no other /shared verb or sub-route.
+  // Notes and hearts are separate records, never edits to the partner's task.
   const badShared = sharedRoutes.filter(
     (r) => !(r.path === "/shared" && r.method === "GET") &&
-      !(r.path === "/shared/notes" && r.method === "POST"),
+      !(r.path === "/shared/notes" && r.method === "POST") &&
+      !(r.path === "/shared/heart" && r.method === "POST"),
   );
 
   const sharedBody = sliceRouteBody(logic, logic.indexOf('path === "/shared"'));
@@ -307,6 +308,13 @@ export function auditRoutes(logic) {
   if (!routes.some((r) => r.method === "GET" && r.path === "/shared")) failures.push("GET /shared missing");
   if (!/store\.sharedView\(/.test(sharedBody)) failures.push("GET /shared is not read-only via sharedView()");
   if (/store\.(?:upsertRows|addSharedNote)\(/.test(sharedBody)) failures.push("GET /shared writes data");
+  if (routes.some(r => r.path === "/shared/heart")) {
+    const body = sliceRouteBody(logic, logic.indexOf('path === "/shared/heart"'));
+    if (!body.includes('role !== "user"') || !body.includes("store.setTaskHeart(body.taskId, profile, body.active)") ||
+        /store\.(?:upsertRows|addSharedNote)\(/.test(body)) {
+      failures.push("hearts must use the device profile and cannot write sync rows or notes");
+    }
+  }
   if (badShared.length) {
     failures.push(`unexpected mutating /shared route(s): ${badShared.map((r) => `${r.method} ${r.path}`).join(", ")}`);
   }

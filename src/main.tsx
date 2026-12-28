@@ -4,6 +4,8 @@ import "@fontsource/doto/400.css";
 import "@fontsource/doto/700.css";
 import "@fontsource/doto/900.css";
 import "@fontsource-variable/space-grotesk";
+import "@fontsource-variable/lora";
+import "@fontsource-variable/inter";
 import "@fontsource/space-mono/400.css";
 import "@fontsource/space-mono/700.css";
 import "katex/dist/katex.min.css";

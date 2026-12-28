@@ -14,7 +14,20 @@ export function useAndroidBack(
   useEffect(() => {
     if (Capacitor.getPlatform() !== "android") return;
     const handle = App.addListener("backButton", () => {
-      const action = backAction(latest.current.read());
+      const state = latest.current.read();
+      if (!state.overlay) {
+        const composer = document.activeElement?.closest("[data-sky-task-composer], [data-sky-entry]");
+        if (composer && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+          return;
+        }
+        const expanded = document.querySelector<HTMLButtonElement>('[data-calendar-toggle][aria-expanded="true"]');
+        if (expanded) {
+          expanded.click();
+          return;
+        }
+      }
+      const action = backAction(state);
       if (action === "self") latest.current.showSelf();
       else if (action === "minimize") void App.minimizeApp();
       else {

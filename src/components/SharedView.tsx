@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fromISODate, todayISO, type ISODate } from "../domain/dates";
-import type { Category, Task } from "../domain/model";
+import type { Task } from "../domain/model";
 import { prefersReducedMotion } from "../lib/motion";
 import {
   emptySharedView,
@@ -21,7 +21,9 @@ import { publishPartnerView } from "../notify/bus";
 import { sharedWidgetSnapshot } from "../shared/widget";
 import { useSync } from "../state/sync";
 import { useToast } from "../state/toast";
-import { useCategoryColor } from "../theme/store";
+import { useCategoryColor, useThemeState } from "../theme/store";
+import { isIllustratedStyle } from "../theme/styles";
+import { SharedTaskRow } from "./shared/TaskHeart";
 import { NoteComposer } from "./shared/NoteComposer";
 import {
   createRequestSequencer,
@@ -32,7 +34,9 @@ import {
 } from "./shared/sharedGuards";
 import { useTodayTick } from "./shared/todayTick";
 import { pushWidgetSnapshot } from "./shared/widgetBridge";
+import { useTaskComposerViewport } from "./sky/useTaskComposerViewport";
 import { SkyCalendar, useCalendarGesture } from "./sky/SkyCalendar";
+import { ArrowLeftRight } from "lucide-react";
 import { CheckIcon, PixelIcon, SkyLayer, SkyRound, SkySheet, SkySubjectIcon, subjectIcon } from "./sky/SkyPrimitives";
 
 /** Dot-matrix refresh icon (7x7 grid), matching the other header buttons. */
@@ -68,8 +72,7 @@ function SharedSkeleton({ pulse }: { pulse: string }) {
   );
 }
 
-/** Read-only window onto the paired profile's planner. The only write it offers
- *  is a note addressed to them; tasks and goals are never editable here. */
+/** Read-only window onto the paired profile's planner. Notes and hearts are separate; tasks and goals are never editable here. */
 export function SharedView({
   self,
   draft,
@@ -99,6 +102,7 @@ export function SharedView({
   const [openGoalChip, setOpenGoalChip] = useState<string | null>(null);
   const [folded, setFolded] = useState(true);
   const colorOf = useCategoryColor();
+  const illustrated = isIllustratedStyle(useThemeState().style);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** Only a successfully loaded snapshot is safe to push to the widget. */
@@ -247,7 +251,7 @@ export function SharedView({
     }
   }
 
-  // The note is the only write this read-only view offers, so it stays reachable
+  // The note composer stays reachable
   // even when the paired planner has nothing to show yet.
   const composer = (
     <NoteComposer
@@ -268,7 +272,7 @@ export function SharedView({
     />
   );
 
-  // The week strip reads the paired planner's tasks through the same tile helper as home.
+  // The week strip reads the paired planner's tasks through the same progress helper as home.
   const calTasks = useMemo(
     () =>
       data.tasks.map((t) => ({
@@ -280,10 +284,7 @@ export function SharedView({
       })) as unknown as Task[],
     [data.tasks],
   );
-  const calCategories = useMemo(
-    () => data.categories.filter(isSharedCategory).map((c) => ({ ...c, order: c.order ?? 0 })) as unknown as Category[],
-    [data.categories],
-  );
+  const composerViewport = useTaskComposerViewport(date);
   const gesture = useCalendarGesture({ selected: date, folded, onSelect: moveDate, onFolded: setFolded });
   const day = fromISODate(date);
   const weekday = day.toLocaleDateString(undefined, { weekday: "long" });
@@ -291,23 +292,23 @@ export function SharedView({
   const toneOf = (color?: string | null) => colorOf(color ?? "#888888");
 
   return (
-    <div className="sky-frame sky-shared">
+    <div className="sky-frame sky-shared" data-illustrated={illustrated} data-task-keyboard={composerViewport.open} style={composerViewport.style}>
       <div className="sky-swipe-zone" {...gesture.handlers}>
         <header className="sky-planner-header">
           <div className="sky-date-block">
             <div className="sky-date-row">
-              <span className="sky-dots sky-day-number">{day.getDate()}</span>
+              {!illustrated && <span className="sky-dots sky-day-number">{day.getDate()}</span>}
               <span className="sky-date-labels">
                 <span className="sky-weekday">{weekday}</span>
                 <span className="sky-type sky-muted">
-                  {month} · {profileLabel(other)}
+                  {illustrated ? day.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : month} · {profileLabel(other)}
                 </span>
               </span>
             </div>
           </div>
           <div className="sky-header-actions">
-            <SkyRound label={`Back to ${profileLabel(self)}'s planner`} onClick={() => onProfile(self)}>
-              <span className="sky-type sky-initials">{profileLabel(self)}</span>
+            <SkyRound className="sky-switch-day" label={`Back to ${profileLabel(self)}'s planner`} onClick={() => onProfile(self)}>
+              <ArrowLeftRight size={14} aria-hidden="true" />{profileLabel(self)}
             </SkyRound>
             <SkyRound label="Refresh shared view" onClick={() => void load()}>
               <span className={busy ? "sky-spin" : undefined} style={{ display: "flex", opacity: busy || saving ? 0.5 : 1 }}>
@@ -320,7 +321,6 @@ export function SharedView({
           selected={date}
           today={today}
           tasks={calTasks}
-          categories={calCategories}
           folded={folded}
           onFolded={setFolded}
           onSelect={moveDate}
@@ -330,7 +330,7 @@ export function SharedView({
 
       <div className="sky-window">
         <SkyLayer />
-        <div className="sky-scroll" aria-busy={busy}>
+        <div className="sky-scroll" ref={composerViewport.setScroller} aria-busy={busy}>
           {!configured && (
             <p role="status" className="sky-type sky-muted sky-shared-note">
               Connect a hub in Settings to see {profileLabel(other)}'s planner and leave notes.
@@ -365,7 +365,7 @@ export function SharedView({
                     : `${openCount} open · ${doneCount} done`}
               {refreshing ? " · Refreshing…" : ""}
             </span>
-            <span className="sky-type sky-muted">Read only</span>
+            <span className="sky-type sky-muted">{doneCount ? "Double-tap to heart" : "Read only"}</span>
           </div>
 
           {loading ? (
@@ -400,23 +400,15 @@ export function SharedView({
                           />
                           <span className="sky-subject-name">{section.category?.name ?? "Inbox"}</span>
                         </span>
-                        <span className="sky-pips" aria-hidden="true">
-                          {section.tasks.map((t) => (
-                            <span key={t.id} style={{ background: t.done ? tone : "var(--ui-line)" }} />
-                          ))}
-                        </span>
                         <span className="sky-type sky-muted sky-left">{left ? `${left} left` : ""}</span>
                       </div>
                       {section.tasks.map((task) => (
-                        <div key={task.id} className="sky-row">
-                          <span className="sky-check" data-on={Boolean(task.done)} aria-hidden="true">
-                            {task.done ? <CheckIcon /> : null}
-                          </span>
-                          <span className="sky-title sky-task-title" data-done={Boolean(task.done)}>
-                            {task.title}
-                          </span>
-                          {task.time ? <span className="sky-type sky-muted sky-task-meta">{task.time}</span> : null}
-                        </div>
+                        <SharedTaskRow key={task.id} task={task} self={self}
+                          onSaved={author => setData(current => ({
+                            ...current,
+                            tasks: current.tasks.map(row => row.id === task.id && row.done
+                              ? { ...row, heartedBy: author ?? undefined } : row),
+                          }))} />
                       ))}
                     </section>
                   );

@@ -59,11 +59,12 @@ function BarButton({
  * the quick row (with Done) sits adjacent to the keys. Every control keeps
  * focus in the editor so formatting never needs a second tap to bring the
  * keyboard back. Positioning follows the visualViewport inset (see
- * useKeyboardInset), which both the Android and iOS shells report.
+ * useEditorViewport), which both the Android and iOS shells report.
  */
 export function KeyboardBar({
   editor,
   keyboard,
+  expanded,
   busy,
   onCamera,
   onPhotos,
@@ -72,6 +73,7 @@ export function KeyboardBar({
 }: {
   editor: PlannerEditor;
   keyboard: number;
+  expanded: boolean;
   busy: boolean;
   onCamera: () => void;
   onPhotos: () => void;
@@ -167,12 +169,12 @@ export function KeyboardBar({
       className="keybar-anchor"
       style={{ transform: keyboard ? `translateY(${-keyboard}px)` : undefined }}
     >
-      <div className="keyboard-bar" style={{ paddingBottom: keyboard ? 0 : "var(--safe-bottom)" }}>
+      <div className="keyboard-bar" style={{ paddingBottom: expanded ? 0 : "var(--safe-bottom)" }}>
         {/* Formatting expands above the quick row only while the keyboard is
             up; with the keyboard down the bar is the single quick row. */}
         {/* Collapsed 0fr↔1fr while the keyboard slides: the row makes room
             smoothly instead of the bar jumping 44px taller. */}
-        <Collapse open={keyboard > 0}>
+        <Collapse open={expanded}>
         <div className="keyboard-bar-row keyboard-bar-format-row">
         <BarButton
           label="Bullet list"
@@ -277,11 +279,15 @@ export function KeyboardBar({
               five quick columns never resize in one frame when the keyboard
               opens or closes. */}
           <span
-            className={`bar-done-slot ${keyboard > 0 ? "is-open" : ""}`}
-            inert={keyboard === 0}
-            aria-hidden={keyboard === 0}
+            className={`bar-done-slot ${expanded ? "is-open" : ""}`}
+            inert={!expanded}
+            aria-hidden={!expanded}
           >
-            <BarButton label="Done" onAction={() => editor.blur()} className="bar-done">
+            <BarButton label="Done" onAction={() => {
+              const field = document.activeElement;
+              if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur();
+              else editor.blur();
+            }} className="bar-done">
               Done
             </BarButton>
           </span>

@@ -126,6 +126,9 @@ export class MemoryStore implements HubStore {
         table = new Map();
         this.rows.set(name, table);
       }
+      if (name === "task" && (!stored.done || stored.deletedAt || stored.completedAt !== existing?.completedAt)) {
+        this.hearts.delete(id);
+      }
       table.set(id, stored);
       this.seq += 1;
       this.changeLog.push({ seq: this.seq, table: name, rowId: id, updatedAt });
@@ -183,7 +186,25 @@ export class MemoryStore implements HubStore {
       .filter((note) => note.target === profile && !note.deletedAt)
       .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
       .map((note) => ({ ...note }));
-    return { categories, tasks, goals, notes };
+    return { categories, tasks: tasks.map(task => {
+      const author = this.hearts.get(task.id);
+      return task.done && author ? { ...task, heartedBy: author } : task;
+    }), goals, notes };
+  }
+
+  private hearts = new Map<string, string>();
+  readonly opens = new Map<string, { profile: string; platform: string }>();
+
+  async setTaskHeart(taskId: string, author: string, active: boolean): Promise<boolean> {
+    const view = await this.sharedView(author === "her" ? "me" : "her");
+    if (!view.tasks.some(t => t.id === taskId && t.done)) return false;
+    if (active) this.hearts.set(taskId, author);
+    else this.hearts.delete(taskId);
+    return true;
+  }
+
+  async recordOpen(id: string, profile: string, platform: string): Promise<void> {
+    if (!this.opens.has(id)) this.opens.set(id, { profile, platform });
   }
 
   async addSharedNote(note: SharedNote): Promise<void> {

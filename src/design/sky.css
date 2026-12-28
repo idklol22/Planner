@@ -228,22 +228,18 @@
   font: inherit;
   outline: none;
 }
+/* Smaller form text can trigger page zoom when focusing a field on iOS. */
+@media (pointer: coarse) {
+  input.sky-field, textarea.sky-field { font-size: max(16px, 1em); }
+}
 .sky-field::placeholder,
 .sky-panel input::placeholder,
 .sky-panel textarea::placeholder {
   color: var(--ui-sub);
 }
 
-.sky-marks {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-content: flex-start;
-  gap: 2px;
-  width: 33px;
-  height: 12px;
-}
-
+.sky-marks { height: 14px; display: grid; place-items: center; pointer-events: none; }
+.sky-day:not([data-sel="true"]) .day-complete { color: var(--success); }
 .sky-day {
   height: 54px;
   border-radius: 14px;
@@ -272,57 +268,48 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-ink) 45%, transparent);
 }
 
+.sky-planner, .sky-notes { --sky-gap: 0px; }
 .sky-dock {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  z-index: 6;
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 10px max(10px, var(--safe-bottom));
   background: var(--ui-frame);
-  border-radius: 28px 0 0 0;
-  padding: 8px 10px var(--sky-gap) 8px;
-}
-.sky-dock::before {
-  content: "";
-  position: absolute;
-  left: -20px;
-  bottom: var(--sky-gap);
-  width: 20px;
-  height: 20px;
-  background: radial-gradient(circle at 0 0, transparent 19.5px, var(--ui-frame) 20px);
-}
-.sky-dock::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  top: -20px;
-  width: 20px;
-  height: 20px;
-  background: radial-gradient(circle at 0 0, transparent 19.5px, var(--ui-frame) 20px);
+  border-top: 1px solid var(--ui-line);
 }
 .sky-dock > button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  width: 124px;
-  height: 44px;
-  border-radius: 16px;
-  background: var(--ui-ink);
-  color: var(--ui-on);
-  font-weight: 500;
-  transition: transform 0.15s;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 0;
+  max-width: 160px;
+  min-height: 46px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform var(--motion-fast);
 }
-.sky-dock > button:active {
-  transform: scale(0.96);
+.sky-dock > .dock-add, .sky-dock > button:only-child {
+  flex-grow: 1.33;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.sky-dock > button:active { transform: scale(.96); }
+.sky-planner > .sky-window > .sky-scroll,
+.sky-notes > .sky-window > .sky-scroll { padding-bottom: 12px; }
+.sky-shared { --sky-gap: max(8px, var(--safe-bottom)); }
+@media (max-width: 360px) {
+  .sky-dock > button { font-size: 13px; gap: 4px; }
 }
 
 .sky-sheet {
-  /* Sheets are always near-black (prototype #0B0B0C), whatever the style. */
-  --ui-ink: #f2f2f0;
-  --ui-sub: #a9adb3;
-  --ui-line: rgba(255, 255, 255, 0.18);
-  --ui-on: #0b0b0c;
-  background: #0b0b0c;
+  background: linear-gradient(var(--ui-panel), var(--ui-panel)), var(--ui-frame);
   color: var(--ui-ink);
   border-radius: 28px 28px 0 0;
   padding: 18px 16px 24px;
@@ -414,7 +401,7 @@ mark.sky-mark {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: max(36px, calc(20px + var(--safe-top))) 16px 14px;
+  padding: calc(16px + var(--safe-top)) 16px 14px;
 }
 .sky-date-block {
   flex: 1;
@@ -485,16 +472,6 @@ mark.sky-mark {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sky-pips {
-  display: flex;
-  gap: 3px;
-  flex: none;
-}
-.sky-pips span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
 .sky-left {
   min-width: 40px;
   text-align: right;
@@ -508,6 +485,22 @@ mark.sky-mark {
   z-index: 1;
   background: transparent;
 }
+.sky-swipe-hint {
+  position: absolute;
+  inset-block: 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  pointer-events: none;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-ink);
+  background: color-mix(in srgb, var(--ui-ink) 10%, var(--ui-panel));
+}
+.sky-swipe-hint[data-ready="true"] { color: var(--ui-on); background: var(--ui-ink); }
+.sky-swipe-hint[data-delete="true"][data-ready="true"] { color: white; background: #ac4034; }
 .sky-task-row[data-dragging="true"] {
   background: color-mix(in srgb, var(--ui-panel) 88%, var(--ui-ink));
 }
@@ -539,7 +532,46 @@ mark.sky-mark {
   color: var(--ui-sub);
 }
 .sky-inline-add {
-  padding-right: 12px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 2px 8px 2px 12px;
+}
+.sky-inline-add .sky-field {
+  min-height: 44px;
+  font-size: max(16px, 1em);
+}
+.sky-task-composer-action {
+  flex: none;
+  min-height: 44px;
+  padding: 0 9px;
+  border-radius: 10px;
+  color: var(--ui-sub);
+  font-size: 13px;
+}
+.sky-task-composer-action[data-primary] {
+  min-width: 44px;
+  background: var(--ui-ink);
+  color: var(--ui-on);
+  font-weight: 600;
+}
+.sky-task-composer-action:disabled { opacity: 0.4; }
+.sky-inline-add:focus-within {
+  box-shadow: inset 0 -1px 0 var(--ui-ink);
+}
+.sky-frame[data-task-keyboard="true"] > .sky-window,
+.sky-page[data-task-keyboard="true"] > .sky-page-window {
+  margin-bottom: var(--sky-task-keyboard-overlap);
+}
+.sky-frame[data-task-keyboard="true"] .sky-cal,
+.sky-frame[data-task-keyboard="true"] > .sky-dock,
+.sky-subject-page[data-task-keyboard="true"] .sky-subject-stats {
+  display: none;
+}
+.sky-frame[data-task-keyboard="true"] .sky-scroll {
+  padding-bottom: 18px;
 }
 .sky-select {
   max-width: 46%;
@@ -585,8 +617,11 @@ mark.sky-mark {
 }
 .sky-calorie-input {
   border-top: 1px dotted var(--ui-line);
-  gap: 10px;
+  gap: 8px;
+  padding: 3px 6px 3px 12px;
 }
+.sky-calorie-input .sky-field { font-size: 16px; }
+.sky-calorie-input button { min-height: 44px; }
 .sky-calorie-entry {
   gap: 10px;
   font-size: 13px;
@@ -861,29 +896,37 @@ mark.sky-mark {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: max(10px, var(--safe-top)) 16px 6px;
+  padding: calc(10px + var(--safe-top)) 16px 6px;
   background: var(--ui-frame);
 }
 .sky-task-subject {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 40px;
   color: var(--ui-ink);
 }
+.sky-task-subject .sky-type {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sky-task-body {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
 }
 .sky-task-doc {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 .sky-task-head {
-  flex: none;
+  background: var(--ui-frame);
   padding: 6px 16px 14px;
 }
 .sky-task-title-input {
@@ -900,6 +943,8 @@ mark.sky-mark {
   resize: none;
   outline: none;
   field-sizing: content;
+  max-height: 4.6em;
+  overflow-y: auto;
   padding: 0;
 }
 .sky-task-title-input::placeholder {
@@ -911,6 +956,7 @@ mark.sky-mark {
 }
 .sky-task-meta-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-top: 14px;
@@ -931,15 +977,31 @@ mark.sky-mark {
 .sky-task-window {
   flex: 1;
   min-height: 0;
-  margin: 0 0 var(--sky-gap);
+  /* The task page already reserves space for its keyboard toolbar. */
+  margin: 0;
+  border-radius: 0;
 }
 .sky-task-scroll {
   position: absolute;
   inset: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px 0 max(120px, calc(90px + var(--safe-bottom)));
   scrollbar-width: none;
+  padding: 0;
+}
+.sky-task-scroll::after {
+  content: "";
+  display: block;
+  height: 32px;
+}
+.sky-task-scroll .sky-row .sky-ic,
+.sky-goal-add .sky-ic, .sky-new-subject .sky-ic, .sky-goal-row .sky-ic {
+  width: 44px;
+  min-height: 44px;
+}
+.sky-row > .sky-title, .sky-goal-title, .sky-group-head > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sky-task-scroll::-webkit-scrollbar {
   display: none;
@@ -1071,8 +1133,10 @@ mark.sky-mark {
 }
 .sky-kind-toggle button {
   padding: 3px 6px;
+  min-height: 40px;
+  min-width: 42px;
   border-radius: 6px;
-  font-size: 9px;
+  font-size: 11px;
   color: var(--ui-sub);
 }
 .sky-kind-toggle button[data-on="true"] {
@@ -1210,8 +1274,12 @@ mark.sky-mark {
 }
 .sky-notes-header {
   flex: none;
+  max-height: 70%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: max(24px, calc(10px + var(--safe-top))) 16px 12px;
 }
+.sky-notes-titlebar button:disabled { display: none; }
 .sky-notes-titlebar {
   display: flex;
   align-items: center;
@@ -1473,10 +1541,6 @@ mark.sky-mark {
   border-radius: 20px;
   font-size: 14px;
 }
-.sky-move-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-}
 .sky-move-actions {
   margin-top: 10px;
 }
@@ -1512,11 +1576,12 @@ mark.sky-mark {
   height: 78px;
   border-radius: 14px;
   border: 2px solid transparent;
-  box-shadow: inset 0 0 0 2px #000;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--ui-line);
   box-sizing: border-box;
 }
 .sky-style-card[aria-pressed="true"] .sky-style-preview {
-  border-color: #f2f2f0;
+  border-color: var(--ui-ink);
 }
 .sky-style-panel {
   display: flex;
@@ -1625,28 +1690,129 @@ mark.sky-mark {
 /* ── Calendar ─────────────────────────────────────────────────────────────── */
 .sky-cal {
   flex: none;
+  --cell-height: 48px;
+  --gutter: 12px;
+  touch-action: none;
+}
+.sky-cal[data-folded="false"] { --cell-height: 44px; }
+.sky-week-labels, .sky-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0,1fr));
 }
 .sky-week-labels {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  padding: 2px 8px;
+  margin: 0 var(--gutter);
+  padding: 1px 0 5px;
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 550;
   color: var(--ui-sub);
 }
-.sky-cal-clip {
-  margin: 0 4px;
+.sky-cal-clip { margin: 0 var(--gutter); overflow: hidden; overflow: clip; }
+.calendar-track { display: flex; width: 100%; }
+.sky-cal-grid { flex: 0 0 100%; min-width: 0; }
+.sky-cal-grid:first-child { margin-left: -100%; }
+.sky-cal-grid[aria-hidden="true"] { pointer-events: none; }
+.sky-cal .sky-day { height: var(--cell-height); min-width: 0; gap: 0; }
+.sky-cal .sky-day:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.calendar-nav, .calendar-control, .calendar-fold, .calendar-mode, .calendar-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.calendar-nav {
+  margin: 3px var(--gutter) 8px;
+  min-height: 44px;
+  background: color-mix(in srgb, var(--ui-ink) 7%, var(--ui-frame));
+  border-radius: 17px;
+}
+.calendar-control { flex: none; width: 46px; align-self: stretch; min-height: 44px; }
+.calendar-control:active, .calendar-fold:active { opacity: .65; }
+.calendar-fold, .calendar-nav > strong {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  position: relative;
+  justify-content: space-between;
+  text-align: center;
+}
+.calendar-nav > strong { min-height: 0; }
+.calendar-fold { font-size: 13px; font-weight: 600; }
+.calendar-progress, .calendar-mode { gap: 3px; white-space: nowrap; z-index: 1; font-variant-numeric: tabular-nums; }
+.calendar-mode { font-size: 12px; }
+.calendar-fold[aria-expanded="true"] .calendar-mode svg { transform: rotate(180deg); }
+.sky-move-calendar .sky-cal { --gutter: 0px; touch-action: pan-y; }
+.sky-move-quick button.sky-round { min-height: 44px; }
+.sky-move-sheet .sky-move-title { overflow-wrap: anywhere; }
+.sky-move-sheet .sky-move-actions button { min-height: 46px; }
+.sky-planner-header { touch-action: pan-y; }
+.sky-header-actions button { user-select: none; -webkit-touch-callout: none; }
+.sky-planner .sky-panel-head { padding-right: 5px; }
+.sky-planner .sky-task-row > .sky-ic { width: 44px; min-height: 44px; }
+.sky-planner .sky-task-row { gap: 10px; padding-right: 5px; }
+.sky-planner .sky-task-row .sky-task-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 5px;
+}
+/* Clamp the text only. A padded button can expose part of a third line. */
+.sky-planner .sky-task-row .sky-task-title > span {
+  display: -webkit-box;
   overflow: hidden;
-  touch-action: pan-y;
-  transition: height 0.35s ease;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-.sky-cal-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  transition: transform 0.35s ease;
+.sky-planner .sky-task-row .sky-task-title[data-done="true"] { color: var(--ui-sub); }
+
+.partner-task {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.sky-cal-grid.is-dragging {
-  transition: none;
+.partner-task .sky-task-title {
+  display: flex;
+  align-items: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.partner-heart, .received-heart {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--ui-sub);
+}
+.partner-heart { width: 44px; height: 44px; margin-inline-end: -6px; }
+.partner-heart[aria-pressed="true"], .received-heart {
+  color: #df4556;
+  color: color-mix(in srgb, #f12e4f 78%, var(--ui-ink));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .partner-heart[aria-pressed="true"] svg, .received-heart svg {
+    animation: heart-pop .4s ease-out;
+  }
+}
+@keyframes heart-pop {
+  0% { transform: scale(.6); }
+  38% { transform: scale(1.48) rotate(-9deg); }
+  68% { transform: scale(.92); }
+  100% { transform: scale(1); }
+}
+@media (max-height: 600px) {
+  .sky-planner-header { padding-block: calc(6px + var(--safe-top)) 4px; }
+  .sky-planner-header .sky-day-number { font-size: 38px; }
+  .sky-cal[data-folded="false"] .sky-cal-clip {
+    max-height: calc(100vh - var(--safe-top) - 168px);
+    max-height: calc(100dvh - var(--safe-top) - 168px);
+    overflow-y: auto;
+    touch-action: pan-y;
+  }
+  .sky-frame .sky-cal[data-folded="false"] .sky-cal-clip {
+    max-height: max(44px, calc(100vh - var(--safe-top) - var(--safe-bottom) - 252px));
+    max-height: max(44px, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 252px));
+    /* Fit whole weeks when the month shares a short screen with the list. */
+    max-height: round(down, max(44px, 100dvh - var(--safe-top) - var(--safe-bottom) - 232px), 44px);
+  }
+  .sky-cal[data-folded="false"] { touch-action: pan-y; }
+  .sky-dock { padding-block: 2px max(2px, var(--safe-bottom)); }
 }
 .sky-legend {
   display: flex;
@@ -1661,21 +1827,6 @@ mark.sky-mark {
   align-items: center;
   gap: 6px;
 }
-.sky-handle {
-  width: 100%;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  touch-action: none;
-}
-.sky-handle span {
-  width: 40px;
-  height: 4px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--ui-ink) 38%, transparent);
-}
-
 /* ── Pushed pages, sheets and small parts ─────────────────────────────────── */
 .sky-page {
   position: fixed;
@@ -1751,7 +1902,7 @@ mark.sky-mark {
 }
 .sky-sheet {
   position: relative;
-  max-height: 92dvh;
+  max-height: 92%;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: max(24px, calc(10px + var(--safe-bottom)));
@@ -1795,8 +1946,9 @@ mark.sky-mark {
   flex: none;
   width: 30px;
   height: 30px;
-  background: #000;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--subject-tone, var(--ui-sub));
+  background: color-mix(in srgb, currentColor 17%, var(--surface));
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
   box-sizing: border-box;
 }
@@ -1834,7 +1986,7 @@ html[data-style="glyph"] .sky-sky {
   }
 }
 
-/* ── Black frame is always black with light text (Paper/Glyph only restyle the window and panels) ── */
+/* Each style supplies its own frame and contrasting ink. */
 .sky-planner-header,
 .sky-cal,
 .sky-page-header,
@@ -1843,11 +1995,6 @@ html[data-style="glyph"] .sky-sky {
 .sky-task-head,
 .sky-notes-header,
 .sky-dock {
-  --ui-ink: #f2f2f0;
-  --ui-sub: #a9adb3;
-  --ui-on: #000;
-  --ui-line: rgba(255, 255, 255, 0.18);
-  --ui-panel-border: rgba(255, 255, 255, 0.14);
   color: var(--ui-ink);
 }
 
@@ -1856,11 +2003,6 @@ html[data-style="glyph"] .sky-sky {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
-}
-
-/* Unfinished marks must stay visible on the light selected day. */
-.sky-day[data-sel="true"] .sky-marks span[data-done="false"] {
-  background: color-mix(in srgb, var(--ui-on) 35%, transparent) !important;
 }
 
 /* Read-only rows (shared view) use spans for titles: centre them like the buttons on home. */
@@ -1885,14 +2027,14 @@ html[data-style="glyph"] .sky-sky {
   box-shadow: none;
   border-color: color-mix(in srgb, var(--ui-ink) 55%, transparent);
 }
-/* Card heading: icon in the black rounded box, title like a subject name, description quiet. */
+/* Card heading: icon in a tinted rounded box, title like a subject name, description quiet. */
 .sky-legacy-content .pg-card > div:first-child > .rounded-xl,
 .sky-legacy-content .pg-card .bg-accent\/15 {
   width: 34px;
   height: 34px;
   border-radius: 11px;
-  background: #000;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: color-mix(in srgb, var(--success) 14%, var(--surface));
+  border: 1px solid var(--ui-line);
   color: var(--ui-ink);
   flex: none;
 }
@@ -2013,16 +2155,6 @@ html[data-style="glyph"] .sky-sky {
   line-height: 1.5;
 }
 
-.sky-move-grid .sky-day {
-  height: 44px;
-}
-.sky-week-labels {
-  padding-top: 6px !important;
-  padding-bottom: 6px !important;
-}
-.sky-handle {
-  height: 34px;
-}
 .sky-initials {
   font-weight: 700;
   font-size: 12px;

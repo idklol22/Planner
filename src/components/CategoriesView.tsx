@@ -15,10 +15,10 @@ import { catColor } from "../theme/store";
 import { Collapse } from "./Collapse";
 import { useListExit } from "./listExit";
 import { isSharedCategory, otherProfile } from "../shared/model";
-import { resolveInlineSave } from "./inlineSave";
+import { isComposingKey, resolveInlineSave } from "./inlineSave";
 import { PrivacyToggle } from "./shared/PrivacyToggle";
 import { useDialogFocus } from "./shared/dialogFocus";
-import { Tags } from "lucide-react";
+import { Plus, Tags } from "lucide-react";
 import { Button, Empty } from "./ui";
 
 const REST: SwipeState = { axis: null, dx: 0, action: null, settled: false };
@@ -201,7 +201,7 @@ function CategoryRow({
             setRevealed(false);
             onDelete();
           }}
-          aria-label={`Delete category: ${cat.name}`}
+          aria-label={`Delete subject: ${cat.name}`}
           className="min-h-11 shrink-0 px-2 text-[12px] text-rose"
         >
           Delete
@@ -220,6 +220,7 @@ function CategoryRow({
             }
             onToggle();
           }}
+          aria-expanded={expanded}
           className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 py-1.5 text-left"
         >
           <span
@@ -269,6 +270,7 @@ function CategoryRow({
             }}
             onBlur={commitName}
             onKeyDown={(e) => {
+              if (isComposingKey(e)) return;
               if (e.key === "Enter") {
                 e.preventDefault();
                 e.currentTarget.blur();
@@ -280,7 +282,7 @@ function CategoryRow({
                 e.currentTarget.blur();
               }
             }}
-            aria-label="Category name"
+            aria-label="Subject name"
             className="mb-4 h-11 w-full border-b border-line bg-transparent text-[16px] outline-none"
           />
 
@@ -368,7 +370,7 @@ function CategoryRow({
             </button>
             <button
               onClick={onDelete}
-              aria-label={`Delete category: ${cat.name}`}
+              aria-label={`Delete subject: ${cat.name}`}
               className="min-h-11 text-[12px] text-rose"
             >
               Delete
@@ -505,7 +507,7 @@ export function CategoriesView() {
 
   function archive(cat: Category) {
     actions.archiveCategory(cat.id);
-    notify("Category archived", "success", {
+    notify("Subject archived", "success", {
       label: "Undo",
       run: () => {
         actions.archiveCategory(cat.id, false);
@@ -522,7 +524,7 @@ export function CategoriesView() {
     // Hold this deletion's own snapshot: another delete before Undo is tapped
     // must not make this toast restore that one instead.
     const snapshot = actions.snapshotCategoryDelete();
-    notify("Category deleted", "success", {
+    notify("Subject deleted", "success", {
       label: "Undo",
       run: () => {
         actions.undoDeleteCategory(snapshot ?? undefined);
@@ -535,7 +537,7 @@ export function CategoriesView() {
     <div className="pb-6">
       {!hub.configured && <p className="page-block mb-4 px-1 text-[13px] text-muted">Open LearnHarness on the laptop so it syncs.</p>}
 
-      <div className="page-block pg-field mb-4">
+      <div className="page-block pg-field mb-4 flex items-center" data-sky-entry="">
         <input
           value={name}
           onChange={(e) => {
@@ -544,6 +546,7 @@ export function CategoriesView() {
           }}
           onBlur={add}
           onKeyDown={(e) => {
+            if (isComposingKey(e)) return;
             if (e.key === "Enter") {
               e.preventDefault();
               add();
@@ -555,15 +558,25 @@ export function CategoriesView() {
               e.currentTarget.blur();
             }
           }}
-          placeholder="New category"
-          aria-label="New category name"
-          className="h-12 w-full bg-transparent px-4 text-[16px] outline-none placeholder:text-faint"
+          placeholder="New subject"
+          aria-label="New subject name"
+          enterKeyHint="done"
+          className="h-12 min-w-0 flex-1 bg-transparent px-4 text-[16px] outline-none placeholder:text-faint"
         />
+        <button
+          type="button"
+          aria-label="Add subject"
+          onClick={add}
+          disabled={!name.trim()}
+          className="flex h-12 w-12 items-center justify-center text-accent disabled:opacity-40"
+        >
+          <Plus size={19} aria-hidden />
+        </button>
       </div>
 
       {activeRows.length === 0 ? (
         <div className="page-block pg-card">
-          <Empty icon={<Tags size={26} strokeWidth={1.6} />} title="No categories yet." hint="Add one above to start sorting your days." />
+          <Empty icon={<Tags size={26} strokeWidth={1.6} />} title="No subjects yet." hint="Add one above to start sorting your days." />
         </div>
       ) : (
         <div className="page-block pg-list">
@@ -636,7 +649,7 @@ export function CategoriesView() {
                       goalItems: countCategoryGoalItems(data, cat.id),
                     })
                   }
-                  aria-label={`Delete category: ${cat.name}`}
+                  aria-label={`Delete subject: ${cat.name}`}
                   className="ui-press min-h-11 px-2 text-[12px] text-rose"
                 >
                   Delete

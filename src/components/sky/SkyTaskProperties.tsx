@@ -52,8 +52,8 @@ export function SkyTaskProperties({
   }
 
   function remove() {
-    const snapshot = actions.snapshotTaskChange();
     actions.deleteTask(task.id);
+    const snapshot = actions.snapshotTaskChange();
     onClose();
     goBack();
     toast("Task deleted", "success", { label: "Undo", run: () => actions.undoTaskChange(snapshot ?? undefined) });

@@ -113,6 +113,7 @@
   min-width: 0;
   transition: grid-template-columns var(--motion) var(--ease-out);
 }
+.bar-done-slot:not(.is-open) { visibility: hidden; width: 0; }
 .bar-done-slot.is-open {
   grid-template-columns: 1fr;
 }

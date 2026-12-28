@@ -1,12 +1,23 @@
-import { useMemo } from "react";
-import { addDays, formatDayTitle, monthGrid } from "../../domain/dates";
-import { dayTiles } from "../../domain/calendar";
+import { useState } from "react";
+import { addDays, formatDayTitle } from "../../domain/dates";
+import { SkyCalendar, useCalendarGesture } from "./SkyCalendar";
 import { groupsForCategory } from "../../domain/goals";
 import { activeCategories, tasksForDay } from "../../domain/tasks";
 import { useStore } from "../../state/store";
 import { useToast } from "../../state/toast";
-import { useCategoryColor } from "../../theme/store";
 import { CalendarIcon, SkySheet } from "./SkyPrimitives";
+
+function MoveCalendar({ date, today, onMove }: { date: string; today: string; onMove: (date: string) => void }) {
+  const { data } = useStore();
+  const [month, setMonth] = useState(date);
+  const gesture = useCalendarGesture({ selected: month, folded: false, onSelect: setMonth });
+  return (
+    <div {...gesture.handlers} className="sky-move-calendar" role="group" aria-label="Choose a date">
+      <SkyCalendar tasks={data.tasks} selected={month} taskDate={date} today={today}
+        folded={false} onSelect={onMove} gesture={gesture} />
+    </div>
+  );
+}
 
 export function SkyMoveSheet({
   taskId,
@@ -19,10 +30,8 @@ export function SkyMoveSheet({
 }) {
   const { data, actions } = useStore();
   const toast = useToast();
-  const color = useCategoryColor();
   const task = taskId ? data.tasks.find((t) => t.id === taskId && !t.deletedAt && !t.archivedAt) : undefined;
 
-  const grid = useMemo(() => (task ? monthGrid(task.date, 1) : []), [task]);
   const groups = task ? groupsForCategory(data.goalGroups, task.categoryId) : [];
   const categories = activeCategories(data.categories);
   const siblings = task
@@ -34,15 +43,14 @@ export function SkyMoveSheet({
 
   function moveTo(date: string) {
     if (!task) return;
-    actions.moveTaskToDay(task.id, date);
-    onClose();
+    if (task.date === date) return onClose();
+    act(() => actions.moveTaskToDay(task.id, date), `Moved to ${formatDayTitle(date)}`);
   }
 
   function act(run: () => void, message: string) {
     if (!task) return;
-    const snapshot = actions.snapshotTaskChange();
-    run();
-    toast(message, "success", { label: "Undo", run: () => actions.undoTaskChange(snapshot ?? undefined) });
+    const undo = actions.runTaskChange(run);
+    if (undo) toast(message, "success", { label: "Undo", run: undo });
     onClose();
   }
 
@@ -60,42 +68,7 @@ export function SkyMoveSheet({
           Tomorrow
         </button>
       </div>
-      <div className="sky-move-grid" role="grid" aria-label="Choose a date">
-        {grid.map((date) => {
-          const tiles = dayTiles(data.tasks ?? [], data.categories, date, 10);
-          return (
-            <button
-              key={date}
-              type="button"
-              className="sky-day"
-              data-sel={date === task.date}
-              data-today={date === today}
-              aria-label={formatDayTitle(date)}
-              aria-pressed={date === task.date}
-              onClick={() => moveTo(date)}
-            >
-              {Number(date.slice(8))}
-              <span className="sky-marks" aria-hidden="true">
-                {tiles.tiles.map((t) => (
-                  <span
-                    key={t.id}
-                    style={{
-                      width: 5,
-                      height: 5,
-                      borderRadius: 1,
-                      background: t.done
-                        ? t.color
-                          ? color(t.color)
-                          : "var(--ui-ink)"
-                        : "color-mix(in srgb, var(--ui-ink) 30%, transparent)",
-                    }}
-                  />
-                ))}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <MoveCalendar key={task.id} date={task.date} today={today} onMove={moveTo} />
       <div className="sky-move-actions">
         <div className="sky-type sky-muted" style={{ padding: "4px 4px 2px" }}>
           Also
@@ -153,7 +126,7 @@ export function SkyMoveSheet({
         >
           <span className="sky-title">Delete</span>
         </button>
-        {categories.length > 1 ? (
+        {categories.length > 0 ? (
           <label className="sky-row sky-move-action">
             <CalendarIcon />
             <span className="sky-title">Subject</span>

@@ -223,11 +223,14 @@ describe("wiring (source)", () => {
     expect(page).toContain("onAddTask={addTaskLine}");
     // The formatting row expands only while the keyboard is up, and renders
     // before (above) the quick row, so quick actions + Done sit by the keys.
-    expect(bar).toContain("keyboard > 0");
+    expect(bar).toContain("open={expanded}");
     expect(bar.indexOf("keyboard-bar-format-row")).toBeLessThan(bar.indexOf("keyboard-bar-quick-row"));
     // Page padding / cursor reveal derive from the height actually rendered.
-    expect(page).toContain("barSpaceForKeyboard(keyboard)");
-    expect(page).toContain("keyboardBarHeight(keyboardRef.current)");
+    expect(page).toContain("barSpaceForKeyboard(keyboard.open)");
+    expect(page).toContain("keyboard={keyboard.overlap}");
+    expect(page).toContain("expanded={keyboard.open}");
+    expect(barSpaceForKeyboard(true)).toBe(96);
+    expect(barSpaceForKeyboard(false)).toBe(52);
     expect(page).not.toContain("QUICK_BAR_HEIGHT");
   });
 
@@ -235,7 +238,7 @@ describe("wiring (source)", () => {
     const bar = read("./KeyboardBar.tsx");
     const css = read("../../motion/composer.css");
     expect(bar).toContain("bar-done-slot");
-    expect(bar).toContain("inert={keyboard === 0}");
+    expect(bar).toContain("inert={!expanded}");
     expect(css).toContain(".bar-done-slot");
     expect(css).toMatch(/\.bar-done-slot\.is-open\s*\{[^}]*grid-template-columns:\s*1fr/);
     expect(css).toMatch(/\.bar-done-slot\s*\{[^}]*transition:\s*grid-template-columns/);
@@ -250,8 +253,9 @@ describe("wiring (source)", () => {
     expect(page).toContain("onMouseDown={keepFocusOnQuickAdd}");
     expect(page).toContain("captureCursorBlockId();");
     expect(page).toContain("event.preventDefault()");
-    // The keyboard-inset effect re-reveals the cursor once the inset arrives.
-    expect(page).toContain("if (keyboard) revealCursor()");
+    // The task pane rechecks focus as its visible area changes.
+    expect(page).toContain("new ResizeObserver(scheduleReveal)");
+    expect(page).toContain('viewport?.addEventListener("resize", scheduleReveal)');
   });
 
   it("makes the toolbar Task button one-way", () => {

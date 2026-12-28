@@ -4,9 +4,11 @@ import { contrastRatio, inkOn, parseHex } from "./contrast";
 import { DEFAULT_STYLE, STYLE_IDS, STYLE_LIST, STYLES, styleCss, type StyleDef } from "./styles";
 
 describe("Sky styles", () => {
-  it("has the six styles from the design", () => {
-    expect([...STYLE_IDS]).toEqual(["morning", "noon", "dusk", "night", "paper", "glyph"]);
-    expect(DEFAULT_STYLE).toBe("morning");
+  it("has the original and illustrated styles", () => {
+    expect([...STYLE_IDS]).toEqual(["morning", "noon", "dusk", "night", "paper", "glyph", "sprout", "rooftop"]);
+    expect(DEFAULT_STYLE).toBe("rooftop");
+    expect(indexHtml).toContain(`st = "${DEFAULT_STYLE}"`);
+    expect(indexHtml).toContain(`name="theme-color" content="${STYLES[DEFAULT_STYLE].ui.frame}"`);
   });
 
   it("styles.css is in sync with styles.ts (run: node scripts/gen-style-css.ts)", async () => {
@@ -26,7 +28,9 @@ describe("Sky styles", () => {
 
   it("keeps the structural roles complete", () => {
     for (const s of STYLE_LIST) {
-      expect(s.ui.frame, s.id).toBe("#000000");
+      expect(indexHtml).toContain(`${s.id}: "${s.ui.frame}"`);
+      expect(contrastRatio(s.ui.frame, s.ui.ink), s.id).toBeGreaterThanOrEqual(7);
+      expect(contrastRatio(s.ui.frame, s.ui.sub), s.id).toBeGreaterThanOrEqual(4.5);
       expect(s.ui.windowRadius, s.id).toBe("28px");
       expect(s.ui.panelRadius, s.id).toBe("22px");
       expect(s.ui.row, s.id).toBe("46px");

@@ -306,6 +306,8 @@ export interface Actions {
   undoTaskChange(snapshot?: Task[]): void;
   /** Snapshot for this toast, captured right after the action that created it. */
   snapshotTaskChange(): Task[] | null;
+  /** Capture rows changed synchronously by a move, reorder or archive. */
+  runTaskChange(run: () => void): (() => void) | null;
   /** Returns the new subtask id (empty string when nothing was created). */
   addSubtask(parentId: string, title: string): string;
   /** Create missing recurring occurrences for these days (idempotent). */
@@ -718,6 +720,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       archiveTask,
       restoreTask(id) {
         archiveTask(id, false);
+      },
+      runTaskChange(run) {
+        const before = dataRef.current.tasks;
+        run();
+        const current = new Map(dataRef.current.tasks.map((t) => [t.id, t]));
+        const changed = before.filter((t) => current.has(t.id) && current.get(t.id) !== t);
+        if (!changed.length) return null;
+        return () => update((d) => ({
+          ...d, tasks: restoreTasks(d.tasks, changed, nowISO()),
+        }));
       },
       snapshotTaskChange() {
         return taskChangeSnapshot.current;

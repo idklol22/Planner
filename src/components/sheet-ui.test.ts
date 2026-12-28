@@ -173,7 +173,12 @@ describe("the inline field", () => {
 
   it("shares the keyboard hook with the task page", async () => {
     const page = await source("./task-page/TaskPage.tsx");
-    expect(page).toContain('useKeyboardInset } from "../../lib/keyboard"');
-    expect(page).not.toContain("function useKeyboardInset");
+    const habit = await source("./HabitEditor.tsx");
+    for (const editor of [page, habit]) {
+      expect(editor).toContain("= useEditorViewport()");
+      expect(editor).not.toContain("function useEditorViewport");
+    }
+    expect(page).toContain("keyboard.overlap");
+    expect(habit).toContain("overflow-y-auto overscroll-contain");
   });
 });

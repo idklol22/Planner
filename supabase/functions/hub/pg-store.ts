@@ -187,6 +187,11 @@ export class PgStore implements HubStore {
       .eq("target", profile).is("deleted_at", null).order("updated_at");
     fail(noteError, "shared notes");
 
+    const { data: hearts, error: heartError } = await this.db.from("task_heart")
+      .select("task_id, author").eq("profile", profile);
+    fail(heartError, "shared hearts");
+    const authors = new Map((hearts ?? []).map(r => [r.task_id, r.author] as const));
+
     taskRows.sort((a, b) =>
       String(a.date).localeCompare(String(b.date)) ||
       Number(a.order) - Number(b.order) ||
@@ -194,11 +199,30 @@ export class PgStore implements HubStore {
     );
     return {
       categories,
-      tasks: taskRows.map((r) => fromDb("task", r) as unknown as TaskRow),
+      tasks: taskRows.map((r) => {
+        const task = fromDb("task", r) as unknown as TaskRow;
+        const author = authors.get(task.id);
+        return task.done && author ? { ...task, heartedBy: author } : task;
+      }),
       goals: [...scopedGoals, ...(generalGoals ?? [])]
         .map((r) => fromDb("goal", r) as unknown as GoalRow),
       notes: (noteRows ?? []).map((r) => sharedNoteRow(r)),
     };
+  }
+
+  async setTaskHeart(taskId: string, author: string, active: boolean): Promise<boolean> {
+    const { data, error } = await this.db.rpc("set_task_heart", {
+      p_task: taskId, p_author: author, p_active: active,
+    });
+    fail(error, "react to task");
+    return data === true;
+  }
+
+  async recordOpen(id: string, profile: string, platform: string): Promise<void> {
+    const { error } = await this.db.from("app_open").upsert(
+      { id, profile, platform }, { onConflict: "id", ignoreDuplicates: true },
+    );
+    fail(error, "record app open");
   }
 
   async addSharedNote(note: SharedNote): Promise<void> {
