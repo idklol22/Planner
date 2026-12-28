@@ -28,6 +28,12 @@
         try {
           var v = localStorage.getItem("planner.theme");
           if (ALL.indexOf(v) >= 0) t = v;
+          // Capacitor exposes androidBridge before page scripts run. Introduce
+          // Rooftop once for Android 1.2 before reading any previous choice.
+          if (window.androidBridge && localStorage.getItem("planner.android.rooftop.v3") !== "1") {
+            localStorage.setItem("planner.style", "rooftop");
+            localStorage.setItem("planner.android.rooftop.v3", "1");
+          }
           var sv = localStorage.getItem("planner.style");
           if (sv && sv !== "legacy" && STYLES.indexOf(sv) >= 0) st = sv;
           g = localStorage.getItem("planner.glass." + t);

@@ -39,6 +39,37 @@ describe("theme + style switch", () => {
     expect(root.dataset).toMatchObject({ style: "paper", sky: "none" });
   });
 
+  it("introduces Rooftop once on Android, then cycles to Sprout and keeps later choices", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { runInNewContext } = await import("node:vm");
+    const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+    const boot = html.match(/<script>([\s\S]*?)<\/script>/)![1];
+    const launch = (android: boolean) => runInNewContext(boot, {
+      window: android ? { androidBridge: {} } : {},
+      document: { documentElement: { setAttribute: vi.fn() }, querySelector: () => null },
+      localStorage,
+    });
+    mem.set("planner.style", "night");
+    launch(false);
+    expect(mem.get("planner.style")).toBe("night");
+    launch(true);
+    const { Capacitor } = await import("@capacitor/core");
+    const platform = vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    try {
+      const s = await import("./store");
+      expect(s.loadStyle()).toBe("rooftop");
+      s.cycleStyle();
+      expect(s.loadStyle()).toBe("sprout");
+      launch(true);
+      expect(s.loadStyle()).toBe("sprout");
+      s.setStyle("dusk");
+      launch(true);
+      expect(s.loadStyle()).toBe("dusk");
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
   it("cycles all Sky styles, then wraps", async () => {
     const s = await import("./store");
     const seen: string[] = [];

@@ -125,8 +125,11 @@ export function setTheme(id: ThemeId) {
 /** The style button: tap cycles the Sky styles. */
 export function cycleStyle() {
   const current = state.style;
-  const index = isStyleId(current) ? STYLE_IDS.indexOf(current) : -1;
-  setStyle(STYLE_IDS[(index + 1) % STYLE_IDS.length]);
+  const order: readonly StyleId[] = Capacitor.getPlatform() === "android"
+    ? ["rooftop", "sprout", ...STYLE_IDS.filter(id => id !== "rooftop" && id !== "sprout")]
+    : STYLE_IDS;
+  const index = isStyleId(current) ? order.indexOf(current) : -1;
+  setStyle(order[(index + 1) % order.length]);
 }
 
 export function setFx(on: boolean) {

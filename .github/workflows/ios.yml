@@ -11,8 +11,7 @@ on:
 jobs:
   build:
     name: Build Planner.ipa
-    # Use the Intel host pool for the redesign build when ARM runners are saturated.
-    runs-on: ${{ github.ref_name == 'sky-redesign' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ github.ref_name == 'sky-redesign' && 'macos-latest' || 'macos-15' }}
     steps:
       - name: Check out repository
         id: checkout
