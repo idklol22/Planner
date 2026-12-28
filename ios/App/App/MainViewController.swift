@@ -14,7 +14,9 @@ class MainViewController: CAPBridgeViewController {
 public class PlannerChromePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "PlannerChromePlugin"
     public let jsName = "PlannerChrome"
-    public let pluginMethods = [CAPPluginMethod(name: "apply", returnType: CAPPluginReturnPromise)]
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "apply", returnType: CAPPluginReturnPromise)
+    ]
 
     @objc func apply(_ call: CAPPluginCall) {
         guard let hex = call.getString("color"), hex.count == 7, hex.first == "#",
